@@ -34,5 +34,10 @@ the sync build. Notes carry over without conversion.
 - The local build provably has no networking, which is a privacy property worth advertising.
 - Every feature must compile with and without `sync`; CI builds both variants.
 - Keep sync-only code behind `#[cfg(feature = "sync")]` in clearly separated modules.
+- **Android: two packages** (user decision, 2026-11-20): `org.mara.app` (mara) and
+  `org.mara.sync` (mara-sync) ship as separate apps. Tauri generates one Android project per
+  app ID (`app/src-tauri/gen/android`), so the mara-sync Android build needs its own
+  generated project; the build step is still to do. Each Android app has its own private
+  storage, so moving notes from one to the other needs export/import (or sync itself).
 - `yrs` stays in `mara`: the Yjs document *is* the on-disk format. File compatibility between
   all builds outweighs trimming it from the local build (user decision, 2026-11-20).

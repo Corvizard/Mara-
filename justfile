@@ -43,6 +43,14 @@ boundary:
 run *args:
     cd app && npx tauri dev {{args}}
 
+# Android test APK for a phone: release build (small, fast), arm64, signed with this
+# machine's Android *debug* key (fine for testing, not for publishing) -> target/mara-test-arm64.apk
+apk-test:
+    cd app && npx tauri android build --apk --target aarch64
+    ~/Android/Sdk/build-tools/36.0.0/zipalign -f -p 4 app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-aligned.apk
+    ~/Android/Sdk/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out target/mara-test-arm64.apk target/mara-aligned.apk
+    @echo "APK: target/mara-test-arm64.apk"
+
 # Local sync server for development (data in ./mara-data, git-ignored)
 server:
     cargo run -p mara-server -- serve --data mara-data --listen 127.0.0.1:8787

@@ -10,7 +10,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Broken / known issues: not yet tried by the user by hand. `mara-sync` can't be built for Android yet (Android project tied to one app ID). No encryption yet (phase 2): the server can read notes. Server logs only grow (phase 3 adds snapshots). Windows untested.
 - Next up (priority order):
   1. User tries mara and mara-sync by hand (`just run`, `just server` + `just run-sync`).
-  2. Decide Android packaging for two variants (mara / mara-sync), needed before mara-sync on phones.
+  2. Build step for the mara-sync Android package (decided: two packages, ADR 0007).
   3. Sync phase 2 plan: encrypted targets (keys, record/blob encryption, index note, recovery code).
   4. Folders.
 
@@ -22,8 +22,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- Hands-on feedback (mara, mara-sync).
-- Android packaging decision for mara-sync.
+- Hands-on feedback on the phone test APK (sent 2026-11-20; `just apk-test` rebuilds it).
 - Go-ahead to draft sync phase 2 (encryption).
 
 ## Session log

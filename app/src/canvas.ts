@@ -107,13 +107,22 @@ function render(): void {
     rec.unbind();
     rec.el.remove();
     els.delete(id);
-    if (selected === id) selected = null;
+    if (selected === id) select(null); // also disables the delete button
   }
 }
 
 function select(id: string | null): void {
   selected = id;
   for (const [itemId, rec] of els) rec.el.classList.toggle("selected", itemId === id);
+  $<HTMLButtonElement>("delete-item").disabled = id === null;
+}
+
+/** Delete the selected item (Delete key, or the toolbar button on touch screens). */
+export function deleteSelected(): void {
+  if (!selected || !note) return;
+  note.items.delete(selected);
+  note.endStep();
+  select(null);
 }
 
 function textareaOf(id: string): HTMLTextAreaElement | undefined {
@@ -131,8 +140,11 @@ export async function addImages(files: Iterable<File>, at?: Point): Promise<void
     let blob: string;
     let size: { w: number; h: number };
     try {
-      size = await naturalSize(file);
-      blob = await n.addBlob(new Uint8Array(await file.arrayBuffer()));
+      // Read the file exactly once, right away: Android grants only short-lived access
+      // to a picked photo, so a second read fails (NotReadableError).
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      size = await naturalSize(new Blob([bytes], { type: file.type }));
+      blob = await n.addBlob(bytes);
     } catch (e) {
       toast(`Couldn't add ${file.name || "image"}: ${e}`);
       continue;
@@ -159,9 +171,9 @@ export async function addImages(files: Iterable<File>, at?: Point): Promise<void
   }
 }
 
-/** Pixel size of an image file (decoded locally; nothing is uploaded anywhere). */
-async function naturalSize(file: File): Promise<{ w: number; h: number }> {
-  const url = URL.createObjectURL(file);
+/** Pixel size of image bytes (decoded locally; nothing is uploaded anywhere). */
+async function naturalSize(data: Blob): Promise<{ w: number; h: number }> {
+  const url = URL.createObjectURL(data);
   try {
     const img = new Image();
     img.src = url;
@@ -440,8 +452,7 @@ export function canvasKey(e: KeyboardEvent): boolean {
     return true;
   }
   if ((e.key === "Delete" || e.key === "Backspace") && !isTyping() && selected && note) {
-    note.items.delete(selected);
-    note.endStep();
+    deleteSelected();
     return true;
   }
   return false;

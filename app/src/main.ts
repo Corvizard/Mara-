@@ -1,5 +1,5 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
-import { attachCanvas, canvasKey } from "./canvas";
+import { attachCanvas, canvasKey, deleteSelected } from "./canvas";
 import { NoteDoc } from "./doc";
 import { $, isTyping } from "./dom";
 import { initImages } from "./images";
@@ -104,10 +104,21 @@ export interface AppHooks {
   noteDeleted: (id: string) => Promise<void>;
 }
 
+/** Undo/redo/delete buttons: the only way on touch screens (no keyboard shortcuts). */
+function initEditButtons(): void {
+  // pointerdown + preventDefault keeps focus (and the selection) where it is.
+  const hold = (e: Event) => e.preventDefault();
+  for (const id of ["undo", "redo", "delete-item"]) $(id).addEventListener("pointerdown", hold);
+  $("undo").addEventListener("click", () => current?.undo.undo());
+  $("redo").addEventListener("click", () => current?.undo.redo());
+  $("delete-item").addEventListener("click", () => deleteSelected());
+}
+
 async function start(): Promise<void> {
   if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
   initImages();
+  initEditButtons();
   initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
   let notes = await refreshSidebar();
   if (!notes.length) {

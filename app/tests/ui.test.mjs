@@ -247,6 +247,22 @@ check(
   (await page.textContent("#toast")).includes("notes.txt") && blobs.size === 1,
 );
 
+// Touch-screen path: toolbar buttons instead of keys.
+check("delete button is disabled with nothing selected", await page.isDisabled("#delete-item"));
+await page.click(".item.image", { position: { x: 10, y: 10 } });
+check("selecting enables the delete button", !(await page.isDisabled("#delete-item")));
+await page.click("#delete-item");
+await settle();
+check("delete button removes the selected item", !imageItem());
+await page.click("#undo");
+await settle();
+check("undo button restores it", !!imageItem());
+await page.click("#redo");
+await settle();
+check("redo button deletes it again", !imageItem());
+await page.click("#undo");
+await settle();
+
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");

@@ -66,6 +66,13 @@ cd app && npx tauri android build        # APK/AAB
 Headless emulator for automated checks: `~/Android/Sdk/emulator/emulator -avd duels_alpha
 -no-window -no-audio &`, then screenshots with `adb exec-out screencap -p > shot.png`.
 
+## A test APK for a real phone
+
+`just apk-test` → `target/mara-test-arm64.apk` (release build, ~7 MB, signed with the
+debug key). Install by opening the file on the phone and allowing "install unknown apps".
+The x86_64 emulator image runs arm64 APKs through translation, so the same file can be
+smoke-tested there first.
+
 ## Testing with real touch input (no hands needed)
 
 ```bash
@@ -81,6 +88,8 @@ Close the on-screen keyboard (Escape) before tapping elsewhere, or taps land on 
 
 ## Mara-specific notes
 
+- **Picked files are readable once:** Android grants short-lived access to a photo from the
+  picker, so read its bytes once and work from those (`canvas.ts::addImages`).
 - **IPC differs from desktop:** Android always uses Tauri's `postMessage` IPC, so byte
   payloads arrive as JSON number arrays (`notes.rs::body_bytes` handles both). Large images
   travel slower that way; consider chunking or a file-path route if it matters.

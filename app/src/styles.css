@@ -122,6 +122,13 @@ body.no-sidebar #sidebar {
   visibility: visible;
 }
 
+/* Touch screens have no hover: show delete on the open note. */
+@media (hover: none) {
+  #notes li.active .delete {
+    visibility: visible;
+  }
+}
+
 #notes .delete.armed {
   color: #e5484d;
   font-weight: 600;
@@ -325,6 +332,17 @@ header {
 
 #tools button:hover {
   color: var(--fg);
+}
+
+#undo,
+#redo {
+  font-size: 18px;
+  line-height: 1;
+}
+
+#tools button:disabled {
+  opacity: 0.35;
+  cursor: default;
 }
 
 #tools button.active {
