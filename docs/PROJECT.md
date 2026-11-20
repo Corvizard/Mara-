@@ -61,6 +61,8 @@ Brand new. No code, no prior attempts.
   extra user steps (ADR 0006).
 - Sync and merging: each note is a Yjs CRDT (`yrs` in the Rust core); encrypted updates
   merge automatically across devices. See `docs/decisions/0005-crdt-yrs.md` (supersedes 0004).
+- Packaging: local-only build (no network code), sync client build, and separate server
+  (ADR 0007).
 - Host layout: one directory per user containing that user's notes and sub-directories
   (encrypted, opaque to the host).
 - No deadlines given.

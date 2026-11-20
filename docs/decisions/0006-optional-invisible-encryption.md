@@ -41,3 +41,19 @@ files or passphrases beyond what they already enter.
   silently selected for a target configured as encrypted.
 - Use well-reviewed crypto libraries only (for example RustCrypto `argon2`, an AEAD such as
   XChaCha20-Poly1305), each subject to dependency approval.
+
+## Implementation notes (guidance for the sync build, not enforced)
+
+Apply only to the sync-capable build (ADR 0007); the local-only build contains none of this.
+
+- **Key separation:** derive `root = Argon2id(password, salt)`, then separate
+  domain-separated subkeys: `auth` (sent to the server, which hashes it again before storing)
+  and `enc` (never leaves the device; unwraps the master key). The server cannot get from
+  `auth` to `enc`.
+- **Offline guessing:** the server holds the salt and the wrapped master key, so it can try
+  password guesses offline. Argon2id cost plus a minimum password strength are the defence.
+- **Raw password never reaches the server**, not even during login, change or reset. A
+  server-side "reset via email" is impossible on encrypted targets by design.
+- **Trusted client:** a server that serves the client code (web client) could steal
+  passwords. Native apps avoid this; any future web client needs a plan for it.
+- **Stronger option:** OPAQUE (asymmetric PAKE) if hosting-as-a-service happens.

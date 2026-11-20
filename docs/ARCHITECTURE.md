@@ -16,6 +16,7 @@ directory and never sees plaintext.
 |-----------|------|----------------|
 | Rust core | _TBD_ | File format, encryption, key handling, sync/conflict logic |
 | Client app (Tauri) | _TBD_ | Canvas UI; calls the core; no keys or plaintext storage in the UI |
+| Sync client (feature `sync`) | _TBD_ | Network, auth, encryption; absent from the local build (ADR 0007) |
 | Sync server | _TBD_ | Stores and serves opaque encrypted blobs per user (self-hosted) |
 
 ## Data flow

@@ -15,7 +15,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - `docs/PROJECT.md`: principles, goals, open questions.
-- `docs/decisions/0001`–`0006`: stack, license, storage privacy, CRDT sync, optional invisible encryption.
+- `docs/decisions/0001`–`0007`: stack, license, storage privacy, CRDT sync, optional invisible encryption, local/sync builds.
 
 ## Blocked / waiting on the user
 
