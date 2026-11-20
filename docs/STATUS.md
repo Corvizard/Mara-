@@ -9,7 +9,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Broken / known issues: not yet tried by the user by hand. On Android, image bytes cross IPC as JSON (slower for big photos). mara and mara-sync get separate data dirs on Android (ADR 0007 carry-over undecided there). Windows untested (no machine; CI is Ubuntu only).
 - Next up (priority order):
   1. User tries mara by hand (`just run`); collect UX feedback.
-  2. Sync phase 1 (plan 0004 design approved): draft the phase-1 plan (server skeleton + plain sync, builds: mara-sync, mara-server) for approval.
+  2. Review draft `docs/plans/0005-sync-phase1-plain.md` (builds: mara-sync, mara-server): server + plain sync.
   3. Folders.
   4. Windows CI job (build only), if wanted.
 
@@ -22,7 +22,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 ## Blocked / waiting on the user
 
 - Hands-on feedback on mara (canvas + images).
-- Approval of the sync phase-1 plan (once drafted).
+- Approval of plan 0005 (sync phase 1) and its dependencies.
 
 ## Session log
 
