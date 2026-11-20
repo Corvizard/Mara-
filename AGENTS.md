@@ -1,0 +1,194 @@
+# AGENTS.md
+
+Instructions for any AI agent working in this repo (OpenCode, Claude Code, Codex, Cline,
+Continue, Copilot, local models). You start with no memory of earlier sessions; this file
+and `docs/` are the memory. Humans: this is also the fastest way to get oriented.
+
+## 0. Start of every session
+
+1. Read `AGENT_SETTINGS.md`. These are the user's settings: its values override every
+   default in this file and in `docs/`. References like `handoff.every_n_commits` below
+   point to it.
+2. If `docs/PROJECT.md` contains `intake: PENDING`, run the intake interview in
+   `docs/procedures/intake.md` before any other work, unless the user says to skip it.
+3. Read `docs/PROJECT.md`, `docs/STATUS.md`, and any plan in `docs/plans/` with
+   `status: in-progress`.
+4. Profile docs: if `docs/re/` exists read `docs/re/WORKFLOW.md`; if `docs/dev/` exists read
+   `docs/dev/WORKFLOW.md`.
+5. If `verification.run_checks_before_done` is true, run `just check` before changing
+   anything, so you know which failures were already there.
+6. Knowledge base: before your first debugging or design step, search the shared library
+   (§8) with `just kb-search <keywords>`. Read only the matching entry, not the whole topic.
+7. Skills: read any skills listed in `skills.preload`. If your tool has no native skill
+   support, skim `~/AI_BASE/skills/INDEX.md` and project `.claude/skills/` so you know
+   what exists (see §7).
+
+## 1. Quick facts
+
+<!-- Filled in during intake. Keep accurate; update in the same commit when they change. -->
+
+- Project: Mara, a local-first, end-to-end encrypted freeform canvas notes app with optional self-hosted sync (`docs/PROJECT.md`)
+- Profiles: see `docs/PROJECT.md` frontmatter
+- Stack / target: Tauri 2 + Rust core (crypto, sync, file format); Linux, Windows, Android first. License AGPL-3.0
+- Setup: `just setup` · Build: `just build` · Test: `just test` · Lint: `just lint` · Run: `just run` (all placeholders until scaffolding exists)
+- Git host: GitHub (repo not created yet)
+- Important paths outside the repo: none yet
+
+## 2. Repository map
+
+| Path | Purpose |
+|------|---------|
+| `AGENTS.md` | Rules for agents (this file). Other tools' instruction files point here. |
+| `AGENT_SETTINGS.md` | The user's settings: handoff frequency, autonomy, style. |
+| `docs/PROJECT.md` | The brief: goals, constraints (written at intake). |
+| `docs/STATUS.md` | Current state + session log. **The handoff file.** |
+| `docs/ARCHITECTURE.md` | How the parts fit together. |
+| `docs/decisions/` | ADRs: why things are the way they are. |
+| `docs/plans/` | Plans for multi-step work, written before coding. |
+| `docs/procedures/` | Step-by-step procedures (intake, adoption, ...). |
+| `docs/adoption/` | One-time report from adopting AI_BASE into an existing project; exists until its merge is done. |
+| `docs/re/`, `re/` | Reverse-engineering notes and scripts (profile `re`). |
+| `docs/dev/` | Development workflow (profile `dev`). |
+| `justfile` | The one entry point for setup/build/test/lint/run. |
+| `.claude/skills/` | Project skills (shared library: `~/AI_BASE/skills/`). |
+| `scripts/agent/settings.py` | Reads AGENT_SETTINGS.md: `show`, `get`, `handoff-due`, `sync-permissions`. |
+
+## 3. Working rules
+
+- **Autonomy:** follow the `autonomy` settings. `allow` means go ahead; `ask` means ask first
+  and wait; `deny` means don't, and tell the user the command to run themselves.
+- **Look before asking.** If the repo, git history, or tools can answer it, check. Ask the
+  user about intent, preferences, and anything irreversible.
+- **Spend context deliberately.** Per `context.*` and §9: read the index or map first, then
+  only the section that answers the question. Leave exact pointers for the next agent.
+- **Plan before big work.** If a task touches more than `planning.plan_first_files` files
+  or spans sessions, write a plan in `docs/plans/` from `TEMPLATE.md`. If
+  `planning.plan_needs_approval` is true, wait for approval.
+- **Small, verified steps.** Run the relevant checks after each step.
+- **Match the surrounding code.** Same naming, comment density, idioms. No drive-by reformatting.
+- **Never commit** secrets, credentials, `.env` files, or large binaries (RE: never original
+  target files or game assets).
+- **Report honestly.** State what you verified and what you did not. Never say tests pass
+  without running them. Label guesses as guesses.
+- **Communication:** explain at the depth set by `communication.explanation_level`; ask
+  questions as set by `communication.ask_style`.
+
+## 4. Documentation rules
+
+- If `docs.update_with_code` is true: when behavior, commands, or structure change, update
+  the doc in the same commit.
+- Write for a reader with no memory of this conversation: another model, or the user in six
+  months.
+- Record the *why*. Decisions at or above `docs.adr_threshold` get an ADR in
+  `docs/decisions/` (copy `0000-template.md`, next number).
+- One fact in one place; link instead of duplicating. Keep files short.
+- Split a document by topic when it grows past ~200 lines; a reader should not need the
+  whole file to find one fact.
+- Absolute dates (`YYYY-MM-DD`), never "yesterday" or "last week".
+
+## 5. Handoff
+
+Hand off whenever a trigger in `handoff` fires: a finished task (`on_task_complete`),
+`every_n_commits` commits without a STATUS.md update (check with `just handoff-due` after
+committing), `every_n_plan_steps` ticked plan steps, context getting full
+(`on_low_context`), or stopping work (`on_session_end`).
+
+1. `docs/STATUS.md`: update "Start here" with 1–3 exact files/sections the next agent
+   should open first, update "Current state", and add a session-log entry at the top (date,
+   agent/model, done, unfinished, next step, **pointers**, gotchas) at `handoff.entry_detail`
+   depth. Keep at most `handoff.session_log_max` entries; move older ones to
+   `docs/status-archive.md`. When `context.handoff_pointers` is true, a next step without a
+   file and section is incomplete.
+2. Tick finished steps in the active plan; set its status.
+3. Commit (per `autonomy.commit_local`), or describe the uncommitted state in STATUS.md.
+4. If `handoff.summary_to_user` is true, finish with a 3–5 line summary in chat.
+
+The next agent has only the files. If it isn't written down, it didn't happen.
+
+## 6. Commits
+
+- Style per `commits.style` (`conventional`: `feat:`, `fix:`, `docs:`, `refactor:`, `test:`,
+  `chore:`, `re:` for reverse-engineering notes).
+- Size per `commits.granularity`; the message explains why.
+- If `commits.agent_trailer` is true, add a trailer naming the agent, e.g.
+  `Agent: claude-opus-5-5` or `Agent: qwen3-coder (OpenCode)`.
+
+## 7. Tools
+
+- **MCP `rea` (Reverse Engineer Anything)** is configured globally for every agent tool on
+  this machine: binaries, decompilation, managed code, web/Electron, Frida/gdb runtime
+  tracing, Android. If your tool doesn't show it, tell the user to run
+  `python3 -I ~/AI_BASE/mcp/sync.py`.
+- **Knowledge base `~/AI_BASE/knowledge`** is the shared, cross-project problem → solution
+  library. Search it with `just kb-search <keywords>` before solving (§8). Read
+  `knowledge/INDEX.md` only if `just` is unavailable. Writing follows `knowledge.update`.
+- **`just`** is the task runner. Add a recipe instead of documenting a long command.
+  Without `just`, run `python3 -I scripts/agent/settings.py <command>` directly.
+- **Skills** are reusable procedures (`<name>/SKILL.md`). Project skills live in
+  `.claude/skills/`; the shared master library lives in `~/AI_BASE/skills/` (linked into
+  `~/.claude/skills/`, so Claude Code and OpenCode load both natively). Without native
+  support: when a task matches a skill's description in `INDEX.md`, read its `SKILL.md`
+  first and follow it.
+- **Acquiring skills:** when you finish a procedure that will recur, or the user corrects
+  how something should be done, act per `skills.capture`: `propose` means suggest a skill
+  and write it on approval; `auto` means write it and tell the user. Follow the master
+  skill `write-skill`. Put it in `skills.default_scope` unless it's clearly general (or
+  clearly project-only).
+- **`/intake` and `/handoff`** exist in Claude Code (`.claude/skills/`) and OpenCode
+  (`.opencode/commands/`; OpenCode also loads `.claude/skills/`). In other tools, follow
+  `docs/procedures/intake.md` and §5 above directly.
+
+## 8. Knowledge base
+
+`~/AI_BASE/knowledge/` is shared by every project: transferable problems and fixes, so you
+do not solve the same problem twice. It is not project notes — target-specific facts stay in
+`docs/` or `docs/re/`.
+
+- **Consult before solving.** If `knowledge.consult` is `auto` (default), search before
+  debugging or designing a fix: `just kb-search <symptoms, technologies, errors>`. Read only
+  the matching entry's line range; the search result gives you the file and range. If nothing
+  matches, say so in one line and continue. If `ask`, ask first; if `off`, skip.
+- **Contribute after solving.** When you solve a non-obvious problem, or the user corrects
+  an approach, act per `knowledge.update`: `auto` (default) writes the entry and tells the
+  user; `propose` suggests it and writes on approval; `off` skips.
+- **Related vs new.** Related issue: add a dated `##` entry to the existing topic. New
+  problem: `just kb-new "<Topic>"` (one topic per file) and write an entry. Keep a topic
+  under ~200 lines; split it by sub-problem when it grows.
+- **What belongs.** Symptom, cause, solution, evidence, gotchas, source project, confidence
+  (`confirmed` / `likely` / `hypothesis`). No secrets, credentials, target binaries, assets,
+  or bulk decompiled output.
+- **Retroactive import.** For projects that predate this framework, run
+  `just kb-harvest <project-dir>`; it prints cited candidates, not full files. Curate them
+  into entries. If `knowledge.harvest_from_projects` is `ask`, ask before scanning another
+  project's files.
+- `knowledge.use_master_library` lets you read the library even when `autonomy.outside_repo`
+  is `ask`. `knowledge.update` governs writes, and `knowledge.harvest_from_projects` governs
+  reading other projects: `auto`/`allow` is the user's permission for those paths, so do not
+  ask again for them. `propose`/`ask` means ask first.
+- Without `just`, use `python3 -I ~/AI_BASE/knowledge/kb.py search|new|harvest|index`.
+
+## 9. Context discipline
+
+Tokens are the budget. Read the smallest thing that answers the question.
+
+- **Index first.** When `context.index_first` is true, read `docs/STATUS.md` → "Start here",
+  then the index/map for the area (`docs/PROJECT.md`, a plan's context map, `knowledge/INDEX.md`,
+  `skills/INDEX.md`). Open a full document only when the index says it is the right one.
+- **Targeted reads.** When `context.targeted_reads` is true, use `rg -n` (or `just kb-search`)
+  to find the line, then read only that section. Do not load a whole file to find one fact.
+- **Point forward.** When `context.handoff_pointers` is true, every handoff and plan step
+  names the exact file and heading/line the next agent should open. "Continue the work" is
+  not a pointer.
+- **Don't re-derive.** Cite the KB entry, ADR, or doc that settled a question instead of
+  repeating the investigation in chat or STATUS.md. Link large evidence; don't paste it.
+
+## 10. Project-specific rules
+
+<!-- Grows over time. When the user corrects you or you hit a gotcha, add a one-line rule here. -->
+
+- Design principles gate every change: efficiency, extensible, minimal, no over-engineering, privacy/ownership (`docs/PROJECT.md`).
+- No brute-force guessing. When stuck, stop, reason, and research before trying another fix.
+- Review existing work before building on it; fix a weak foundation first.
+- The host must never see plaintext: contents, file names and folder structure are all encrypted client-side (ADR 0003). Never invent crypto; use well-reviewed libraries.
+- Keys and plaintext stay in the Rust core; the UI never handles them directly (ADR 0001).
+- Core (crypto/sync/format) changes require tests; UI tests when practical.

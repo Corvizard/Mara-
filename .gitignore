@@ -1,0 +1,13 @@
+# --- AI_BASE: base ---
+.env
+.env.*
+!.env.example
+*.log
+*.bak-*
+.claude/settings.local.json
+# --- AI_BASE: dev ---
+node_modules/
+.venv/
+__pycache__/
+dist/
+coverage/
