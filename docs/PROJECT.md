@@ -84,7 +84,8 @@ Brand new. No code, no prior attempts.
 
 - `~/AI_BASE/knowledge/browser-canvas-apps.md`: drag/pointer pitfalls, synced-media state (from cavnit).
 - `~/AI_BASE/knowledge/lan-https-certificates.md`: relevant if self-hosted sync runs on a LAN.
-- Nothing yet for tauri, rust, android, crdt or encryption.
+- `~/AI_BASE/knowledge/tauri-2-apps.md`: Android IPC byte payloads, `convertFileSrc` encoding, data dirs, file drops (from mara).
+- `~/AI_BASE/knowledge/yjs-yrs-crdt.md`: undo grouping, yrs transaction deadlock, Yjs↔yrs fixture (from mara).
 
 ## Working agreement
 
