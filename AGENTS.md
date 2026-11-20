@@ -32,6 +32,7 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - Stack / target: Tauri 2 + Rust core (crypto, sync, file format); Linux, Windows, Android first. License AGPL-3.0
 - Setup: `just setup` · Build: `just build` (mara + mara-sync) / `just build-server` · Test: `just test` · Lint: `just lint` · Run: `just run` / `just run-sync` · Boundary: `just boundary` · All: `just check`
 - Layout: `crates/mara-core` (format + save/load), `crates/mara-sync`, `crates/mara-server`, `app/` (Tauri 2; `src-tauri/` Rust, `src/` plain TS + Vite)
+- Notes data: `~/.local/share/mara/notes/` on Linux (all builds share it)
 - Toolchain: Rust stable 1.100 (Arch `/usr/bin/cargo`; rustup also at `~/.cargo/bin`, not on PATH), Node 24 + npm, Tauri 2.12
 - Git host: GitHub `Corvizard/Mara-` (origin over SSH)
 - Important paths outside the repo: none yet
@@ -194,4 +195,5 @@ Tokens are the budget. Read the smallest thing that answers the question.
 - On an *encrypted* sync target the host must never see plaintext (contents, names, structure; ADR 0003). Encryption is optional per target and must stay invisible to the user (ADR 0006). Never fall back to plain mode silently. Never invent crypto; use well-reviewed libraries.
 - Keys and plaintext stay in the Rust core; the UI never handles them directly (ADR 0001).
 - Core (crypto/sync/format) changes require tests; UI tests when practical.
+- Every finished user action ends its own undo step (`NoteDoc.endStep()`); forgetting it merges unrelated actions into one Ctrl+Z.
 - Know which build every change targets (`mara`, `mara-sync`, `mara-server`; ADR 0007) and say so in plans and commits. Anything sync-, network- or auth-related stays out of `mara`; keep the core minimal. A shared change must justify its weight in the local build.

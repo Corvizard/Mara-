@@ -4,27 +4,37 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works: workspace scaffold (plan 0001): `just check` passes (fmt, clippy, tests, boundary) for mara and mara-sync; `mara` release binary 5.4 MB; `just run` verified (blank window, KDE Plasma Wayland). AI_BASE template (dev profile) applied; pre-commit installed; intake done; LICENSE (AGPL-3.0-or-later) + README; pushed to GitHub.
+- Works: canvas v1 in `mara` (plan 0002): notes list, text boxes anywhere, draw/erase, move/resize/delete, pan/zoom, per-action undo/redo, invisible autosave. `just check` passes (8 core tests, both builds, boundary). Release binary 6.0 MB.
 - In progress: nothing.
-- Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH).
+- Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
 - Next up (priority order):
-  1. Plan the canvas UI (reuse cavnit's canvas/ink where it fits) and wire save/load to mara-core.
-  2. Design the note file format (shared by all builds) and key-management details (ADR 0006), in parallel.
+  1. User tries canvas v1 by hand; collect UX feedback.
+  2. Decide whether to keep the Playwright UI test in the repo (needs Playwright as a dev dependency).
+  3. Embedded media format (images first), then folders.
+  4. mara-sync / mara-server plans (in parallel): server form, transport, key details (ADR 0006).
 
 ## Start here
 
-- `docs/plans/0001-scaffold.md`: what was built and the deviations (Log).
-- `docs/PROJECT.md`: principles, goals, open questions.
-- `docs/decisions/0001`–`0007`: stack, license, storage privacy, CRDT sync, optional invisible encryption, local/sync builds.
+- `docs/plans/0002-canvas-v1.md`: what was built, deviations, verification (Log).
+- `docs/decisions/0008-ui-holds-live-doc.md`: how edits flow and get saved.
+- `docs/ARCHITECTURE.md`: component map with paths.
 
 ## Blocked / waiting on the user
 
-- OK to push the scaffold commits (first real CI run).
+- Hands-on feedback on canvas v1.
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-20 (canvas v1): Claude Code / claude-opus-5-5
+
+- Did: plan 0002 (build: mara): NoteStore + IPC commands + autosave in Rust; Yjs canvas UI (text, ink, pan/zoom, undo); ADR 0008. Fixed undo merging distinct actions.
+- Unfinished: hands-on test by the user; Playwright test lives in the session scratchpad only.
+- Next step: user feedback, then media format plan.
+- Pointers: `app/src/canvas.ts`, `app/src-tauri/src/notes.rs`, `crates/mara-core/src/store.rs`, plan 0002 Log.
+- Gotchas: Yjs UndoManager groups edits within 500 ms; call `endStep()` after each action. Tauri's per-app-ID data dir would split mara/mara-sync notes; use `data_dir()/mara`.
 
 ### 2026-11-20 (later): Claude Code / claude-opus-5-5
 

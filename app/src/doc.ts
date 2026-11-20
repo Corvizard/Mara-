@@ -1,0 +1,79 @@
+// The open note's live Yjs document. Every local change is streamed to Rust, which keeps
+// its own copy and saves it (ADR 0008).
+import * as Y from "yjs";
+import { invoke } from "@tauri-apps/api/core";
+
+export type Item = Y.Map<unknown>;
+export interface Stroke {
+  id: string;
+  points: number[]; // x0, y0, x1, y1, ...
+  color: string; // "fg" = theme foreground
+  width: number;
+}
+
+/** Transaction origin for loading saved bytes: not sent back, not undoable. */
+const LOAD = Symbol("load");
+
+export class NoteDoc {
+  readonly doc = new Y.Doc();
+  readonly meta = this.doc.getMap<unknown>("meta");
+  readonly items = this.doc.getMap<Item>("items");
+  readonly strokes = this.doc.getArray<Stroke>("strokes");
+  readonly undo: Y.UndoManager;
+  private queue: Promise<unknown> = Promise.resolve();
+
+  private constructor(
+    readonly id: string,
+    bytes: Uint8Array,
+  ) {
+    Y.applyUpdate(this.doc, bytes, LOAD);
+    // Tracks local edits (origin null) only; groups rapid edits such as typing.
+    this.undo = new Y.UndoManager([this.items, this.strokes]);
+    this.doc.on("update", (update: Uint8Array, origin: unknown) => {
+      if (origin !== LOAD) this.send(update);
+    });
+  }
+
+  static async open(id: string): Promise<NoteDoc> {
+    const bytes = await invoke<ArrayBuffer>("open_note", { id });
+    return new NoteDoc(id, new Uint8Array(bytes));
+  }
+
+  get title(): string {
+    return (this.meta.get("title") as string | undefined) ?? "";
+  }
+
+  set title(value: string) {
+    this.meta.set("title", value);
+  }
+
+  /** Next z-index, so new items land on top. */
+  nextZ(): number {
+    const z = ((this.meta.get("topZ") as number | undefined) ?? 0) + 1;
+    this.meta.set("topZ", z);
+    return z;
+  }
+
+  /** Close the current undo step, so the next edit becomes its own step. Typing groups
+   *  edits made in quick succession; distinct actions (a stroke, a move) must not. */
+  endStep(): void {
+    this.undo.stopCapturing();
+  }
+
+  /** Updates go out one at a time, in order. */
+  private send(update: Uint8Array): void {
+    this.queue = this.queue
+      .then(() => invoke("apply_update", update, { headers: { "note-id": this.id } }))
+      .catch((e) => console.error("mara: edit not saved", e));
+  }
+
+  /** Resolves once every edit so far has reached Rust. */
+  flushed(): Promise<unknown> {
+    return this.queue;
+  }
+
+  destroy(): void {
+    this.undo.destroy();
+    this.doc.destroy();
+  }
+}

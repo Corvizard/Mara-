@@ -8,6 +8,35 @@
     <script type="module" src="/src/main.ts" defer></script>
   </head>
   <body>
-    <main id="canvas"></main>
+    <aside id="sidebar">
+      <button id="new-note" type="button">+ New note</button>
+      <ul id="notes"></ul>
+    </aside>
+    <div id="main">
+      <header>
+        <button id="toggle-sidebar" type="button" title="Notes">☰</button>
+        <input id="title" placeholder="Untitled" spellcheck="false" />
+      </header>
+      <div id="surface">
+        <div id="world">
+          <div id="items"></div>
+          <svg id="ink"><path id="ink-live" /></svg>
+        </div>
+      </div>
+      <div id="tools">
+        <button data-tool="select" type="button" title="Select and type (V)">Select</button>
+        <button data-tool="draw" type="button" title="Draw (D)">Draw</button>
+        <button data-tool="erase" type="button" title="Erase (E)">Erase</button>
+        <span class="sep"></span>
+        <button data-color="fg" type="button" class="swatch" title="Ink"></button>
+        <button data-color="#e5484d" type="button" class="swatch" title="Red"></button>
+        <button data-color="#3e63dd" type="button" class="swatch" title="Blue"></button>
+        <button data-color="#30a46c" type="button" class="swatch" title="Green"></button>
+        <span class="sep"></span>
+        <button data-width="2" type="button" class="width" title="Thin">·</button>
+        <button data-width="4" type="button" class="width" title="Medium">•</button>
+        <button data-width="8" type="button" class="width" title="Thick">●</button>
+      </div>
+    </div>
   </body>
 </html>

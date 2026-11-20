@@ -1,3 +1,102 @@
-// Mara canvas UI entry point. The canvas itself comes in a later plan.
-const canvas = document.getElementById("canvas");
-if (!canvas) throw new Error("missing #canvas element");
+// Mara entry point: wires the note list, the canvas and the keyboard together.
+import { attachCanvas, canvasKey } from "./canvas";
+import { NoteDoc } from "./doc";
+import { $, isTyping } from "./dom";
+import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
+import { initTools, setTool } from "./tools";
+
+const titleInput = $<HTMLInputElement>("title");
+const LAST = "mara.lastNote";
+
+let current: NoteDoc | null = null;
+let opening: Promise<void> = Promise.resolve();
+
+function remember(id: string): void {
+  try {
+    localStorage.setItem(LAST, id);
+  } catch {
+    /* storage unavailable: just don't remember */
+  }
+}
+
+function recalled(): string | null {
+  try {
+    return localStorage.getItem(LAST);
+  } catch {
+    return null;
+  }
+}
+
+/** Open a note. Serialized so rapid clicks can't interleave two opens. */
+function openNote(id: string): Promise<void> {
+  opening = opening.then(async () => {
+    if (current?.id === id) return;
+    if (current) {
+      await current.flushed(); // every edit reaches Rust before it switches notes
+      current.destroy();
+      current = null;
+    }
+    const note = await NoteDoc.open(id);
+    current = note;
+    attachCanvas(note);
+    titleInput.value = note.title;
+    setActive(id);
+    remember(id);
+  });
+  return opening.catch((e) => console.error("mara: could not open note", e));
+}
+
+titleInput.addEventListener("input", () => {
+  if (!current) return;
+  current.title = titleInput.value;
+  setSidebarTitle(current.id, titleInput.value);
+});
+titleInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") titleInput.blur();
+});
+
+async function afterDelete(id: string): Promise<void> {
+  if (current?.id === id) {
+    current.destroy();
+    current = null;
+  }
+  const notes = await refreshSidebar();
+  await openNote(notes[0]?.id ?? (await createNote()));
+  if (!notes.length) await refreshSidebar();
+}
+
+window.addEventListener("keydown", (e) => {
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && e.key.toLowerCase() === "z" && current) {
+    e.preventDefault(); // one undo history for everything, including typing
+    if (e.shiftKey) current.undo.redo();
+    else current.undo.undo();
+    return;
+  }
+  if (mod && e.key.toLowerCase() === "y" && current) {
+    e.preventDefault();
+    current.undo.redo();
+    return;
+  }
+  if (canvasKey(e)) return;
+  if (mod || e.altKey || isTyping()) return;
+  const key = e.key.toLowerCase();
+  if (key === "v") setTool("select");
+  if (key === "d") setTool("draw");
+  if (key === "e") setTool("erase");
+});
+window.addEventListener("keyup", (e) => canvasKey(e));
+
+async function start(): Promise<void> {
+  initTools();
+  initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
+  let notes = await refreshSidebar();
+  if (!notes.length) {
+    await createNote();
+    notes = await refreshSidebar();
+  }
+  const last = recalled();
+  await openNote(notes.some((n) => n.id === last) ? last! : notes[0].id);
+}
+
+void start();

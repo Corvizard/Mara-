@@ -11,7 +11,10 @@ use std::io;
 use std::path::Path;
 
 use yrs::updates::decoder::Decode;
-use yrs::{Doc, ReadTxn, StateVector, Transact, Update};
+use yrs::{Doc, Map, ReadTxn, StateVector, Transact, Update};
+
+mod store;
+pub use store::{NoteId, NoteInfo, NoteStore};
 
 /// A single note: one self-contained Yjs document.
 #[derive(Default)]
@@ -39,13 +42,27 @@ impl Note {
 
     /// Decode a note from bytes produced by [`Note::to_bytes`].
     pub fn from_bytes(bytes: &[u8]) -> Result<Self, Error> {
-        let update = Update::decode_v1(bytes).map_err(|e| Error::Format(e.to_string()))?;
         let note = Self::new();
-        note.doc
+        note.apply_update(bytes)?;
+        Ok(note)
+    }
+
+    /// Apply an incremental Yjs update (for example, one edit sent by the UI).
+    pub fn apply_update(&self, update: &[u8]) -> Result<(), Error> {
+        let update = Update::decode_v1(update).map_err(|e| Error::Format(e.to_string()))?;
+        self.doc
             .transact_mut()
             .apply_update(update)
-            .map_err(|e| Error::Format(e.to_string()))?;
-        Ok(note)
+            .map_err(|e| Error::Format(e.to_string()))
+    }
+
+    /// The note's title (`meta.title`), or an empty string if it has none.
+    pub fn title(&self) -> String {
+        let meta = self.doc.get_or_insert_map("meta");
+        let txn = self.doc.transact();
+        meta.get(&txn, "title")
+            .map(|v| v.to_string(&txn))
+            .unwrap_or_default()
     }
 
     /// Load a note from a file.
@@ -72,6 +89,8 @@ pub enum Error {
     Io(io::Error),
     /// The bytes are not a valid Mara note.
     Format(String),
+    /// A note ID that is not one this store could have produced.
+    InvalidId(String),
 }
 
 impl fmt::Display for Error {
@@ -79,6 +98,7 @@ impl fmt::Display for Error {
         match self {
             Error::Io(e) => write!(f, "note file I/O failed: {e}"),
             Error::Format(e) => write!(f, "not a valid note: {e}"),
+            Error::InvalidId(id) => write!(f, "invalid note id: {id:?}"),
         }
     }
 }
@@ -87,7 +107,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Io(e) => Some(e),
-            Error::Format(_) => None,
+            Error::Format(_) | Error::InvalidId(_) => None,
         }
     }
 }
@@ -101,7 +121,7 @@ impl From<io::Error> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use yrs::{GetString, Map, Text};
+    use yrs::{GetString, Text};
 
     fn sample() -> Note {
         let note = Note::new();
@@ -136,6 +156,40 @@ mod tests {
         assert_eq!(loaded.to_bytes(), note.to_bytes());
         assert!(!dir.join("note.mara.tmp").exists());
         fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn incremental_updates_merge() {
+        let a = sample();
+        let b = Note::new();
+        b.apply_update(&a.to_bytes()).unwrap();
+        assert_eq!(b.title(), "");
+        let meta = a.doc().get_or_insert_map("meta");
+        let sv = b.doc().transact().state_vector();
+        meta.insert(&mut a.doc().transact_mut(), "title", "Renamed");
+        let delta = a.doc().transact().encode_state_as_update_v1(&sv);
+        b.apply_update(&delta).unwrap();
+        assert_eq!(b.title(), "Renamed");
+    }
+
+    /// A note written by the JavaScript `yjs` library (the UI) must load in Rust.
+    #[test]
+    fn reads_yjs_fixture() {
+        let note = Note::from_bytes(include_bytes!("../tests/fixtures/yjs-note.bin")).unwrap();
+        assert_eq!(note.title(), "From Yjs");
+        let items = note.doc().get_or_insert_map("items");
+        let txn = note.doc().transact();
+        let item = items
+            .get(&txn, "t1")
+            .unwrap()
+            .cast::<yrs::MapRef>()
+            .unwrap();
+        let text = item
+            .get(&txn, "text")
+            .unwrap()
+            .cast::<yrs::TextRef>()
+            .unwrap();
+        assert_eq!(text.get_string(&txn), "hello from js");
     }
 
     #[test]

@@ -20,5 +20,7 @@ sync = ["dep:mara-sync"]
 tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
+mara-core = { path = "../../crates/mara-core" }
 mara-sync = { workspace = true, optional = true }
+serde = { version = "1", features = ["derive"] }
 tauri = { version = "2.12.7", features = [] }

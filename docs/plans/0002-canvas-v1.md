@@ -1,6 +1,6 @@
 # Plan: Canvas v1 (text + ink on an infinite canvas, saved locally)
 
-- status: draft (awaiting approval)
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: **mara** (core). Nothing here is sync-specific; mara-sync inherits it unchanged.
 
@@ -73,14 +73,14 @@ reads titles from the files.
 
 ## Steps
 
-- [ ] 1. `mara-core`: `Note::apply_update(&[u8])`, `Note::title()`, a `NoteStore` (list/create/open/save/delete in a directory); tests incl. a Yjs-produced update fixture to prove JS↔Rust compatibility.
-- [ ] 2. `mara-app` Rust: commands `list_notes`, `create_note`, `open_note` (bytes), `apply_update` (raw bytes), `delete_note`; debounced save; flush on window close.
-- [ ] 3. UI `src/doc.ts`: open a note into a `Y.Doc`, stream updates to Rust, `UndoManager`.
-- [ ] 4. UI `src/canvas.ts`: infinite pan/zoom, items render, select/drag/resize/delete (adapted from cavnit).
-- [ ] 5. UI `src/text.ts`: text items bound to `Y.Text` (plain `contenteditable`, no rich text yet).
-- [ ] 6. UI `src/ink.ts`: draw/erase (adapted from cavnit).
-- [ ] 7. UI `src/sidebar.ts` + tool keys; minimal CSS, light/dark.
-- [ ] 8. ADR 0008; update ARCHITECTURE, AGENTS §1, STATUS.
+- [x] 1. `mara-core`: `Note::apply_update(&[u8])`, `Note::title()`, a `NoteStore` (list/create/open/save/delete in a directory); tests incl. a Yjs-produced update fixture to prove JS↔Rust compatibility.
+- [x] 2. `mara-app` Rust: commands `list_notes`, `create_note`, `open_note` (bytes), `apply_update` (raw bytes), `delete_note`; debounced save; flush on window close.
+- [x] 3. UI `src/doc.ts`: open a note into a `Y.Doc`, stream updates to Rust, `UndoManager`.
+- [x] 4. UI `src/canvas.ts`: infinite pan/zoom, items render, select/drag/resize/delete (adapted from cavnit).
+- [x] 5. UI `src/text.ts`: text items bound to `Y.Text` (plain `contenteditable`, no rich text yet).
+- [x] 6. UI `src/ink.ts`: draw/erase (adapted from cavnit).
+- [x] 7. UI `src/sidebar.ts` + tool keys; minimal CSS, light/dark.
+- [x] 8. ADR 0008; update ARCHITECTURE, AGENTS §1, STATUS.
 
 ## Verification
 
@@ -101,3 +101,6 @@ reads titles from the files.
 ## Log
 
 - 2026-11-20: drafted.
+- 2026-11-20: executed. Deviations: text items are `<textarea>` (the planned fallback), width-only with height following content; empty text boxes are dropped on blur; `tsconfig` target raised to ES2022; notes dir is `<data dir>/mara/notes` shared by all builds (per-app-ID dirs would split mara and mara-sync).
+- Bug found by UI test and fixed: Yjs UndoManager merged distinct actions made within 500 ms (a create + edit + draw + erase became one undo step). Each finished action now closes its step (`endStep()`).
+- Verified: 8 core tests; Playwright UI run (24 checks, Chromium, stand-in for Rust; script kept outside the repo, since adding Playwright needs approval); real app on KDE/WebKitGTK: startup creates a note, an edit travels over raw IPC and is saved to disk (decoded with yjs). `mara` release: 6.0 MB (was 5.4 MB); UI bundle 94 KB JS (29 KB gzip).
