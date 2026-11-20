@@ -11,3 +11,8 @@ node_modules/
 __pycache__/
 dist/
 coverage/
+# --- mara ---
+target/
+node_modules/
+app/dist/
+app/src-tauri/gen/

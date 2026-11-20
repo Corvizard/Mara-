@@ -5,28 +5,45 @@
 default:
     @just --list
 
-# Install dependencies and toolchain
+# Install dependencies (npm packages for the app UI; cargo fetches Rust crates on build)
 setup:
-    @echo "setup: not configured yet (see docs/PROJECT.md)" && exit 1
+    cd app && npm ci
 
-# Build the project / mod
+# Build both client apps: mara (core) and mara-sync
 build:
-    @echo "build: not configured yet" && exit 1
+    cd app && npx tauri build
+    cd app && npx tauri build --features sync --config src-tauri/tauri.sync.conf.json
 
-# Run all tests
+# Build the self-hosted sync server
+build-server:
+    cargo build --release -p mara-server
+
+# Run all tests (both feature sets)
 test:
-    @echo "test: not configured yet" && exit 1
+    cargo test --workspace
+    cargo test --workspace --features mara-app/sync
 
 # Format check + lint + typecheck
 lint:
-    @echo "lint: not configured yet" && exit 1
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --all-targets --features mara-app/sync -- -D warnings
+    cd app && npx tsc --noEmit
 
-# Run the app, or launch the target with the mod
+# ADR 0007: the mara build must contain no sync, network or crypto code
+boundary:
+    ./scripts/check-boundary.sh
+
+# Run mara (core app) in dev mode
 run *args:
-    @echo "run: not configured yet" && exit 1
+    cd app && npx tauri dev {{args}}
+
+# Run mara-sync in dev mode
+run-sync *args:
+    cd app && npx tauri dev --features sync --config src-tauri/tauri.sync.conf.json {{args}}
 
 # Everything CI runs; must pass before work is called done
-check: lint test
+check: lint test boundary
 
 # Is a STATUS.md handoff due? (handoff.every_n_commits in AGENT_SETTINGS.md)
 handoff-due:

@@ -1,6 +1,6 @@
 # Plan: Scaffold the workspace for mara, mara-sync and mara-server
 
-- status: draft (awaiting approval)
+- status: done except the window check (needs run_target OK)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: all three (structure only; no features yet)
 
@@ -57,13 +57,13 @@ app/             # Tauri 2 app = the `mara` / `mara-sync` client
 
 ## Steps
 
-- [ ] 1. Root `Cargo.toml` workspace, `rust-toolchain.toml` (stable), `.gitignore` additions (`target/`, `node_modules/`, `dist/`).
-- [ ] 2. `crates/mara-core`: `Note` wrapper over a `yrs::Doc`; `save(path)`/`load(path)` as a Yjs update file; round-trip test.
-- [ ] 3. `crates/mara-sync`, `crates/mara-server`: compile-only stubs with a one-line doc of their purpose.
-- [ ] 4. `app/`: Tauri 2 project (vanilla-ts), feature `sync = ["dep:mara-sync"]`, sync config overlay.
-- [ ] 5. `justfile`: real `setup`, `build` (both clients), `build-server`, `test`, `lint` (fmt + clippy, both feature sets), `run`, `run-sync`.
-- [ ] 6. CI (`.github/workflows/ci.yml`): Rust + Node + webkit deps; `just check`.
-- [ ] 7. Update `AGENTS.md` §1, `docs/ARCHITECTURE.md` paths, `docs/STATUS.md`.
+- [x] 1. Root `Cargo.toml` workspace, `rust-toolchain.toml` (stable), `.gitignore` additions (`target/`, `node_modules/`, `dist/`).
+- [x] 2. `crates/mara-core`: `Note` wrapper over a `yrs::Doc`; `save(path)`/`load(path)` as a Yjs update file; round-trip test.
+- [x] 3. `crates/mara-sync`, `crates/mara-server`: compile-only stubs with a one-line doc of their purpose.
+- [x] 4. `app/`: Tauri 2 project (vanilla-ts), feature `sync = ["dep:mara-sync"]`, sync config overlay.
+- [x] 5. `justfile`: real `setup`, `build` (both clients), `build-server`, `test`, `lint` (fmt + clippy, both feature sets), `run`, `run-sync`.
+- [x] 6. CI (`.github/workflows/ci.yml`): Rust + Node + webkit deps; `just check`.
+- [x] 7. Update `AGENTS.md` §1, `docs/ARCHITECTURE.md` paths, `docs/STATUS.md`.
 
 ## Verification
 
@@ -87,3 +87,4 @@ app/             # Tauri 2 app = the `mara` / `mara-sync` client
 ## Log
 
 - 2026-11-20: drafted.
+- 2026-11-20: executed. Deviations: no `serde` or `@tauri-apps/api` yet (nothing uses them); `mara-core` not yet a dependency of app/sync/server (Rust 1.100 warns on unused deps; add with first real use). `tokio` is unavoidable (Tauri runtime), so the boundary check forbids tokio's `net` feature instead of tokio itself. Generator extras removed: opener plugin, `serde_json`, demo command/assets; CSP enabled. `mara` release binary: 5.4 MB (no yrs linked yet). rustup exists at `~/.cargo/bin` (not on PATH).

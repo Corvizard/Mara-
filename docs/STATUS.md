@@ -4,22 +4,22 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works: AI_BASE template (dev profile) applied; pre-commit installed; intake done; LICENSE (AGPL-3.0-or-later) + README; pushed to GitHub.
+- Works: workspace scaffold (plan 0001): `just check` passes (fmt, clippy, tests, boundary) for mara and mara-sync; `mara` release binary 5.4 MB. AI_BASE template (dev profile) applied; pre-commit installed; intake done; LICENSE (AGPL-3.0-or-later) + README; pushed to GitHub.
 - In progress: nothing.
-- Broken / known issues: `just setup/build/test/lint/run` are placeholders (fail on purpose) until scaffolding.
+- Broken / known issues: window launch (`just run`) not yet verified; Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH).
 - Next up (priority order):
-  1. Plan the repo layout and scaffold for all three builds: Tauri 2 + Rust core, `sync` feature, server crate (plan for approval first).
+  1. Verify `just run` opens a window (needs OK).
   2. Design the note file format (shared by all builds) and key-management details (ADR 0006), in parallel.
 
 ## Start here
 
-- `docs/plans/0001-scaffold.md`: next work, awaiting approval.
+- `docs/plans/0001-scaffold.md`: what was built and the deviations (Log).
 - `docs/PROJECT.md`: principles, goals, open questions.
 - `docs/decisions/0001`–`0007`: stack, license, storage privacy, CRDT sync, optional invisible encryption, local/sync builds.
 
 ## Blocked / waiting on the user
 
-- Approval of `docs/plans/0001-scaffold.md` (and its dependency list).
+- OK to run the app (`just run`) for the window check.
 
 ## Session log
 

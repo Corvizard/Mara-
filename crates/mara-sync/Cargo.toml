@@ -1,0 +1,9 @@
+[package]
+name = "mara-sync"
+description = "Mara sync client: networking, auth and optional encryption. Only in the mara-sync build (ADR 0007)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

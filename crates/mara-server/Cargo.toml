@@ -1,0 +1,9 @@
+[package]
+name = "mara-server"
+description = "Self-hostable Mara sync server (ADR 0007)."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
