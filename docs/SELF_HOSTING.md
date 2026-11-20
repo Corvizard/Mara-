@@ -3,8 +3,10 @@
 `mara-server` keeps one person's (or a few people's) notes in step across their devices.
 It's a single program with a data folder. No database, no containers needed.
 
-> **Phase 1 status:** sync works; **encryption doesn't exist yet** (phase 2). For now the
-> server can read the notes it stores, so run it on a machine you trust.
+> **Encryption:** when the first device connects to a new account with **"Encrypt my
+> notes"** on (the default), the account is end-to-end encrypted: this server then stores
+> only ciphertext under opaque names and can't read titles, text or images. Accounts made
+> without it stay readable by the server, and an account can't switch later. (ADR 0011.)
 
 ## 1. Build or download
 
@@ -72,6 +74,7 @@ other devices appear.
 ```
 /srv/mara/secret                       random; used for fake salts
 /srv/mara/users/<user>.json            salt + hash of the login key
+/srv/mara/users/<user>.key             encrypted accounts: the master key, itself encrypted
 /srv/mara/notes/<user>/<note>/records  append-only edit log
 /srv/mara/blobs/<user>/<sha256>        images
 ```

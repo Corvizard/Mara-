@@ -1,6 +1,6 @@
 # Plan: Sync phase 2: encrypted targets
 
-- status: in-progress (user: "enter phase 2", 2026-11-20; design approved in plan 0004)
+- status: done (user: "enter phase 2", 2026-11-20; design approved in plan 0004)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: **mara-sync** and **mara-server** only. `mara` is untouched (boundary check).
 
@@ -62,12 +62,12 @@ plan 0004's table; none reach `mara`.
 
 ## Steps
 
-- [ ] 1. `mara-sync::keys`: derive `auth` + `kek` together; wrap/unwrap the master key; subkeys. Tests.
-- [ ] 2. `mara-sync::codec`: `Plain` and `Encrypted` (server IDs, records, image IDs and bodies). Tests: round trip, tamper rejected, deterministic, ID mismatch rejected.
-- [ ] 3. Server: `/v1/keys` (409 once notes exist); drop the hash check on image upload. Tests.
-- [ ] 4. Engine works in server IDs via the codec; `client::connect()` decides the account mode. Tests: two encrypted devices (everything from phase 1, encrypted); **the server's data folder contains no plaintext** (titles, text, image bytes, local IDs); a plain client can't join an encrypted account; "encrypt" on an account with plain notes is refused.
-- [ ] 5. App: the switch, "Encrypted" shown in the status, account file with the master key.
-- [ ] 6. Real-app check (app instance + command-line device, encrypted), docs (ADR 0011, SELF_HOSTING.md, ARCHITECTURE, STATUS).
+- [x] 1. `mara-sync::keys`: derive `auth` + `kek` together; wrap/unwrap the master key; subkeys. Tests.
+- [x] 2. `mara-sync::codec`: `Plain` and `Encrypted` (server IDs, records, image IDs and bodies). Tests: round trip, tamper rejected, deterministic, ID mismatch rejected.
+- [x] 3. Server: `/v1/keys` (409 once notes exist); drop the hash check on image upload. Tests.
+- [x] 4. Engine works in server IDs via the codec; `client::connect()` decides the account mode. Tests: two encrypted devices (everything from phase 1, encrypted); **the server's data folder contains no plaintext** (titles, text, image bytes, local IDs); a plain client can't join an encrypted account; "encrypt" on an account with plain notes is refused.
+- [x] 5. App: the switch, "Encrypted" shown in the status, account file with the master key.
+- [x] 6. Real-app check (app instance + command-line device, encrypted), docs (ADR 0011, SELF_HOSTING.md, ARCHITECTURE, STATUS).
 
 ## Risks
 
@@ -78,3 +78,5 @@ plan 0004's table; none reach `mara`.
 ## Log
 
 - 2026-11-20: written; execution started.
+- 2026-11-20: done (`2f7fcd3` + docs). Wire endpoint is `/v1/key` (singular). Tests: key wrap/unwrap; codec round trip, determinism, tamper, wrong-note and wrong-account rejection; server key rules (once, empty account only); every two-device scenario plain *and* encrypted; second device follows the account's mode; encrypt-on-plain refused; **no plaintext on an encrypted server** (folder names and file contents scanned; proven sensitive: fails when records are left unencrypted). The first scan sanity check failed because plain note IDs live in folder *names*; the scan now covers names too.
+  - **Real app:** `mara-sync` connected through its own `sync_connect` (Encrypt on) to a fresh server, so the account became encrypted (`alice.key`, account file 0600 with the master key). A command-line device with Encrypt *off* was made to follow the account's encryption, read the app's note, and its live edit appeared in the app. The server's folder (names + contents) contains none of the titles, texts or local IDs.

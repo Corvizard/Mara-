@@ -4,31 +4,39 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works (mara): canvas (text, ink, images, pan/zoom, undo, autosave) in append-only note containers; Linux and Android. Release 5.97 MB.
-- Works (mara-sync + mara-server): **plain (unencrypted) sync** between devices through a self-hosted server (plan 0005, ADR 0010): live updates into the open note, images, deletes, settings panel. Verified with automated two-device tests and a real app instance. `docs/SELF_HOSTING.md`.
+- Works (mara): canvas (text, ink, images, pan/zoom, undo/redo/delete buttons for touch, autosave); Linux and Android. Test APK for phones: `just apk-test` (sent to the user 2026-11-20). Release 5.97 MB.
+- Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks.
 - In progress: nothing.
-- Broken / known issues: not yet tried by the user by hand. `mara-sync` can't be built for Android yet (Android project tied to one app ID). No encryption yet (phase 2): the server can read notes. Server logs only grow (phase 3 adds snapshots). Windows untested.
+- Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). No password change or recovery code yet (phase 3); server logs only grow (phase 3 snapshots). Windows untested.
 - Next up (priority order):
-  1. User tries mara and mara-sync by hand (`just run`, `just server` + `just run-sync`).
-  2. Build step for the mara-sync Android package (decided: two packages, ADR 0007).
-  3. Sync phase 2 plan: encrypted targets (keys, record/blob encryption, index note, recovery code).
-  4. Folders.
+  1. User's phone test of the APK; fix what they find.
+  2. Sync phase 3 plan: password change + recovery code, server snapshots/compaction.
+  3. mara-sync Android package (second generated project).
+  4. Folders (brings the encrypted index note).
 
 ## Start here
 
-- `docs/plans/0005-sync-phase1-plain.md` (Log): what was built, bugs found, what's not done.
-- `docs/decisions/0010-sync-protocol.md`: protocol and engine rules.
-- `docs/SELF_HOSTING.md`: running the server.
+- `docs/plans/0006-sync-phase2-encryption.md` (Log), `docs/decisions/0011-encrypted-accounts.md`.
+- `crates/mara-sync/src/codec.rs`: what the server sees.
+- `docs/dev/ANDROID.md`: phone APK and emulator testing.
 
 ## Blocked / waiting on the user
 
-- Hands-on feedback on the phone test APK (sent 2026-11-20; `just apk-test` rebuilds it).
-- Go-ahead to draft sync phase 2 (encryption).
+- Phone feedback on the test APK.
+- Go-ahead for sync phase 3.
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-20 (phone APK + phase 2): Claude Code / claude-opus-5-5
+
+- Did: touch buttons (undo/redo/delete), Android photo-picker fix, signed release test APK (sent); plan 0006 encrypted accounts (keys, codec, server key, engine in server IDs, app switch), ADR 0011.
+- Bugs fixed: Android picked files readable only once; stale enabled Delete after the selection vanished.
+- Next step: user's phone feedback; phase 3 plan.
+- Pointers: `crates/mara-sync/src/{codec,keys,client}.rs`, `engine.rs::sync_once`, `crates/mara-server/tests/two_devices.rs`, `justfile` (`apk-test`).
+- Gotchas: the plaintext scan must include file *names*; a test that can't fail proves nothing (mutation-check it).
 
 ### 2026-11-20 (sync phase 1): Claude Code / claude-opus-5-5
 
