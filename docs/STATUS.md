@@ -9,9 +9,8 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
 - Next up (priority order):
   1. User tries canvas v1 by hand; collect UX feedback.
-  2. Decide whether to keep the Playwright UI test in the repo (needs Playwright as a dev dependency).
-  3. Embedded media format (images first), then folders.
-  4. mara-sync / mara-server plans (in parallel): server form, transport, key details (ADR 0006).
+  2. Embedded media format (images first), then folders.
+  3. mara-sync / mara-server plans (in parallel): server form, transport, key details (ADR 0006).
 
 ## Start here
 
@@ -31,7 +30,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 ### 2026-11-20 (canvas v1): Claude Code / claude-opus-5-5
 
 - Did: plan 0002 (build: mara): NoteStore + IPC commands + autosave in Rust; Yjs canvas UI (text, ink, pan/zoom, undo); ADR 0008. Fixed undo merging distinct actions.
-- Unfinished: hands-on test by the user; Playwright test lives in the session scratchpad only.
+- Unfinished: hands-on test by the user. UI test now in repo (`app/tests/ui.test.mjs`, `just test-ui`).
 - Next step: user feedback, then media format plan.
 - Pointers: `app/src/canvas.ts`, `app/src-tauri/src/notes.rs`, `crates/mara-core/src/store.rs`, plan 0002 Log.
 - Gotchas: Yjs UndoManager groups edits within 500 ms; call `endStep()` after each action. Tauri's per-app-ID data dir would split mara/mara-sync notes; use `data_dir()/mara`.

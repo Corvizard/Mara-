@@ -24,4 +24,6 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
       - run: just setup
+      - name: Test browser system libraries
+        run: cd app && npx playwright install-deps chromium
       - run: just check

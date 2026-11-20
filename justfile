@@ -5,9 +5,10 @@
 default:
     @just --list
 
-# Install dependencies (npm packages for the app UI; cargo fetches Rust crates on build)
+# Install dependencies (npm packages + test browser; cargo fetches Rust crates on build)
 setup:
     cd app && npm ci
+    cd app && npx playwright install chromium
 
 # Build both client apps: mara (core) and mara-sync
 build:
@@ -22,6 +23,10 @@ build-server:
 test:
     cargo test --workspace
     cargo test --workspace --features mara-app/sync
+
+# UI test: built UI in headless Chromium, Rust stood in (app/tests/ui.test.mjs)
+test-ui:
+    cd app && npm run test:ui
 
 # Format check + lint + typecheck
 lint:
@@ -43,7 +48,7 @@ run-sync *args:
     cd app && npx tauri dev --features sync --config src-tauri/tauri.sync.conf.json {{args}}
 
 # Everything CI runs; must pass before work is called done
-check: lint test boundary
+check: lint test test-ui boundary
 
 # Is a STATUS.md handoff due? (handoff.every_n_commits in AGENT_SETTINGS.md)
 handoff-due:

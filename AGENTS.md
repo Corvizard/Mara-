@@ -30,7 +30,7 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - Project: Mara, a local-first, end-to-end encrypted freeform canvas notes app with optional self-hosted sync (`docs/PROJECT.md`)
 - Profiles: see `docs/PROJECT.md` frontmatter
 - Stack / target: Tauri 2 + Rust core (crypto, sync, file format); Linux, Windows, Android first. License AGPL-3.0
-- Setup: `just setup` · Build: `just build` (mara + mara-sync) / `just build-server` · Test: `just test` · Lint: `just lint` · Run: `just run` / `just run-sync` · Boundary: `just boundary` · All: `just check`
+- Setup: `just setup` · Build: `just build` (mara + mara-sync) / `just build-server` · Test: `just test` (Rust) / `just test-ui` (Playwright, UI) · Lint: `just lint` · Run: `just run` / `just run-sync` · Boundary: `just boundary` · All: `just check`
 - Layout: `crates/mara-core` (format + save/load), `crates/mara-sync`, `crates/mara-server`, `app/` (Tauri 2; `src-tauri/` Rust, `src/` plain TS + Vite)
 - Notes data: `~/.local/share/mara/notes/` on Linux (all builds share it)
 - Toolchain: Rust stable 1.100 (Arch `/usr/bin/cargo`; rustup also at `~/.cargo/bin`, not on PATH), Node 24 + npm, Tauri 2.12
