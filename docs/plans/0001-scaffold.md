@@ -1,6 +1,6 @@
 # Plan: Scaffold the workspace for mara, mara-sync and mara-server
 
-- status: done except the window check (needs run_target OK)
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: all three (structure only; no features yet)
 
@@ -88,3 +88,4 @@ app/             # Tauri 2 app = the `mara` / `mara-sync` client
 
 - 2026-11-20: drafted.
 - 2026-11-20: executed. Deviations: no `serde` or `@tauri-apps/api` yet (nothing uses them); `mara-core` not yet a dependency of app/sync/server (Rust 1.100 warns on unused deps; add with first real use). `tokio` is unavoidable (Tauri runtime), so the boundary check forbids tokio's `net` feature instead of tokio itself. Generator extras removed: opener plugin, `serde_json`, demo command/assets; CSP enabled. `mara` release binary: 5.4 MB (no yrs linked yet). rustup exists at `~/.cargo/bin` (not on PATH).
+- 2026-11-20: verified `just run` opens a blank "Mara" window on KDE Plasma (Wayland); dev binary is `mara-app` (mainBinaryName applies to release builds). Only output: a GTK warning about the user's `~/.config/gtk-3.0/settings.ini`, unrelated.

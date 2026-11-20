@@ -4,11 +4,11 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works: workspace scaffold (plan 0001): `just check` passes (fmt, clippy, tests, boundary) for mara and mara-sync; `mara` release binary 5.4 MB. AI_BASE template (dev profile) applied; pre-commit installed; intake done; LICENSE (AGPL-3.0-or-later) + README; pushed to GitHub.
+- Works: workspace scaffold (plan 0001): `just check` passes (fmt, clippy, tests, boundary) for mara and mara-sync; `mara` release binary 5.4 MB; `just run` verified (blank window, KDE Plasma Wayland). AI_BASE template (dev profile) applied; pre-commit installed; intake done; LICENSE (AGPL-3.0-or-later) + README; pushed to GitHub.
 - In progress: nothing.
-- Broken / known issues: window launch (`just run`) not yet verified; Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH).
+- Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH).
 - Next up (priority order):
-  1. Verify `just run` opens a window (needs OK).
+  1. Plan the canvas UI (reuse cavnit's canvas/ink where it fits) and wire save/load to mara-core.
   2. Design the note file format (shared by all builds) and key-management details (ADR 0006), in parallel.
 
 ## Start here
@@ -19,7 +19,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- OK to run the app (`just run`) for the window check.
+- OK to push the scaffold commits (first real CI run).
 
 ## Session log
 
