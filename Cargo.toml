@@ -16,3 +16,9 @@ yrs = "0.28.2"
 lto = true
 codegen-units = 1
 strip = true
+
+# Argon2id is deliberately expensive; unoptimised it makes debug runs and tests crawl.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3

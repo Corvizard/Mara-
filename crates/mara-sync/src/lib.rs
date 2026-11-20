@@ -1,4 +1,12 @@
-//! Mara sync client: networking, auth and optional, invisible encryption (ADR 0006).
+//! Mara sync: key derivation, the wire format, and (feature `client`) the sync client.
 //!
-//! Compiled only into the `mara-sync` build, never into `mara` (ADR 0007). Stub: real
-//! work comes with its own plan.
+//! Compiled into the `mara-sync` build and `mara-server`, never into `mara` (ADR 0007).
+//! Design: `docs/plans/0004-sync-design.md`; phase 1 (plain sync): plan 0005.
+
+pub mod keys;
+pub mod proto;
+
+#[cfg(feature = "client")]
+pub mod client;
+#[cfg(feature = "client")]
+pub mod engine;

@@ -6,4 +6,16 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+default = ["client"]
+# The HTTP client and sync engine. mara-server uses only `keys` and `proto` (no client).
+client = ["dep:ureq", "dep:serde_json", "dep:serde", "dep:mara-core"]
+
 [dependencies]
+argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
+hkdf = "0.13.0"
+sha2 = "0.11.1"
+mara-core = { path = "../mara-core", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+serde_json = { version = "1.0.154", optional = true }
+ureq = { version = "3.5.2", optional = true }

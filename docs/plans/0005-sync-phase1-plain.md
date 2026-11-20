@@ -1,6 +1,6 @@
 # Plan: Sync phase 1: server and plain (unencrypted) sync
 
-- status: draft (awaiting approval)
+- status: in-progress (approved 2026-11-20)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: **mara-sync** (client crate + app feature + sync-only UI) and **mara-server**.
   `mara` stays untouched; the boundary checks (Rust *and* a new UI-bundle check) prove it.
