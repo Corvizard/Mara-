@@ -6,7 +6,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 - Works: canvas v1 in `mara` (plan 0002): notes list, text boxes anywhere, draw/erase, move/resize/delete, pan/zoom, per-action undo/redo, invisible autosave. `just check` passes (8 core tests, both builds, boundary). Release binary 6.0 MB.
 - In progress: nothing.
-- Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
+- Broken / known issues: Android not set up; exact steps in `docs/dev/ANDROID.md` (NDK, Rust targets via rustup, env). Emulator AVD `duels_alpha` exists, so Android can be tested headless once set up. On Android, mara and mara-sync get separate private data dirs (ADR 0007 carry-over needs a decision there). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
 - Next up (priority order):
   1. User tries canvas v1 by hand; collect UX feedback.
   2. Review draft `docs/plans/0003-note-container-and-images.md` (build: mara): append-only note container + images.
@@ -23,6 +23,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 - Hands-on feedback on canvas v1.
 - Approval of draft plans 0003 and 0004.
+- OK to install the Android toolchain (`docs/dev/ANDROID.md` steps 1–4; outside the repo).
 
 ## Session log
 
