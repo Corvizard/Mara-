@@ -192,3 +192,4 @@ Tokens are the budget. Read the smallest thing that answers the question.
 - On an *encrypted* sync target the host must never see plaintext (contents, names, structure; ADR 0003). Encryption is optional per target and must stay invisible to the user (ADR 0006). Never fall back to plain mode silently. Never invent crypto; use well-reviewed libraries.
 - Keys and plaintext stay in the Rust core; the UI never handles them directly (ADR 0001).
 - Core (crypto/sync/format) changes require tests; UI tests when practical.
+- Know which build every change targets (`mara`, `mara-sync`, `mara-server`; ADR 0007) and say so in plans and commits. Anything sync-, network- or auth-related stays out of `mara`; keep the core minimal. A shared change must justify its weight in the local build.

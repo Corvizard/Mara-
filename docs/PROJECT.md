@@ -30,13 +30,14 @@ invisible: keys come from the login password, with no extra steps.
 
 ## Goals
 
-- First milestone: the **local-only core app** (`mara`), a complete standalone product:
-  freeform canvas editing and local storage on Linux, Windows and Android.
-- Second: the **sync client** (`mara-sync`) and **server** (`mara-server`) as additions built on
-  the core: optional invisible encryption, sync between one user's devices.
+- Milestone: the three builds (ADR 0007), developed **in parallel**:
+  - `mara`: the local-only core app, a complete standalone product (freeform canvas,
+    local storage; Linux, Windows, Android). Kept minimal and unbloated.
+  - `mara-sync`: core plus sync client and optional invisible encryption.
+  - `mara-server`: self-hostable sync server.
 - Eventual goal: fully portable on any system; real-time **collaborative** editing (stretch);
   possibly hosting-as-a-service.
-- Principle: users get only the pieces they need; no bloat (ADR 0007).
+- Principle: users get only the pieces they need; no bloat.
 
 ## Non-goals
 
