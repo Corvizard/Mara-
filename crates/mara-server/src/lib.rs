@@ -141,7 +141,10 @@ async fn pull(
 
 #[derive(Serialize)]
 struct PushReply {
+    /// Records the note has now.
     count: usize,
+    /// How many of the pushed records were new (others were already there).
+    accepted: usize,
 }
 
 async fn push(
@@ -158,7 +161,7 @@ async fn push(
         Err(e) => return status(StatusCode::BAD_REQUEST, &e),
     };
     match store.push(&user, &id, &records) {
-        Ok(count) => Json(PushReply { count }).into_response(),
+        Ok((count, accepted)) => Json(PushReply { count, accepted }).into_response(),
         Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
     }
 }

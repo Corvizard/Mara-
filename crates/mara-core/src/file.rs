@@ -83,6 +83,34 @@ impl NoteFile {
         Ok(id)
     }
 
+    pub fn has_blob(&self, id: &BlobId) -> bool {
+        self.blobs.contains_key(id)
+    }
+
+    /// Images the document refers to that this file doesn't hold (for example, added on
+    /// another device and not downloaded yet).
+    pub fn missing_blobs(&self, note: &Note) -> Vec<BlobId> {
+        note.referenced_blobs()
+            .into_iter()
+            .filter(|id| !self.blobs.contains_key(id))
+            .collect()
+    }
+
+    /// Append updates that came from elsewhere (sync). Local queued edits are written
+    /// first. Returns the file length before and after the remote records, so the caller
+    /// can tell whether everything before them had already been sent.
+    pub fn append_remote(&mut self, note: &Note, updates: &[Vec<u8>]) -> Result<(u64, u64), Error> {
+        self.flush()?;
+        let before = self.valid_len;
+        for u in updates {
+            note.apply_update(u)?;
+        }
+        let records: Vec<Record<'_>> = updates.iter().map(|u| Record::Update(u)).collect();
+        let (after, _) = container::append(&self.path, self.valid_len, &records)?;
+        self.valid_len = after;
+        Ok((before, after))
+    }
+
     /// Read an image's bytes.
     pub fn blob(&self, id: &BlobId) -> Result<Vec<u8>, Error> {
         let at = self
@@ -93,6 +121,8 @@ impl NoteFile {
     }
 
     /// Rewrite the file as one merged update plus only the images still referenced.
+    /// Images are referenced by an item *after* they're stored, so store an image and add
+    /// its item within one open session: reopening in between would drop the image.
     /// Undo history lives in the UI's memory only, so this is safe whenever the note is
     /// (re)opened.
     pub fn compact(&mut self, note: &Note) -> Result<(), Error> {

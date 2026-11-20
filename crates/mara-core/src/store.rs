@@ -71,7 +71,20 @@ impl NoteStore {
         &self.dir
     }
 
-    fn path(&self, id: &NoteId) -> PathBuf {
+    pub fn exists(&self, id: &NoteId) -> bool {
+        self.path(id).exists()
+    }
+
+    /// Make sure a note with this ID exists (an empty one if not), for notes that arrive
+    /// from another device.
+    pub fn ensure(&self, id: &NoteId) -> Result<(), Error> {
+        if !self.exists(id) {
+            Note::new().save(self.path(id))?;
+        }
+        Ok(())
+    }
+
+    pub fn path(&self, id: &NoteId) -> PathBuf {
         self.dir.join(format!("{}.{EXT}", id.0))
     }
 

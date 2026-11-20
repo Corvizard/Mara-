@@ -21,3 +21,8 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "net"] }
+
+[dev-dependencies]
+mara-core = { path = "../mara-core" }
+mara-sync = { path = "../mara-sync" }
+yrs.workspace = true

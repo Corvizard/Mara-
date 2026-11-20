@@ -2086,11 +2086,13 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
+ "mara-core",
  "mara-sync",
  "serde",
  "serde_json",
  "sha2 0.11.1",
  "tokio",
+ "yrs",
 ]
 
 [[package]]

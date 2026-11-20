@@ -5,7 +5,11 @@
 //! record: kind (u8) · length (u32 LE) · body
 //!   kind 1 = Yjs update            body = update bytes
 //!   kind 2 = blob (image bytes)    body = SHA-256 (32 bytes) · data
+//!   kind 3 = generation            body = 16 bytes, new on every full rewrite
 //! ```
+//!
+//! The generation lets sync notice that a file was rewritten (compacted), since byte offsets
+//! it remembered no longer mean anything then.
 //!
 //! Saving appends records; loading replays updates and only indexes blobs (their bytes are
 //! read on demand). A torn final record (crash mid-append) is ignored and later truncated.
@@ -26,6 +30,7 @@ const HEADER_LEN: u64 = 5;
 const RECORD_HEAD: u64 = 5;
 const KIND_UPDATE: u8 = 1;
 const KIND_BLOB: u8 = 2;
+const KIND_GENERATION: u8 = 3;
 const HASH_LEN: usize = 32;
 
 /// Largest record accepted (64 MiB): a sanity limit against corrupt lengths.
@@ -67,7 +72,11 @@ pub struct BlobRef {
 #[derive(Debug, Default)]
 pub struct Contents {
     pub updates: Vec<Vec<u8>>,
+    /// File offset where each update's record starts (parallel to `updates`).
+    pub update_offsets: Vec<u64>,
     pub blobs: HashMap<BlobId, BlobRef>,
+    /// Set by every full rewrite; `None` for files appended from empty.
+    pub generation: Option<u128>,
     /// Length of the intact prefix; anything after it is a torn record.
     pub valid_len: u64,
     pub file_len: u64,
@@ -137,6 +146,12 @@ pub fn read(path: &Path) -> Result<Contents, Error> {
                 let mut body = vec![0u8; len as usize];
                 r.read_exact(&mut body)?;
                 c.updates.push(body);
+                c.update_offsets.push(pos);
+            }
+            KIND_GENERATION if len == 16 => {
+                let mut g = [0u8; 16];
+                r.read_exact(&mut g)?;
+                c.generation = Some(u128::from_le_bytes(g));
             }
             KIND_BLOB if len as usize >= HASH_LEN => {
                 let mut hash = [0u8; HASH_LEN];
@@ -175,6 +190,7 @@ pub fn read_blob(path: &Path, at: BlobRef) -> Result<Vec<u8>, Error> {
 pub enum Record<'a> {
     Update(&'a [u8]),
     Blob(BlobId, &'a [u8]),
+    Generation(u128),
 }
 
 impl Record<'_> {
@@ -182,6 +198,7 @@ impl Record<'_> {
         let len = match self {
             Record::Update(u) => u.len(),
             Record::Blob(_, data) => HASH_LEN + data.len(),
+            Record::Generation(_) => 16,
         };
         u32::try_from(len)
             .ok()
@@ -193,6 +210,7 @@ impl Record<'_> {
         let (kind, len) = match self {
             Record::Update(_) => (KIND_UPDATE, self.body_len()?),
             Record::Blob(..) => (KIND_BLOB, self.body_len()?),
+            Record::Generation(_) => (KIND_GENERATION, self.body_len()?),
         };
         w.write_all(&[kind])?;
         w.write_all(&len.to_le_bytes())?;
@@ -202,6 +220,7 @@ impl Record<'_> {
                 w.write_all(&id.0)?;
                 w.write_all(data)?;
             }
+            Record::Generation(g) => w.write_all(&g.to_le_bytes())?,
         }
         Ok(())
     }
@@ -249,8 +268,20 @@ pub fn append(
     Ok((pos + buf.len() as u64, placed))
 }
 
-/// Write a fresh container (one merged update plus the given blobs) atomically: a sibling
-/// temp file renamed into place, so a crash never leaves a half-written note.
+/// A new generation ID: clock plus a process-local counter (unique per rewrite; no
+/// randomness needed, it only has to differ from the previous one).
+fn new_generation() -> u128 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static COUNTER: AtomicU32 = AtomicU32::new(0);
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    nanos ^ (u128::from(COUNTER.fetch_add(1, Ordering::Relaxed)) << 96)
+}
+
+/// Write a fresh container (a new generation, then the given records) atomically: a
+/// sibling temp file renamed into place, so a crash never leaves a half-written note.
 pub fn write_atomic(path: &Path, records: &[Record<'_>]) -> Result<(), Error> {
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
@@ -259,6 +290,7 @@ pub fn write_atomic(path: &Path, records: &[Record<'_>]) -> Result<(), Error> {
         let mut f = File::create(tmp)?;
         let mut buf = Vec::from(&MAGIC[..]);
         buf.push(VERSION);
+        Record::Generation(new_generation()).write_to(&mut buf)?;
         for rec in records {
             rec.write_to(&mut buf)?;
         }
@@ -331,6 +363,21 @@ mod tests {
         let c = read(&p).unwrap();
         assert!(!c.torn());
         assert_eq!(c.updates, vec![b"good".to_vec(), b"next".to_vec()]);
+    }
+
+    #[test]
+    fn rewrites_get_a_new_generation_appends_keep_it() {
+        let p = tmp("gen.mara");
+        write_atomic(&p, &[Record::Update(b"a")]).unwrap();
+        let g1 = read(&p).unwrap().generation.unwrap();
+        let c = read(&p).unwrap();
+        append(&p, c.valid_len, &[Record::Update(b"b")]).unwrap();
+        let c = read(&p).unwrap();
+        assert_eq!(c.generation, Some(g1));
+        assert_eq!(c.updates.len(), 2);
+        assert!(c.update_offsets[0] < c.update_offsets[1]);
+        write_atomic(&p, &[Record::Update(b"ab")]).unwrap();
+        assert_ne!(read(&p).unwrap().generation, Some(g1));
     }
 
     #[test]

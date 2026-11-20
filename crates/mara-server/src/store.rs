@@ -184,9 +184,10 @@ impl Store {
     }
 
     /// Append records not already present (deduplicated by hash). Editing a deleted note
-    /// brings it back. Returns the new record count.
-    pub fn push(&self, user: &str, note: &str, records: &[Vec<u8>]) -> io::Result<usize> {
-        let count = self.with_log(user, note, |log| {
+    /// brings it back. Returns (record count afterwards, records newly accepted).
+    pub fn push(&self, user: &str, note: &str, records: &[Vec<u8>]) -> io::Result<(usize, usize)> {
+        let (count, accepted) = self.with_log(user, note, |log| {
+            let before = log.records.len();
             fs::create_dir_all(log.path.parent().unwrap())?;
             let mut f = OpenOptions::new()
                 .create(true)
@@ -204,12 +205,12 @@ impl Store {
                 end += 4 + rec.len() as u64;
             }
             f.sync_data()?;
-            Ok(log.records.len())
+            Ok((log.records.len(), log.records.len() - before))
         })?;
         if !records.is_empty() {
             let _ = fs::remove_file(self.note_dir(user, note).join("deleted"));
         }
-        Ok(count)
+        Ok((count, accepted))
     }
 
     /// Records after index `after`, up to roughly `max_bytes` (at least one).
@@ -340,10 +341,10 @@ mod tests {
     fn push_dedupes_and_pull_pages() {
         let s = temp_store("push");
         let recs: Vec<Vec<u8>> = vec![b"one".to_vec(), b"two".to_vec(), b"three".to_vec()];
-        assert_eq!(s.push("alice", "n1", &recs).unwrap(), 3);
+        assert_eq!(s.push("alice", "n1", &recs).unwrap(), (3, 3));
         assert_eq!(
             s.push("alice", "n1", &recs[1..]).unwrap(),
-            3,
+            (3, 0),
             "re-sent records are ignored"
         );
         assert_eq!(s.pull("alice", "n1", 0, usize::MAX).unwrap(), recs);
@@ -379,7 +380,10 @@ mod tests {
             again.pull("alice", "n1", 0, usize::MAX).unwrap(),
             vec![b"good".to_vec()]
         );
-        assert_eq!(again.push("alice", "n1", &[b"next".to_vec()]).unwrap(), 2);
+        assert_eq!(
+            again.push("alice", "n1", &[b"next".to_vec()]).unwrap(),
+            (2, 1)
+        );
     }
 
     #[test]
