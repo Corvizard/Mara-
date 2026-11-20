@@ -9,8 +9,9 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Broken / known issues: Android not set up (NDK missing; rustup at `~/.cargo/bin` not on PATH). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
 - Next up (priority order):
   1. User tries canvas v1 by hand; collect UX feedback.
-  2. Embedded media format (images first), then folders.
-  3. mara-sync / mara-server plans (in parallel): server form, transport, key details (ADR 0006).
+  2. Review draft `docs/plans/0003-note-container-and-images.md` (build: mara): append-only note container + images.
+  3. Review draft `docs/plans/0004-sync-design.md` (builds: mara-sync, mara-server): sync and server design, phased.
+  4. Folders (after 0003).
 
 ## Start here
 
@@ -21,6 +22,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 ## Blocked / waiting on the user
 
 - Hands-on feedback on canvas v1.
+- Approval of draft plans 0003 and 0004.
 
 ## Session log
 
