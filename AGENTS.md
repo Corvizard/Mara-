@@ -189,6 +189,6 @@ Tokens are the budget. Read the smallest thing that answers the question.
 - Design principles gate every change: efficiency, extensible, minimal, no over-engineering, privacy/ownership (`docs/PROJECT.md`).
 - No brute-force guessing. When stuck, stop, reason, and research before trying another fix.
 - Review existing work before building on it; fix a weak foundation first.
-- The host must never see plaintext: contents, file names and folder structure are all encrypted client-side (ADR 0003). Never invent crypto; use well-reviewed libraries.
+- On an *encrypted* sync target the host must never see plaintext (contents, names, structure; ADR 0003). Encryption is optional per target and must stay invisible to the user (ADR 0006). Never fall back to plain mode silently. Never invent crypto; use well-reviewed libraries.
 - Keys and plaintext stay in the Rust core; the UI never handles them directly (ADR 0001).
 - Core (crypto/sync/format) changes require tests; UI tests when practical.

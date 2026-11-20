@@ -10,16 +10,16 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Next up (priority order):
   1. Add `LICENSE` (AGPL-3.0) and a short README.
   2. Plan the repo layout and Tauri 2 + Rust core scaffold (plan for approval first).
-  3. Design the note file format and the encryption/key-management approach (open questions in `docs/PROJECT.md`).
+  3. Design the note file format; finish key-management details (ADR 0006).
 
 ## Start here
 
 - `docs/PROJECT.md`: principles, goals, open questions.
-- `docs/decisions/0001`–`0005`: stack, license, zero-knowledge storage, CRDT sync (0004 superseded).
+- `docs/decisions/0001`–`0006`: stack, license, storage privacy, CRDT sync, optional invisible encryption.
 
 ## Blocked / waiting on the user
 
-- Creating the GitHub repo (push/PR are on *ask*).
+- GitHub repo: user is creating it; then add the remote and push (push is on *ask*).
 
 ## Session log
 

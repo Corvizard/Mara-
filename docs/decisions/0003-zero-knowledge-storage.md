@@ -1,7 +1,7 @@
 # 0003: Zero-knowledge storage: the host sees nothing readable
 
 - Date: 2026-11-20
-- Status: accepted
+- Status: accepted, amended by 0006 (encryption optional per sync target)
 - Decided by: user
 - Affects: Rust core crypto and storage layout; sync server
 

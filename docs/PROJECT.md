@@ -15,8 +15,9 @@ Mara is an open-source, local-first notes and concept-boarding app built on a fr
 canvas: text, drawings, images, calendars, documents and video can be placed anywhere, like
 a blank sheet of paper rather than a fixed word-processor page. Each note file is
 self-contained. Users can stay purely local, or point the app at a sync host (IP/domain)
-they control. Everything stored on the host is end-to-end encrypted so only the user can
-decrypt it, so a hosted sync provider cannot read its customers' notes.
+they control. Sync can be end-to-end encrypted, so only the user can decrypt it and a
+hosted provider cannot read its customers' notes. Encryption is optional and should be
+invisible: keys come from the login password, with no extra steps.
 
 ## Design principles (apply to every decision)
 
@@ -55,8 +56,9 @@ Brand new. No code, no prior attempts.
 - Stack: Tauri 2 with a shared Rust core (crypto, sync, file format). See
   `docs/decisions/0001-tauri-rust-core.md`.
 - License: AGPL-3.0 for now, to be reviewed. See `docs/decisions/0002-license-agpl.md`.
-- Encryption: everything obscured from the host, including file and folder names and
-  contents. See `docs/decisions/0003-zero-knowledge-storage.md`.
+- Encryption: optional per sync target (default on). When on, everything is obscured from the
+  host, including names and structure (ADR 0003). Keys derive from the login password with no
+  extra user steps (ADR 0006).
 - Sync and merging: each note is a Yjs CRDT (`yrs` in the Rust core); encrypted updates
   merge automatically across devices. See `docs/decisions/0005-crdt-yrs.md` (supersedes 0004).
 - Host layout: one directory per user containing that user's notes and sub-directories
@@ -67,7 +69,7 @@ Brand new. No code, no prior attempts.
 
 | What | Where | Notes |
 |------|-------|-------|
-| Git host | GitHub | Repo not created yet; trunk + short feature branches (default) |
+| Git host | GitHub | User creating repo 2026-11-20; trunk + short feature branches (default) |
 | Reference apps | Obsidian (Canvas), Milanote | Examples of what *not* to feel like: clunky |
 | Sibling project cavnit | `/mnt/GIGAHDD/Projects/cavnit` | Collaborative room canvas (Node + Yjs). Reuse what applies (canvas/ink UI, item schema, Yjs sync); do not port wholesale |
 
@@ -90,7 +92,8 @@ Autonomy, planning, handoff, and communication settings live in `AGENT_SETTINGS.
 ## Open questions
 
 - Canvas file format details (single file vs. bundle; how embedded media is stored).
-- Key management: how a user's key gets onto a new device, and recovery if it's lost.
+- Key management: mechanism set in ADR 0006; still to choose Argon2id parameters, minimum
+  password rules, and recovery-code UX.
 - Sync server form: standalone Rust binary? Transport (HTTPS + WebSocket?)
 - CI setup on GitHub (deferred until there is code).
 - License review: when to revisit AGPL-3.0.

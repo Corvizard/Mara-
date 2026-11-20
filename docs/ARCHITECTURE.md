@@ -20,7 +20,7 @@ directory and never sees plaintext.
 
 ## Data flow
 
-Edit on canvas → core applies the edit to the note's Yjs doc (yrs) → core encrypts → local disk →
+Edit on canvas → core applies the edit to the note's Yjs doc (yrs) → (if the target is encrypted) core encrypts → local disk →
 (if sync is configured) upload of encrypted blobs to the host → other devices pull, decrypt, and
 merge the CRDT updates (ADR 0005).
 
@@ -30,6 +30,6 @@ None chosen yet. Crypto library choice is pending; it must be well reviewed and 
 
 ## Invariants and gotchas
 
-- Host sees only ciphertext, including names and structure (ADR 0003).
+- On encrypted targets the host sees only ciphertext, including names and structure (ADR 0003); encryption is optional per target, keys come from the login password (ADR 0006).
 - Each note file is self-contained.
 - Updates and snapshots are encrypted before leaving the core; compaction happens client-side (ADR 0005).
