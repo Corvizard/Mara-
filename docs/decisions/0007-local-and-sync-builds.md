@@ -16,7 +16,7 @@ One codebase, Cargo feature flags, three artifacts:
 
 | Artifact | Contents |
 |----------|----------|
-| `mara` (local) | Canvas, file format, local storage. **No network code compiled in.** |
+| `mara` (core app) | Canvas, file format, saving and loading. **No network, auth or crypto code compiled in.** |
 | `mara-sync` (client) | Local build + `sync` feature: network client, auth, encryption (ADR 0006) |
 | `mara-server` | Self-hostable sync server, separate binary |
 

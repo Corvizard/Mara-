@@ -1,7 +1,7 @@
 # 0001: Tauri 2 app with a shared Rust core
 
 - Date: 2026-11-20
-- Status: accepted
+- Status: accepted; scope of the core narrowed by 0007 (crypto and sync live in the `sync` feature, not the `mara` core)
 - Decided by: user, on agent proposal
 - Affects: whole codebase layout; build tooling
 
