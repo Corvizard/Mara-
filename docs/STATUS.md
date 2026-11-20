@@ -5,7 +5,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 ## Current state
 
 - Works (mara): canvas v1 (text, ink, pan/zoom, per-action undo, autosave) + **images** (paste, drop, button) in an **append-only note container** (plan 0003, ADR 0009). Runs on Linux (KDE/WebKitGTK) and **Android** (emulator, real touch). Phone layout. `just check` green (16 core + 4 app tests, 33 UI checks, boundary). Release 5.97 MB. CI green on GitHub.
-- In progress: nothing.
+- In progress: plan 0005 (sync phase 1, builds: mara-sync, mara-server). Done: server (`a95cb45`), client + engine + two-device tests (`4155755`), app integration + sync UI + UI-bundle boundary check (`3bfc618`). Left: step 6 real-app check (two instances + local server), step 7 docs (ADR, SELF_HOSTING.md).
 - Broken / known issues: not yet tried by the user by hand. On Android, image bytes cross IPC as JSON (slower for big photos). mara and mara-sync get separate data dirs on Android (ADR 0007 carry-over undecided there). Windows untested (no machine; CI is Ubuntu only).
 - Next up (priority order):
   1. User tries mara by hand (`just run`); collect UX feedback.
