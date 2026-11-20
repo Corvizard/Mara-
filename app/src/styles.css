@@ -283,6 +283,42 @@ header {
   display: block;
 }
 
+/* Rotate handle, above the item's top edge (it turns with the item). */
+.item .rotate {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: calc(-26px * var(--inv, 1));
+  width: calc(12px * var(--inv, 1));
+  height: calc(12px * var(--inv, 1));
+  margin-left: calc(-6px * var(--inv, 1));
+  border-radius: 50%;
+  border: calc(2px * var(--inv, 1)) solid var(--accent);
+  background: var(--bg);
+  cursor: grab;
+}
+
+.item.selected .rotate {
+  display: block;
+}
+
+/* Bigger grab targets for fingers. */
+@media (pointer: coarse) {
+  .item .rotate {
+    top: calc(-34px * var(--inv, 1));
+    width: calc(22px * var(--inv, 1));
+    height: calc(22px * var(--inv, 1));
+    margin-left: calc(-11px * var(--inv, 1));
+  }
+
+  .item .handle {
+    right: calc(-10px * var(--inv, 1));
+    bottom: calc(-10px * var(--inv, 1));
+    width: calc(20px * var(--inv, 1));
+    height: calc(20px * var(--inv, 1));
+  }
+}
+
 /* ------------------------------------------------------------------ toast */
 
 #toast {

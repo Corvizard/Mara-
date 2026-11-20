@@ -105,6 +105,19 @@ export interface AppHooks {
 }
 
 /** Undo/redo/delete buttons: the only way on touch screens (no keyboard shortcuts). */
+/** On phones the note list floats over the canvas: tapping anywhere outside it closes it. */
+function initSidebarDismiss(): void {
+  $("main").addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!narrow() || document.body.classList.contains("no-sidebar")) return;
+      if ((e.target as HTMLElement).closest("#toggle-sidebar")) return; // the toggle handles itself
+      document.body.classList.add("no-sidebar");
+    },
+    true,
+  );
+}
+
 function initEditButtons(): void {
   // pointerdown + preventDefault keeps focus (and the selection) where it is.
   const hold = (e: Event) => e.preventDefault();
@@ -119,6 +132,7 @@ async function start(): Promise<void> {
   initTools();
   initImages();
   initEditButtons();
+  initSidebarDismiss();
   initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
   let notes = await refreshSidebar();
   if (!notes.length) {

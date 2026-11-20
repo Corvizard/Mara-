@@ -49,6 +49,19 @@ function position(el: HTMLDivElement, m: Item): void {
   el.style.width = `${m.get("w")}px`;
   if (m.get("kind") === "image") el.style.height = `${m.get("h")}px`;
   el.style.zIndex = String(m.get("z") ?? 0);
+  const r = (m.get("r") as number | undefined) ?? 0;
+  el.style.transform = r ? `rotate(${r}deg)` : "";
+}
+
+const rotationOf = (m: Item | undefined): number => (m?.get("r") as number | undefined) ?? 0;
+const deg = (rad: number): number => (rad * 180) / Math.PI;
+
+/** Normalize to [0, 360) and snap to the nearest quarter turn when within 4°. */
+function snapAngle(r: number, step = 0): number {
+  let a = ((r % 360) + 360) % 360;
+  if (step) a = Math.round(a / step) * step;
+  for (const k of [0, 90, 180, 270, 360]) if (Math.abs(a - k) < 4) a = k;
+  return (Math.round(a * 10) / 10) % 360;
 }
 
 function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void } {
@@ -57,19 +70,22 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   el.dataset.id = id;
   const handle = document.createElement("div");
   handle.className = "handle";
+  const rotate = document.createElement("div");
+  rotate.className = "rotate";
+  rotate.title = "Rotate (Shift: 15° steps)";
   if (m.get("kind") === "image") {
     el.classList.add("image");
     const img = document.createElement("img");
     img.draggable = false;
     img.alt = "";
     img.src = note!.blobUrl(m.get("blob") as string);
-    el.append(img, handle);
+    el.append(img, handle, rotate);
     return { el, unbind: () => {} };
   }
   const ta = document.createElement("textarea");
   ta.rows = 1;
   ta.spellcheck = true;
-  el.append(ta, handle);
+  el.append(ta, handle, rotate);
   const unbind = bindText(ta, m.get("text") as Y.Text);
   // Leaving a text box ends its typing step; one left empty is dropped.
   ta.addEventListener("blur", () => {
@@ -241,9 +257,13 @@ export function attachCanvas(n: NoteDoc): void {
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "move"; id: string; el: HTMLDivElement; start: Point; ox: number; oy: number; moved: boolean }
-  | { kind: "resize"; id: string; el: HTMLDivElement; start: Point; ow: number; oh: number; image: boolean }
+  | { kind: "resize"; id: string; el: HTMLDivElement; start: Point; ow: number; oh: number; image: boolean; rad: number }
   | { kind: "ink" }
-  | { kind: "pinch"; d0: number; s0: number; anchor: Point };
+  | { kind: "pinch"; d0: number; s0: number; anchor: Point }
+  /** Rotate handle: angle of the pointer around the item's centre. */
+  | { kind: "rotate"; id: string; el: HTMLDivElement; cx: number; cy: number; a0: number; r0: number }
+  /** Two fingers that started on an item: the angle between them turns it. */
+  | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number };
 
 const pointers = new Map<number, { x: number; y: number }>();
 let gesture: Gesture | null = null;
@@ -253,9 +273,13 @@ function startPan(e: PointerEvent): void {
   gesture = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
 }
 
-function pinchState(): { mid: Point; dist: number } {
+function pinchState(): { mid: Point; dist: number; angle: number } {
   const [a, b] = [...pointers.values()];
-  return { mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1 };
+  return {
+    mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+    dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
+    angle: Math.atan2(b.y - a.y, b.x - a.x),
+  };
 }
 
 function endGesture(cancelled: boolean): void {
@@ -281,6 +305,15 @@ function endGesture(cancelled: boolean): void {
       if (!g.moved) textareaOf(g.id)?.focus(); // a click (no drag) edits the text
     }
   }
+  if (g.kind === "rotate" || g.kind === "twist") {
+    const m = n.items.get(g.id);
+    const r = parseFloat(g.el.dataset.r ?? "");
+    if (m && !cancelled && !Number.isNaN(r) && r !== rotationOf(m)) {
+      m.set("r", r);
+      n.endStep();
+    } else if (m) position(g.el, m);
+    delete g.el.dataset.r;
+  }
   if (g.kind === "resize") {
     const m = n.items.get(g.id);
     if (m && !cancelled) {
@@ -297,7 +330,16 @@ surface.addEventListener("pointerdown", (e) => {
   if (!note) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   if (pointers.size === 2) {
-    // Second finger: switch whatever was happening into a pinch.
+    const first = gesture;
+    if (first?.kind === "move") {
+      // Two fingers that started on an item rotate it (the move is undone).
+      const m = note.items.get(first.id);
+      if (m) position(first.el, m);
+      gesture = { kind: "twist", id: first.id, el: first.el, a0: pinchState().angle, r0: rotationOf(m) };
+      dragging = first.id;
+      return;
+    }
+    // Otherwise two fingers pan and zoom the canvas.
     endGesture(true);
     const { mid, dist } = pinchState();
     gesture = { kind: "pinch", d0: dist, s0: view.s, anchor: toCanvas(mid.x, mid.y) };
@@ -335,6 +377,14 @@ surface.addEventListener("pointerdown", (e) => {
   select(id);
   const start = toCanvas(e.clientX, e.clientY);
   dragging = id;
+  if (target.classList.contains("rotate")) {
+    const b = itemEl.getBoundingClientRect();
+    const cx = b.left + b.width / 2;
+    const cy = b.top + b.height / 2;
+    const r0 = rotationOf(note.items.get(id));
+    gesture = { kind: "rotate", id, el: itemEl, cx, cy, a0: Math.atan2(e.clientY - cy, e.clientX - cx), r0 };
+    return;
+  }
   gesture = target.classList.contains("handle")
     ? {
         kind: "resize",
@@ -344,6 +394,7 @@ surface.addEventListener("pointerdown", (e) => {
         ow: itemEl.offsetWidth,
         oh: itemEl.offsetHeight,
         image: itemEl.classList.contains("image"),
+        rad: (rotationOf(note.items.get(id)) * Math.PI) / 180,
       }
     : { kind: "move", id, el: itemEl, start, ox: itemEl.offsetLeft, oy: itemEl.offsetTop, moved: false };
 });
@@ -361,6 +412,20 @@ surface.addEventListener("pointermove", (e) => {
     view.y = mid.y - r.top - g.anchor.y * view.s;
     return applyView();
   }
+  if (g.kind === "twist") {
+    if (pointers.size < 2) return;
+    const r = snapAngle(g.r0 + deg(pinchState().angle - g.a0));
+    g.el.dataset.r = String(r);
+    g.el.style.transform = `rotate(${r}deg)`;
+    return;
+  }
+  if (g.kind === "rotate") {
+    const a = Math.atan2(e.clientY - g.cy, e.clientX - g.cx);
+    const r = snapAngle(g.r0 + deg(a - g.a0), e.shiftKey ? 15 : 0);
+    g.el.dataset.r = String(r);
+    g.el.style.transform = `rotate(${r}deg)`;
+    return;
+  }
   if (g.kind === "pan") {
     view.x = g.vx + e.clientX - g.sx;
     view.y = g.vy + e.clientY - g.sy;
@@ -377,11 +442,16 @@ surface.addEventListener("pointermove", (e) => {
     g.el.style.top = `${g.oy + dy}px`;
   }
   if (g.kind === "resize") {
-    const w = Math.max(MIN_W, g.ow + p.x - g.start.x);
+    // Measure the drag along the item's own (possibly rotated) axes.
+    const dx = p.x - g.start.x;
+    const dy = p.y - g.start.y;
+    const along = dx * Math.cos(g.rad) + dy * Math.sin(g.rad);
+    const across = -dx * Math.sin(g.rad) + dy * Math.cos(g.rad);
+    const w = Math.max(MIN_W, g.ow + along);
     g.el.style.width = `${w}px`;
     if (g.image) {
       // Images keep their proportions unless Shift is held.
-      const h = e.shiftKey ? Math.max(MIN_W, g.oh + p.y - g.start.y) : (w * g.oh) / g.ow;
+      const h = e.shiftKey ? Math.max(MIN_W, g.oh + across) : (w * g.oh) / g.ow;
       g.el.style.height = `${h}px`;
     } else {
       autosize(g.el.querySelector("textarea")!);
@@ -393,6 +463,11 @@ function pointerEnd(e: PointerEvent): void {
   if (!pointers.delete(e.pointerId)) return;
   if (gesture?.kind === "pinch") {
     if (pointers.size === 0) gesture = null;
+    return;
+  }
+  if (gesture?.kind === "twist") {
+    // First finger up ends the twist; the other is ignored until it lifts too.
+    if (pointers.size === 1) endGesture(e.type === "pointercancel");
     return;
   }
   endGesture(e.type === "pointercancel");

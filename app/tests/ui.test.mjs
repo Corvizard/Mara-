@@ -52,30 +52,36 @@ function rust(cmd, args, headers) {
 
 const server = await preview({ root: appDir, preview: { port: 4317, strictPort: true }, logLevel: "error" });
 const browser = await chromium.launch();
-const page = await browser.newPage({ viewport: { width: 1200, height: 800 } });
 const problems = [];
-page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
-page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
 
-// Stand-in for the mara:// protocol handler.
-await page.route("**/__mara/**", (route) => {
-  const key = decodeURIComponent(new URL(route.request().url()).pathname.replace("/__mara/", ""));
-  const data = blobs.get(key);
-  return data ? route.fulfill({ body: data, contentType: "image/png" }) : route.fulfill({ status: 404 });
-});
-await page.exposeFunction("__rust", (cmd, args, headers) => rust(cmd, args, headers));
-await page.addInitScript(() => {
-  window.__TAURI_INTERNALS__ = {
-    async invoke(cmd, args, options) {
-      const raw = args instanceof Uint8Array || args instanceof ArrayBuffer;
-      const res = await window.__rust(cmd, raw ? [...new Uint8Array(args)] : args, options?.headers ?? {});
-      return res && res.bytes ? new Uint8Array(res.bytes).buffer : res;
-    },
-    transformCallback: () => 0,
-    // Like the real one: the path is percent-encoded ("/" becomes %2F).
-    convertFileSrc: (p, protocol) => `/__${protocol}/${encodeURIComponent(p)}`,
-  };
-});
+/** A page wired to the stand-in Rust side (all pages share the same notes). */
+async function openPage(options) {
+  const p = await browser.newPage(options);
+  p.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
+  p.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
+  // Stand-in for the mara:// protocol handler.
+  await p.route("**/__mara/**", (route) => {
+    const key = decodeURIComponent(new URL(route.request().url()).pathname.replace("/__mara/", ""));
+    const data = blobs.get(key);
+    return data ? route.fulfill({ body: data, contentType: "image/png" }) : route.fulfill({ status: 404 });
+  });
+  await p.exposeFunction("__rust", (cmd, args, headers) => rust(cmd, args, headers));
+  await p.addInitScript(() => {
+    window.__TAURI_INTERNALS__ = {
+      async invoke(cmd, args, options) {
+        const raw = args instanceof Uint8Array || args instanceof ArrayBuffer;
+        const res = await window.__rust(cmd, raw ? [...new Uint8Array(args)] : args, options?.headers ?? {});
+        return res && res.bytes ? new Uint8Array(res.bytes).buffer : res;
+      },
+      transformCallback: () => 0,
+      // Like the real one: the path is percent-encoded ("/" becomes %2F).
+      convertFileSrc: (p, protocol) => `/__${protocol}/${encodeURIComponent(p)}`,
+    };
+  });
+  return p;
+}
+
+const page = await openPage({ viewport: { width: 1200, height: 800 } });
 
 let failures = 0;
 const check = (name, ok, detail = "") => {
@@ -263,6 +269,34 @@ check("redo button deletes it again", !imageItem());
 await page.click("#undo");
 await settle();
 
+// Rotation with the mouse: drag the rotate handle a quarter turn around the item's centre.
+const textItem = () => itemsOf(firstNote()).find((m) => m.get("kind") === "text");
+await page.keyboard.press("Escape");
+await page.click(".item:not(.image)", { position: { x: 8, y: 8 } });
+await page.waitForSelector(".item.selected:not(.image) .rotate");
+{
+  const ib = await (await page.$(".item.selected:not(.image)")).boundingBox();
+  const hb = await (await page.$(".item.selected .rotate")).boundingBox();
+  const cx = ib.x + ib.width / 2;
+  const cy = ib.y + ib.height / 2;
+  const hx = hb.x + hb.width / 2;
+  const hy = hb.y + hb.height / 2;
+  const radius = Math.hypot(hx - cx, hy - cy);
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  for (let i = 1; i <= 9; i++) {
+    const a = -Math.PI / 2 + (i / 9) * (Math.PI / 2); // from straight up to the right
+    await page.mouse.move(cx + radius * Math.cos(a), cy + radius * Math.sin(a));
+  }
+  await page.mouse.up();
+}
+await settle();
+check("rotate handle turns the item a quarter (snapped to 90°)", textItem().get("r") === 90, String(textItem().get("r")));
+check("rotation is drawn", (await page.getAttribute(".item:not(.image)", "style")).includes("rotate(90deg)"));
+await page.click("#undo");
+await settle();
+check("undo un-rotates", !textItem().get("r"), String(textItem().get("r")));
+
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");
@@ -287,6 +321,63 @@ await untitled.locator(".delete").click();
 await untitled.locator(".delete").click();
 await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
 check("two-click delete removes a note", notes.size === 1);
+
+// ---- Phone: narrow screen, real multi-finger touch (Chromium DevTools protocol). ----
+const phone = await openPage({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
+await phone.goto("http://localhost:4317/");
+await phone.waitForSelector(".item");
+const cdp = await phone.context().newCDPSession(phone);
+const touch = (type, points) =>
+  cdp.send("Input.dispatchTouchEvent", { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) });
+const isSidebarHidden = () => phone.evaluate(() => document.body.classList.contains("no-sidebar"));
+
+check("phone: note list starts closed", await isSidebarHidden());
+await phone.tap("#toggle-sidebar");
+check("phone: menu button opens the note list", !(await isSidebarHidden()));
+await phone.touchscreen.tap(380, 600); // canvas, outside the list
+await settle();
+check("phone: tapping outside closes the note list", await isSidebarHidden());
+
+// Two fingers starting on an item twist it. The text box starts off-screen to the right
+// on a phone, so first drag the canvas left with one finger, as a person would.
+await touch("touchStart", [[350, 700]]);
+for (let i = 1; i <= 5; i++) await touch("touchMove", [[350 - 50 * i, 700]]);
+await touch("touchEnd", []);
+await settle();
+{
+  const b = await (await phone.$(".item:not(.image)")).boundingBox();
+  // First finger on the item; the second starts below it and swings a quarter turn
+  // (clockwise on screen) to its left, staying on the 400 px screen.
+  const ax = b.x + 20;
+  const ay = b.y + b.height / 2;
+  const at = (a) => [ax + 100 * Math.cos(a), ay + 100 * Math.sin(a)];
+  await touch("touchStart", [[ax, ay]]);
+  await touch("touchStart", [[ax, ay], at(Math.PI / 2)]);
+  for (let i = 1; i <= 9; i++) await touch("touchMove", [[ax, ay], at(Math.PI / 2 + (i / 9) * (Math.PI / 2))]);
+  await touch("touchEnd", []);
+}
+await settle();
+check("phone: two-finger twist on an item rotates it (90°)", textItem().get("r") === 90, String(textItem().get("r")));
+check("phone: twisting doesn't move the item", (await phone.getAttribute(".item:not(.image)", "style")).includes("rotate(90deg)"));
+
+// Two fingers on empty canvas pan (no zoom when their distance stays the same).
+const viewOf = async () => {
+  const m = /translate\(([-\d.]+)px, ([-\d.]+)px\) scale\(([\d.]+)\)/.exec(await phone.getAttribute("#world", "style"));
+  return m ? { x: +m[1], y: +m[2], s: +m[3] } : { x: 40, y: 40, s: 1 };
+};
+const v0 = await viewOf();
+await touch("touchStart", [[150, 650]]);
+await touch("touchStart", [[150, 650], [250, 650]]);
+for (let i = 1; i <= 5; i++) await touch("touchMove", [[150 + 10 * i, 650 - 20 * i], [250 + 10 * i, 650 - 20 * i]]);
+await touch("touchEnd", []);
+await settle();
+const v1 = await viewOf();
+check(
+  "phone: two fingers pan the canvas",
+  Math.abs(v1.x - v0.x - 50) < 2 && Math.abs(v1.y - v0.y + 100) < 2 && Math.abs(v1.s - v0.s) < 0.01,
+  JSON.stringify({ v0, v1 }),
+);
+
 
 check("no page errors", problems.length === 0, problems.join(" | "));
 await browser.close();
