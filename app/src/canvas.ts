@@ -47,6 +47,7 @@ function position(el: HTMLDivElement, m: Item): void {
   el.style.left = `${m.get("x")}px`;
   el.style.top = `${m.get("y")}px`;
   el.style.width = `${m.get("w")}px`;
+  if (m.get("kind") === "image") el.style.height = `${m.get("h")}px`;
   el.style.zIndex = String(m.get("z") ?? 0);
 }
 
@@ -54,11 +55,20 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   const el = document.createElement("div");
   el.className = "item";
   el.dataset.id = id;
+  const handle = document.createElement("div");
+  handle.className = "handle";
+  if (m.get("kind") === "image") {
+    el.classList.add("image");
+    const img = document.createElement("img");
+    img.draggable = false;
+    img.alt = "";
+    img.src = note!.blobUrl(m.get("blob") as string);
+    el.append(img, handle);
+    return { el, unbind: () => {} };
+  }
   const ta = document.createElement("textarea");
   ta.rows = 1;
   ta.spellcheck = true;
-  const handle = document.createElement("div");
-  handle.className = "handle";
   el.append(ta, handle);
   const unbind = bindText(ta, m.get("text") as Y.Text);
   // Leaving a text box ends its typing step; one left empty is dropped.
@@ -89,7 +99,8 @@ function render(): void {
     position(rec.el, m);
     // Typing resizes its own box (text.ts); here only new or re-widened boxes need it,
     // so a keystroke doesn't force a layout pass for every box on the canvas.
-    if (isNew || rec.el.style.width !== oldWidth) autosize(rec.el.querySelector("textarea")!);
+    const ta = rec.el.querySelector("textarea");
+    if (ta && (isNew || rec.el.style.width !== oldWidth)) autosize(ta);
   });
   for (const [id, rec] of els) {
     if (seen.has(id)) continue;
@@ -107,6 +118,74 @@ function select(id: string | null): void {
 
 function textareaOf(id: string): HTMLTextAreaElement | undefined {
   return els.get(id)?.el.querySelector("textarea") ?? undefined;
+}
+
+const MAX_IMAGE = 480; // largest side of a newly placed image, in canvas units
+
+/** Place images (from paste, drop or the file picker) at `p`, cascading if several. */
+export async function addImages(files: Iterable<File>, at?: Point): Promise<void> {
+  if (!note) return;
+  const n = note;
+  let p = at ?? viewCenter();
+  for (const file of files) {
+    let blob: string;
+    let size: { w: number; h: number };
+    try {
+      size = await naturalSize(file);
+      blob = await n.addBlob(new Uint8Array(await file.arrayBuffer()));
+    } catch (e) {
+      toast(`Couldn't add ${file.name || "image"}: ${e}`);
+      continue;
+    }
+    if (note !== n) return; // switched notes meanwhile
+    const scale = Math.min(1, MAX_IMAGE / Math.max(size.w, size.h));
+    const w = Math.round(size.w * scale);
+    const h = Math.round(size.h * scale);
+    const id = uid();
+    n.doc.transact(() => {
+      const m = new Y.Map<unknown>();
+      m.set("kind", "image");
+      m.set("blob", blob);
+      m.set("x", Math.round(p.x - w / 2));
+      m.set("y", Math.round(p.y - h / 2));
+      m.set("w", w);
+      m.set("h", h);
+      m.set("z", n.nextZ());
+      n.items.set(id, m);
+    });
+    n.endStep();
+    select(id);
+    p = { x: p.x + 24, y: p.y + 24 };
+  }
+}
+
+/** Pixel size of an image file (decoded locally; nothing is uploaded anywhere). */
+async function naturalSize(file: File): Promise<{ w: number; h: number }> {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return { w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
+  } catch {
+    throw new Error("not a readable image");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+function viewCenter(): Point {
+  const r = surface.getBoundingClientRect();
+  return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
+}
+
+let toastTimer = 0;
+export function toast(message: string): void {
+  const t = $("toast");
+  t.textContent = message;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => t.classList.remove("show"), 4000);
 }
 
 function createText(p: Point): void {
@@ -150,7 +229,7 @@ export function attachCanvas(n: NoteDoc): void {
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
   | { kind: "move"; id: string; el: HTMLDivElement; start: Point; ox: number; oy: number; moved: boolean }
-  | { kind: "resize"; id: string; el: HTMLDivElement; start: Point; ow: number }
+  | { kind: "resize"; id: string; el: HTMLDivElement; start: Point; ow: number; oh: number; image: boolean }
   | { kind: "ink" }
   | { kind: "pinch"; d0: number; s0: number; anchor: Point };
 
@@ -193,7 +272,10 @@ function endGesture(cancelled: boolean): void {
   if (g.kind === "resize") {
     const m = n.items.get(g.id);
     if (m && !cancelled) {
-      m.set("w", Math.round(parseFloat(g.el.style.width)));
+      n.doc.transact(() => {
+        m.set("w", Math.round(parseFloat(g.el.style.width)));
+        if (g.image) m.set("h", Math.round(parseFloat(g.el.style.height)));
+      });
       n.endStep();
     } else if (m) position(g.el, m);
   }
@@ -242,7 +324,15 @@ surface.addEventListener("pointerdown", (e) => {
   const start = toCanvas(e.clientX, e.clientY);
   dragging = id;
   gesture = target.classList.contains("handle")
-    ? { kind: "resize", id, el: itemEl, start, ow: itemEl.offsetWidth }
+    ? {
+        kind: "resize",
+        id,
+        el: itemEl,
+        start,
+        ow: itemEl.offsetWidth,
+        oh: itemEl.offsetHeight,
+        image: itemEl.classList.contains("image"),
+      }
     : { kind: "move", id, el: itemEl, start, ox: itemEl.offsetLeft, oy: itemEl.offsetTop, moved: false };
 });
 
@@ -275,8 +365,15 @@ surface.addEventListener("pointermove", (e) => {
     g.el.style.top = `${g.oy + dy}px`;
   }
   if (g.kind === "resize") {
-    g.el.style.width = `${Math.max(MIN_W, g.ow + p.x - g.start.x)}px`;
-    autosize(g.el.querySelector("textarea")!);
+    const w = Math.max(MIN_W, g.ow + p.x - g.start.x);
+    g.el.style.width = `${w}px`;
+    if (g.image) {
+      // Images keep their proportions unless Shift is held.
+      const h = e.shiftKey ? Math.max(MIN_W, g.oh + p.y - g.start.y) : (w * g.oh) / g.ow;
+      g.el.style.height = `${h}px`;
+    } else {
+      autosize(g.el.querySelector("textarea")!);
+    }
   }
 });
 
@@ -294,6 +391,20 @@ surface.addEventListener("pointercancel", pointerEnd);
 surface.addEventListener("dblclick", (e) => {
   if (tools.tool !== "select" || (e.target as HTMLElement).closest(".item")) return;
   createText(toCanvas(e.clientX, e.clientY));
+});
+
+// Files dropped on the canvas (Tauri's own drop handler is off: dragDropEnabled=false).
+surface.addEventListener("dragover", (e) => {
+  if (e.dataTransfer?.types.includes("Files")) {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "copy";
+  }
+});
+surface.addEventListener("drop", (e) => {
+  const files = [...(e.dataTransfer?.files ?? [])];
+  if (!files.length) return;
+  e.preventDefault();
+  void addImages(files, toCanvas(e.clientX, e.clientY));
 });
 
 // Trackpad/mouse: scroll pans, Ctrl+scroll (and trackpad pinch) zooms.

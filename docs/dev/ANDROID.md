@@ -1,7 +1,9 @@
 # Android setup
 
-Building Mara for Android needs three things this machine doesn't have yet. Found
-2026-11-20 by inspection; nothing installed.
+**Status (2026-11-20): set up and working.** Steps 1–5 below are done on this machine
+(NDK 30.0.16248370, all four Rust targets, env in `~/.bashrc`, `tauri android init`). A debug
+APK runs on the `duels_alpha` emulator; edits made with real touch input persist across a
+force-stop. The table below is what was missing before.
 
 | Have | Missing |
 |------|---------|
@@ -64,7 +66,24 @@ cd app && npx tauri android build        # APK/AAB
 Headless emulator for automated checks: `~/Android/Sdk/emulator/emulator -avd duels_alpha
 -no-window -no-audio &`, then screenshots with `adb exec-out screencap -p > shot.png`.
 
+## Testing with real touch input (no hands needed)
+
+```bash
+A=~/Android/Sdk/platform-tools/adb
+$A install -r app/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk
+$A shell monkey -p org.mara.app -c android.intent.category.LAUNCHER 1
+$A shell "input tap 540 900 & sleep 0.12; input tap 540 900"   # double-tap: new text box
+$A shell input text "hello"; $A shell input keyevent 111         # type, then Escape (closes keyboard)
+$A exec-out run-as org.mara.app cat mara/notes/<id>.mara > note.mara   # inspect the saved file
+```
+
+Close the on-screen keyboard (Escape) before tapping elsewhere, or taps land on keys.
+
 ## Mara-specific notes
+
+- **IPC differs from desktop:** Android always uses Tauri's `postMessage` IPC, so byte
+  payloads arrive as JSON number arrays (`notes.rs::body_bytes` handles both). Large images
+  travel slower that way; consider chunking or a file-path route if it matters.
 
 - Notes dir on Android: `app.path().data_dir()` is the app's private data dir, so
   `…/mara/notes` lives inside each app's sandbox. mara and mara-sync are separate apps

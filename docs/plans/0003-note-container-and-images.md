@@ -1,6 +1,6 @@
 # Plan: Note container format + images
 
-- status: draft (awaiting approval)
+- status: done (approved 2026-11-20)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: **mara** (core format and UI). The format is shared by every build, so mara-sync
   and mara-server inherit it; sync-specific parts are noted but not built here.
@@ -44,8 +44,9 @@ record: kind (u8) · length (u32 LE) · bytes
 - **Old files** (no `MARA` magic, so a raw Yjs update) are still read and get converted on
   the next save. Only test notes exist today, but this costs little.
 
-Hashing needs SHA-256: the `sha2` crate (RustCrypto, MIT/Apache-2.0, pure Rust). Tauri
-already pulls it into the `mara` build, so using it directly adds no size.
+Hashing needs SHA-256: the `sha2` crate (RustCrypto, MIT/Apache-2.0, pure Rust).
+*Correction during execution:* this draft said Tauri already ships `sha2` in the app, but
+it only uses it at build time (`tauri-codegen`), so it does add a little. See the Log.
 This is a hash, not encryption, so the boundary check stays as is (it forbids crypto
 *libraries* for encryption; `sha2` is not on its list).
 
@@ -82,17 +83,17 @@ targets encrypt each record separately.
 
 ## Dependencies to approve
 
-- Rust: `sha2` (in `mara-core`; already in the build via Tauri, so effectively free).
+- Rust: `sha2` (in `mara-core`).
 - npm: none.
 
 ## Steps
 
-- [ ] 1. `mara-core/src/container.rs`: read/append/compact the record format; torn-tail recovery; legacy raw-Yjs read. Tests: round-trip, append-then-load, torn tail, compaction drops unreferenced blobs, legacy file.
-- [ ] 2. `Note`/`NoteStore`: `append_update`, `put_blob(bytes) -> hash` (deduplicated), `blob(hash)`; saving becomes append-only.
-- [ ] 3. App Rust: `add_blob` command (raw body → hash), `mara://` protocol handler (with `Content-Type`), compaction on open; autosave appends.
-- [ ] 4. UI: `image` item kind in `canvas.ts`; paste, drop and button input; aspect-locked resize.
-- [ ] 5. UI test: add image via file input, move, resize, undo, reopen (blob served by the stand-in).
-- [ ] 6. ADR 0009; update ARCHITECTURE, STATUS.
+- [x] 1. `mara-core/src/container.rs`: read/append/compact the record format; torn-tail recovery; legacy raw-Yjs read. Tests: round-trip, append-then-load, torn tail, compaction drops unreferenced blobs, legacy file.
+- [x] 2. `Note`/`NoteStore`: `append_update`, `put_blob(bytes) -> hash` (deduplicated), `blob(hash)`; saving becomes append-only.
+- [x] 3. App Rust: `add_blob` command (raw body → hash), `mara://` protocol handler (with `Content-Type`), compaction on open; autosave appends.
+- [x] 4. UI: `image` item kind in `canvas.ts`; paste, drop and button input; aspect-locked resize.
+- [x] 5. UI test: add image via file input, move, resize, undo, reopen (blob served by the stand-in).
+- [x] 6. ADR 0009; update ARCHITECTURE, STATUS.
 
 ## Verification
 
@@ -112,3 +113,10 @@ targets encrypt each record separately.
 ## Log
 
 - 2026-11-20: drafted while the user was away; nothing built.
+- 2026-11-20: approved and executed.
+  - Bugs found and fixed: (1) a test-helper deadlock: in `yrs`, `get_or_insert_map` inside an open write transaction blocks forever (test code only; the helper now takes root refs first); (2) **real-app only:** `convertFileSrc` percent-encodes the path (`/` → `%2F`), so the image handler returned 400 and images didn't show on WebKitGTK. The UI test's stand-in didn't encode, so it passed. Fixed by decoding in the handler (Rust tests for both forms); the stand-in now encodes like the real thing.
+  - Verified: 16 core tests + 3 handler tests; UI test 33 checks (add, 2:1 proportions, load via URL, aspect resize, undo/redo, non-image refused, reopen); real app on KDE/WebKitGTK via a temporary self-test (since removed): PNG over IPC → blob record in the file → `<img>` loaded 200x100 from `mara://`.
+  - **Android (emulator, real touch input via adb):** found that *every edit was lost*: Tauri's Android IPC always uses `postMessage`, which turns `Uint8Array` payloads into JSON number arrays, and `apply_update`/`add_blob` only accepted raw bodies. Fixed with `body_bytes()` accepting both (Rust test). After the fix: double-tap → text → Escape → draw → force-stop → reopen: text and stroke persisted.
+  - Phone layout: the sidebar is an overlay on narrow screens, the layout respects safe areas (status bar), and the toolbar scrolls sideways.
+  - `mara` release: 5.97 MB (unchanged; `sha2` and the container cost ~nothing).
+  - Not verified by a person: paste and drag-and-drop with real desktop input (no input tools on this machine); image picking on Android.

@@ -7,4 +7,5 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+sha2 = "0.11.1"
 yrs.workspace = true

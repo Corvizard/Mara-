@@ -14,6 +14,13 @@ use tauri::Manager;
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Image URLs from the canvas: mara://localhost/<note>/<blob> (ADR 0009).
+        .register_uri_scheme_protocol("mara", |ctx, request| {
+            notes::serve_blob(
+                &ctx.app_handle().state::<notes::State>(),
+                request.uri().path(),
+            )
+        })
         .setup(|app| {
             // Shared by every build so notes carry over between mara and mara-sync
             // (their app identifiers, and so their default data dirs, differ).
@@ -28,6 +35,7 @@ pub fn run() {
             notes::create_note,
             notes::open_note,
             notes::apply_update,
+            notes::add_blob,
             notes::delete_note,
         ])
         .build(tauri::generate_context!())

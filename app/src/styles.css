@@ -47,6 +47,9 @@ button {
 
 body {
   display: flex;
+  /* Phones draw edge to edge: keep clear of the status and navigation bars. */
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
 }
 
 /* ---------------------------------------------------------------- sidebar */
@@ -235,6 +238,23 @@ header {
   cursor: text;
 }
 
+.item.image {
+  padding: 0;
+}
+
+.item.image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+  border-radius: 4px;
+  pointer-events: none;
+}
+
+.item.image .handle {
+  cursor: nwse-resize;
+}
+
 /* Until an item is selected, a press on it starts a drag rather than text editing. */
 .item:not(.selected) textarea {
   pointer-events: none;
@@ -256,6 +276,27 @@ header {
   display: block;
 }
 
+/* ------------------------------------------------------------------ toast */
+
+#toast {
+  position: absolute;
+  left: 50%;
+  bottom: 70px;
+  transform: translateX(-50%);
+  max-width: 80%;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.2s;
+}
+
+#toast.show {
+  opacity: 1;
+}
+
 /* ---------------------------------------------------------------- toolbar */
 
 #tools {
@@ -263,6 +304,9 @@ header {
   left: 50%;
   bottom: 16px;
   transform: translateX(-50%);
+  max-width: calc(100% - 16px);
+  overflow-x: auto;
+  scrollbar-width: none;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -301,9 +345,28 @@ header {
   border-color: var(--accent);
 }
 
+#tools button {
+  flex: none;
+}
+
 #tools .sep {
   width: 1px;
   height: 18px;
   margin: 0 4px;
   background: var(--line);
+}
+
+/* ------------------------------------------------------------ narrow screens */
+
+@media (max-width: 700px) {
+  /* The note list floats over the canvas instead of taking half the screen. */
+  #sidebar {
+    position: absolute;
+    z-index: 10;
+    top: env(safe-area-inset-top);
+    bottom: 0;
+    left: 0;
+    width: min(80vw, 300px);
+    box-shadow: 4px 0 16px rgb(0 0 0 / 0.2);
+  }
 }

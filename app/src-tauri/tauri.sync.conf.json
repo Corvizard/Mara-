@@ -3,6 +3,14 @@
   "mainBinaryName": "mara-sync",
   "identifier": "org.mara.sync",
   "app": {
-    "windows": [{ "label": "main", "title": "Mara Sync", "width": 1200, "height": 800 }]
+    "windows": [
+      {
+        "label": "main",
+        "title": "Mara Sync",
+        "width": 1200,
+        "height": 800,
+        "dragDropEnabled": false
+      }
+    ]
   }
 }

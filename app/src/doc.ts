@@ -1,7 +1,7 @@
 // The open note's live Yjs document. Every local change is streamed to Rust, which keeps
 // its own copy and saves it (ADR 0008).
 import * as Y from "yjs";
-import { invoke } from "@tauri-apps/api/core";
+import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export type Item = Y.Map<unknown>;
 export interface Stroke {
@@ -58,6 +58,18 @@ export class NoteDoc {
    *  edits made in quick succession; distinct actions (a stroke, a move) must not. */
   endStep(): void {
     this.undo.stopCapturing();
+  }
+
+  /** Store image bytes in this note's file; returns the blob ID (SHA-256, hex). Rust
+   *  rejects anything that isn't a supported image. */
+  async addBlob(bytes: Uint8Array): Promise<string> {
+    await this.flushed(); // keep file order = edit order
+    return invoke<string>("add_blob", bytes, { headers: { "note-id": this.id } });
+  }
+
+  /** URL the webview loads an image from (served by Rust, ADR 0009). */
+  blobUrl(blob: string): string {
+    return convertFileSrc(`${this.id}/${blob}`, "mara");
   }
 
   /** Updates go out one at a time, in order. */

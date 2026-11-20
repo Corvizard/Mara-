@@ -2,6 +2,7 @@
 import { attachCanvas, canvasKey } from "./canvas";
 import { NoteDoc } from "./doc";
 import { $, isTyping } from "./dom";
+import { initImages } from "./images";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTools, setTool } from "./tools";
 
@@ -42,6 +43,7 @@ function openNote(id: string): Promise<void> {
     titleInput.value = note.title;
     setActive(id);
     remember(id);
+    if (narrow()) document.body.classList.add("no-sidebar"); // overlay closes after picking
   });
   return opening.catch((e) => console.error("mara: could not open note", e));
 }
@@ -87,8 +89,13 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => canvasKey(e));
 
+/** Phone-sized screens show the note list as an overlay (see styles.css). */
+const narrow = (): boolean => window.matchMedia("(max-width: 700px)").matches;
+
 async function start(): Promise<void> {
+  if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
+  initImages();
   initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
   let notes = await refreshSidebar();
   if (!notes.length) {

@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use yrs::{Map, Transact};
 
-use crate::{Error, Note};
+use crate::{Error, Note, NoteFile};
 
 const EXT: &str = "mara";
 
@@ -113,12 +113,13 @@ impl NoteStore {
         Ok((id, note))
     }
 
-    pub fn load(&self, id: &NoteId) -> Result<Note, Error> {
-        Note::load(self.path(id))
+    /// Open a note for editing: its document plus its file handle (ADR 0009).
+    pub fn open_file(&self, id: &NoteId) -> Result<(Note, NoteFile), Error> {
+        NoteFile::open(self.path(id))
     }
 
-    pub fn save(&self, id: &NoteId, note: &Note) -> Result<(), Error> {
-        note.save(self.path(id))
+    pub fn load(&self, id: &NoteId) -> Result<Note, Error> {
+        Note::load(self.path(id))
     }
 
     pub fn delete(&self, id: &NoteId) -> Result<(), Error> {

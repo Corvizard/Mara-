@@ -4,31 +4,38 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works: canvas v1 in `mara` (plan 0002): notes list, text boxes anywhere, draw/erase, move/resize/delete, pan/zoom, per-action undo/redo, invisible autosave. `just check` passes (8 core tests, both builds, boundary). Release binary 6.0 MB.
+- Works (mara): canvas v1 (text, ink, pan/zoom, per-action undo, autosave) + **images** (paste, drop, button) in an **append-only note container** (plan 0003, ADR 0009). Runs on Linux (KDE/WebKitGTK) and **Android** (emulator, real touch). Phone layout. `just check` green (16 core + 4 app tests, 33 UI checks, boundary). Release 5.97 MB. CI green on GitHub.
 - In progress: nothing.
-- Broken / known issues: Android not set up; exact steps in `docs/dev/ANDROID.md` (NDK, Rust targets via rustup, env). Emulator AVD `duels_alpha` exists, so Android can be tested headless once set up. On Android, mara and mara-sync get separate private data dirs (ADR 0007 carry-over needs a decision there). Not yet tried by the user by hand. CI result unknown (private repo, no `gh`).
+- Broken / known issues: not yet tried by the user by hand. On Android, image bytes cross IPC as JSON (slower for big photos). mara and mara-sync get separate data dirs on Android (ADR 0007 carry-over undecided there). Windows untested (no machine; CI is Ubuntu only).
 - Next up (priority order):
-  1. User tries canvas v1 by hand; collect UX feedback.
-  2. Review draft `docs/plans/0003-note-container-and-images.md` (build: mara): append-only note container + images.
-  3. Review draft `docs/plans/0004-sync-design.md` (builds: mara-sync, mara-server): sync and server design, phased.
-  4. Folders (after 0003).
+  1. User tries mara by hand (`just run`); collect UX feedback.
+  2. Sync phase 1 (plan 0004 design approved): draft the phase-1 plan (server skeleton + plain sync, builds: mara-sync, mara-server) for approval.
+  3. Folders.
+  4. Windows CI job (build only), if wanted.
 
 ## Start here
 
-- `docs/plans/0002-canvas-v1.md`: what was built, deviations, verification (Log).
-- `docs/decisions/0008-ui-holds-live-doc.md`: how edits flow and get saved.
-- `docs/ARCHITECTURE.md`: component map with paths.
+- `docs/plans/0003-note-container-and-images.md` (Log): what was built, the Android IPC bug.
+- `docs/decisions/0009-note-container.md`: note file format.
+- `docs/dev/ANDROID.md`: Android build and headless touch testing.
 
 ## Blocked / waiting on the user
 
-- Hands-on feedback on canvas v1.
-- Approval of draft plans 0003 and 0004.
-- OK to install the Android toolchain (`docs/dev/ANDROID.md` steps 1–4; outside the repo).
+- Hands-on feedback on mara (canvas + images).
+- Approval of the sync phase-1 plan (once drafted).
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-20 (images + Android): Claude Code / claude-opus-5-5
+
+- Did: plan 0003 (build: mara): container format, NoteFile, `add_blob`, `mara://` handler, image items (paste/drop/button), ADR 0009. Installed gh (signed in), Android NDK/targets/env; Android APK runs; phone layout.
+- Bugs found and fixed: test-helper deadlock in yrs; `convertFileSrc` %2F (real app only); Android IPC delivers bytes as JSON (all Android edits were lost).
+- Next step: user feedback; draft sync phase-1 plan.
+- Pointers: plan 0003 Log, `app/src-tauri/src/notes.rs` (`body_bytes`, `serve_blob`), `crates/mara-core/src/{container,file}.rs`, `docs/dev/ANDROID.md`.
+- Gotchas: never call `get_or_insert_*` inside an open yrs write txn; verify on the real webview and on Android, since the stand-in and desktop hide platform IPC differences.
 
 ### 2026-11-20 (canvas v1): Claude Code / claude-opus-5-5
 

@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mara_core::{Note, NoteId, NoteStore};
-use serde::Serialize;
+use mara_core::{BlobId, Note, NoteFile, NoteId, NoteStore};
+use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 
 /// Save once editing has paused this long.
@@ -15,6 +15,7 @@ const SAVE_DELAY: Duration = Duration::from_millis(500);
 struct Open {
     id: NoteId,
     note: Note,
+    file: NoteFile,
     /// Time of the first unsaved edit, if any.
     dirty_since: Option<Instant>,
     last_edit: Instant,
@@ -28,7 +29,7 @@ struct Inner {
 impl Inner {
     fn flush(&mut self) -> Result<(), String> {
         if let Some(open) = self.open.as_mut().filter(|o| o.dirty_since.is_some()) {
-            self.store.save(&open.id, &open.note).map_err(err)?;
+            open.file.flush().map_err(err)?;
             open.dirty_since = None;
         }
         Ok(())
@@ -117,36 +118,162 @@ pub fn open_note(state: tauri::State<'_, State>, id: String) -> Result<Response,
     let id = NoteId::parse(&id).map_err(err)?;
     let mut inner = state.lock();
     inner.flush()?;
-    let note = inner.store.load(&id).map_err(err)?;
+    let (note, file) = inner.store.open_file(&id).map_err(err)?;
     let bytes = note.to_bytes();
     inner.open = Some(Open {
         id,
         note,
+        file,
         dirty_since: None,
         last_edit: Instant::now(),
     });
     Ok(Response::new(bytes))
 }
 
-/// Apply one Yjs update from the UI to the open note. The body is the raw update; the
-/// `note-id` header guards against an update for a note that is no longer open.
-#[tauri::command]
-pub fn apply_update(state: tauri::State<'_, State>, request: Request<'_>) -> Result<(), String> {
-    let InvokeBody::Raw(update) = request.body() else {
-        return Err("expected a raw Yjs update".into());
-    };
+/// A command's byte payload. Desktop IPC delivers `Uint8Array`s raw; Android always uses
+/// Tauri's `postMessage` path, which turns them into a JSON array of numbers. Accept both.
+fn body_bytes(body: &InvokeBody) -> Result<Vec<u8>, String> {
+    match body {
+        InvokeBody::Raw(bytes) => Ok(bytes.clone()),
+        InvokeBody::Json(value) => {
+            Vec::<u8>::deserialize(value).map_err(|e| format!("expected bytes: {e}"))
+        }
+    }
+}
+
+/// The open note, if `id` (from a `note-id` header) names it.
+fn open_note_mut<'a>(inner: &'a mut Inner, request: &Request<'_>) -> Result<&'a mut Open, String> {
     let id = request
         .headers()
         .get("note-id")
         .and_then(|v| v.to_str().ok())
         .ok_or("missing note-id header")?;
-    let mut inner = state.lock();
-    let open = inner
+    inner
         .open
         .as_mut()
         .filter(|o| o.id.as_str() == id)
-        .ok_or("note is not open")?;
-    open.note.apply_update(update).map_err(err)?;
+        .ok_or_else(|| "note is not open".to_owned())
+}
+
+/// Image types the canvas accepts, recognised by their leading bytes (not by file name).
+pub fn image_mime(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
+        [0xff, 0xd8, 0xff, ..] => Some("image/jpeg"),
+        [b'G', b'I', b'F', b'8', ..] => Some("image/gif"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'E',
+            b'B',
+            b'P',
+            ..,
+        ] => Some("image/webp"),
+        [
+            _,
+            _,
+            _,
+            _,
+            b'f',
+            b't',
+            b'y',
+            b'p',
+            b'a',
+            b'v',
+            b'i',
+            b'f',
+            ..,
+        ] => Some("image/avif"),
+        _ => None,
+    }
+}
+
+/// Store an image in the open note (raw body = the file's bytes); returns its blob ID.
+#[tauri::command]
+pub fn add_blob(state: tauri::State<'_, State>, request: Request<'_>) -> Result<String, String> {
+    let data = body_bytes(request.body())?;
+    if image_mime(&data).is_none() {
+        return Err("unsupported image type (PNG, JPEG, GIF, WebP and AVIF work)".into());
+    }
+    let mut inner = state.lock();
+    let open = open_note_mut(&mut inner, &request)?;
+    let id = open.file.put_blob(&data).map_err(err)?;
+    Ok(id.to_hex())
+}
+
+/// Serve `mara://localhost/<note-id>/<blob-id>` (the UI's image URLs) from the open note.
+pub fn serve_blob(state: &State, path: &str) -> tauri::http::Response<Vec<u8>> {
+    let respond = |status: u16, mime: &str, body: Vec<u8>| {
+        tauri::http::Response::builder()
+            .status(status)
+            .header("Content-Type", mime)
+            // Content-addressed: the bytes behind a URL never change.
+            .header("Cache-Control", "max-age=31536000, immutable")
+            .body(body)
+            .expect("static response parts are valid")
+    };
+    let Some((note, blob)) = parse_blob_path(path) else {
+        return respond(400, "text/plain", b"bad image url".to_vec());
+    };
+    let inner = state.lock();
+    let Some(open) = inner
+        .open
+        .as_ref()
+        .filter(|o| o.id.as_str() == note.as_str())
+    else {
+        return respond(404, "text/plain", b"note not open".to_vec());
+    };
+    match open.file.blob(&blob) {
+        Ok(data) => {
+            let mime = image_mime(&data).unwrap_or("application/octet-stream");
+            respond(200, mime, data)
+        }
+        Err(_) => respond(404, "text/plain", b"no such image".to_vec()),
+    }
+}
+
+/// Split `/<note-id>/<blob-id>` into its parts. `convertFileSrc` percent-encodes the path it
+/// is given, so the separator usually arrives as `%2F`.
+fn parse_blob_path(path: &str) -> Option<(String, BlobId)> {
+    let decoded = percent_decode(path.trim_start_matches('/'))?;
+    let (note, blob) = decoded.split_once('/')?;
+    Some((note.to_owned(), BlobId::from_hex(blob)?))
+}
+
+/// Minimal `%XX` decoding (the IDs themselves are plain ASCII).
+fn percent_decode(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+/// Apply one Yjs update from the UI to the open note. The body is the raw update; the
+/// `note-id` header guards against an update for a note that is no longer open.
+#[tauri::command]
+pub fn apply_update(state: tauri::State<'_, State>, request: Request<'_>) -> Result<(), String> {
+    let update = body_bytes(request.body())?;
+    let mut inner = state.lock();
+    let open = open_note_mut(&mut inner, &request)?;
+    open.note.apply_update(&update).map_err(err)?;
+    open.file.push_update(update);
     let now = Instant::now();
     open.last_edit = now;
     open.dirty_since.get_or_insert(now);
@@ -161,4 +288,54 @@ pub fn delete_note(state: tauri::State<'_, State>, id: String) -> Result<(), Str
         inner.open = None;
     }
     inner.store.delete(&id).map_err(err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const HEX: &str = "1f906636d612ad22b4a513c555949824033b0522151a7daf90623972cfe6bc28";
+
+    #[test]
+    fn blob_path_plain_and_percent_encoded() {
+        // What convertFileSrc actually produces on WebKitGTK: the "/" arrives as %2F.
+        for path in [
+            format!("/abc123/{HEX}"),
+            format!("/abc123%2F{HEX}"),
+            format!("/abc123%2f{HEX}"),
+        ] {
+            let (note, blob) = parse_blob_path(&path).expect(&path);
+            assert_eq!(note, "abc123");
+            assert_eq!(blob.to_hex(), HEX);
+        }
+    }
+
+    #[test]
+    fn blob_path_rejects_junk() {
+        for path in ["/", "/abc", "/abc/zz", "/abc%2", "/abc%zz/x"] {
+            assert!(parse_blob_path(path).is_none(), "{path}");
+        }
+    }
+
+    #[test]
+    fn body_bytes_accepts_raw_and_android_json() {
+        assert_eq!(
+            body_bytes(&InvokeBody::Raw(vec![1, 2, 255])).unwrap(),
+            vec![1, 2, 255]
+        );
+        // What Android's postMessage IPC delivers for a Uint8Array.
+        let json = InvokeBody::Json(vec![1u8, 2, 255].into());
+        assert_eq!(body_bytes(&json).unwrap(), vec![1, 2, 255]);
+        let bad = InvokeBody::Json("not bytes".into());
+        assert!(body_bytes(&bad).is_err());
+    }
+
+    #[test]
+    fn image_types_sniffed_by_content() {
+        assert_eq!(image_mime(b"\x89PNG\r\n\x1a\n...."), Some("image/png"));
+        assert_eq!(image_mime(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
+        assert_eq!(image_mime(b"<svg xmlns="), None);
+        assert_eq!(image_mime(b"hello"), None);
+    }
 }

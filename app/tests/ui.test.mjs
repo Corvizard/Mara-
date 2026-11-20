@@ -1,6 +1,7 @@
 // UI test: drives the built Mara UI in headless Chromium against an in-memory stand-in
 // for the Rust commands (same contract as app/src-tauri/src/notes.rs).
 // Run with `npm run test:ui` (builds first) or `just test-ui`.
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -10,6 +11,7 @@ const appDir = fileURLToPath(new URL("..", import.meta.url));
 
 // --- stand-in for the Rust side: notes are Y.Docs kept here, like NoteStore + State.
 const notes = new Map(); // id -> Y.Doc
+const blobs = new Map(); // "<note>/<blob>" -> Buffer (like the container's blob records)
 let openId = null;
 let counter = 0;
 function rust(cmd, args, headers) {
@@ -30,6 +32,16 @@ function rust(cmd, args, headers) {
       if (headers["note-id"] !== openId) throw new Error("note is not open");
       Y.applyUpdate(notes.get(openId), Uint8Array.from(args));
       return null;
+    case "add_blob": {
+      if (headers["note-id"] !== openId) throw new Error("note is not open");
+      const data = Buffer.from(args);
+      if (data[0] !== 0x89 || data.subarray(1, 4).toString("latin1") !== "PNG") {
+        throw new Error("unsupported image type");
+      }
+      const id = createHash("sha256").update(data).digest("hex");
+      blobs.set(`${openId}/${id}`, data);
+      return id;
+    }
     case "delete_note":
       notes.delete(args.id);
       return null;
@@ -45,6 +57,12 @@ const problems = [];
 page.on("pageerror", (e) => problems.push(`pageerror: ${e.message}`));
 page.on("console", (m) => m.type() === "error" && problems.push(`console: ${m.text()}`));
 
+// Stand-in for the mara:// protocol handler.
+await page.route("**/__mara/**", (route) => {
+  const key = decodeURIComponent(new URL(route.request().url()).pathname.replace("/__mara/", ""));
+  const data = blobs.get(key);
+  return data ? route.fulfill({ body: data, contentType: "image/png" }) : route.fulfill({ status: 404 });
+});
 await page.exposeFunction("__rust", (cmd, args, headers) => rust(cmd, args, headers));
 await page.addInitScript(() => {
   window.__TAURI_INTERNALS__ = {
@@ -54,6 +72,8 @@ await page.addInitScript(() => {
       return res && res.bytes ? new Uint8Array(res.bytes).buffer : res;
     },
     transformCallback: () => 0,
+    // Like the real one: the path is percent-encoded ("/" becomes %2F).
+    convertFileSrc: (p, protocol) => `/__${protocol}/${encodeURIComponent(p)}`,
   };
 });
 
@@ -175,11 +195,64 @@ await page.keyboard.down(" ");
 await page.keyboard.up(" ");
 check("space does not click the focused toolbar button", (await page.getAttribute("#surface", "data-tool")) === "select");
 
+// Images: add a 200x100 PNG through the toolbar's file input.
+const png = Buffer.from(
+  await page.evaluate(async () => {
+    const c = new OffscreenCanvas(200, 100);
+    const g = c.getContext("2d");
+    g.fillStyle = "#3e63dd";
+    g.fillRect(0, 0, 200, 100);
+    return [...new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer())];
+  }),
+);
+await page.setInputFiles("#image-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+await page.waitForSelector(".item.image img");
+await page.waitForFunction(() => document.querySelector(".item.image img").naturalWidth > 0);
+const imageItem = () => itemsOf(firstNote()).find((m) => m.get("kind") === "image");
+check("image added and stored once", !!imageItem() && blobs.size === 1);
+check(
+  "image keeps its proportions (2:1)",
+  imageItem().get("w") === 2 * imageItem().get("h"),
+  `${imageItem().get("w")}x${imageItem().get("h")}`,
+);
+check(
+  "image loads through its mara: URL",
+  (await page.evaluate(() => document.querySelector(".item.image img").naturalWidth)) === 200,
+);
+const iw0 = imageItem().get("w");
+const ihb = await (await page.$(".item.image.selected .handle")).boundingBox();
+await page.mouse.move(ihb.x + ihb.width / 2, ihb.y + ihb.height / 2);
+await page.mouse.down();
+await page.mouse.move(ihb.x + ihb.width / 2 + 100, ihb.y + ihb.height / 2 + 7, { steps: 5 });
+await page.mouse.up();
+await settle();
+// 100 screen px = 100 / zoom canvas units (an earlier check zoomed in).
+const zoom = Number(/scale\(([\d.]+)\)/.exec(await page.getAttribute("#world", "style"))[1]);
+check(
+  "image resize keeps proportions",
+  Math.abs(imageItem().get("w") - (iw0 + 100 / zoom)) <= 1 && Math.abs(imageItem().get("w") - 2 * imageItem().get("h")) <= 1,
+  `${imageItem().get("w")}x${imageItem().get("h")}`,
+);
+await page.keyboard.press("Control+z"); // undo the resize
+await page.keyboard.press("Control+z"); // undo adding the image
+await settle();
+check("undo removes the image", !imageItem());
+await page.keyboard.press("Control+Shift+z");
+await settle();
+check("redo brings it back", !!imageItem());
+await page.setInputFiles("#image-input", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+await page.waitForSelector("#toast.show");
+check(
+  "non-image is refused with a message",
+  (await page.textContent("#toast")).includes("notes.txt") && blobs.size === 1,
+);
+
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");
 check("text survives reopen", (await page.inputValue(".item textarea")) === "hello world!");
 check("stroke survives reopen", (await page.$$("#ink path:not(#ink-live)")).length === 1);
+check("image survives reopen", (await page.$$(".item.image img")).length === 1);
 check("title survives reopen", (await page.inputValue("#title")) === "Test note");
 
 // Second note, switch back and forth.

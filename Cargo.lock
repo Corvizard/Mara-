@@ -1945,6 +1945,7 @@ dependencies = [
 name = "mara-core"
 version = "0.1.0"
 dependencies = [
+ "sha2 0.11.1",
  "yrs",
 ]
 

@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Mara</title>
     <link rel="stylesheet" href="/src/styles.css" />
     <script type="module" src="/src/main.ts" defer></script>
@@ -27,6 +27,8 @@
         <button data-tool="select" type="button" title="Select and type (V)">Select</button>
         <button data-tool="draw" type="button" title="Draw (D)">Draw</button>
         <button data-tool="erase" type="button" title="Erase (E)">Erase</button>
+        <button id="add-image" type="button" title="Add image (or paste / drop one)">Image</button>
+        <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" multiple hidden />
         <span class="sep"></span>
         <button data-color="fg" type="button" class="swatch" title="Ink"></button>
         <button data-color="#e5484d" type="button" class="swatch" title="Red"></button>
@@ -37,6 +39,7 @@
         <button data-width="4" type="button" class="width" title="Medium">•</button>
         <button data-width="8" type="button" class="width" title="Thick">●</button>
       </div>
+      <div id="toast" role="status"></div>
     </div>
   </body>
 </html>

@@ -1,19 +1,22 @@
 //! Mara core: the note format and saving/loading it to local disk.
 //!
-//! A note is a Yjs document ([`yrs::Doc`]), stored on disk as its encoded Yjs update
-//! (ADR 0005). Every build (`mara`, `mara-sync`, `mara-server`) shares this format, so
+//! A note is a Yjs document ([`yrs::Doc`]) stored in an append-only container file with
+//! its images (ADR 0005, ADR 0009; see [`container`]). Every build (`mara`, `mara-sync`, `mara-server`) shares this format, so
 //! notes move between builds unchanged. This crate must stay free of network, auth and
 //! crypto code (ADR 0007).
 
 use std::fmt;
-use std::fs;
 use std::io;
 use std::path::Path;
 
 use yrs::updates::decoder::Decode;
 use yrs::{Doc, Map, ReadTxn, StateVector, Transact, Update};
 
+pub mod container;
+mod file;
 mod store;
+pub use container::BlobId;
+pub use file::NoteFile;
 pub use store::{NoteId, NoteInfo, NoteStore};
 
 /// A single note: one self-contained Yjs document.
@@ -65,20 +68,34 @@ impl Note {
             .unwrap_or_default()
     }
 
-    /// Load a note from a file.
+    /// Load a note's document from a file (read-only; image bytes are not read).
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Error> {
-        Self::from_bytes(&fs::read(path)?)
+        let contents = container::read(path.as_ref())?;
+        let note = Self::new();
+        for update in &contents.updates {
+            note.apply_update(update)?;
+        }
+        Ok(note)
     }
 
-    /// Save the note to a file. Writes a sibling temp file and renames it into place, so
-    /// a crash mid-save never leaves a truncated note.
+    /// Save the document as a fresh container (no images), atomically.
     pub fn save(&self, path: impl AsRef<Path>) -> Result<(), Error> {
-        let path = path.as_ref();
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
-        fs::write(&tmp, self.to_bytes())?;
-        fs::rename(&tmp, path)?;
-        Ok(())
+        container::write_atomic(
+            path.as_ref(),
+            &[container::Record::Update(&self.to_bytes())],
+        )
+    }
+
+    /// Blobs referenced by items (any item field named `blob` holding a blob ID in hex).
+    pub fn referenced_blobs(&self) -> std::collections::HashSet<BlobId> {
+        let items = self.doc.get_or_insert_map("items");
+        let txn = self.doc.transact();
+        items
+            .iter(&txn)
+            .filter_map(|(_, item)| item.cast::<yrs::MapRef>().ok())
+            .filter_map(|item| item.get(&txn, "blob"))
+            .filter_map(|v| BlobId::from_hex(&v.to_string(&txn)))
+            .collect()
     }
 }
 
@@ -121,6 +138,7 @@ impl From<io::Error> for Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
     use yrs::{GetString, Text};
 
     fn sample() -> Note {
