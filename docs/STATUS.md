@@ -9,8 +9,9 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 - Broken / known issues: `just setup/build/test/lint/run` are placeholders (fail on purpose) until scaffolding.
 - Next up (priority order):
   1. Add `LICENSE` (AGPL-3.0) and a short README.
-  2. Plan the repo layout and Tauri 2 + Rust core scaffold (plan for approval first).
-  3. Design the note file format; finish key-management details (ADR 0006).
+  2. Plan the repo layout and Tauri 2 + Rust core scaffold for the local-only app, with the `sync` feature seam (plan for approval first).
+  3. Design the note file format (shared by all builds).
+  4. Later, with sync: key-management details (ADR 0006).
 
 ## Start here
 
