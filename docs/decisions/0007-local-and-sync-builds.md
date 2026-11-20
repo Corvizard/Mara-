@@ -34,3 +34,5 @@ the sync build. Notes carry over without conversion.
 - The local build provably has no networking, which is a privacy property worth advertising.
 - Every feature must compile with and without `sync`; CI builds both variants.
 - Keep sync-only code behind `#[cfg(feature = "sync")]` in clearly separated modules.
+- `yrs` stays in `mara`: the Yjs document *is* the on-disk format. File compatibility between
+  all builds outweighs trimming it from the local build (user decision, 2026-11-20).
