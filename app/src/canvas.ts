@@ -78,13 +78,18 @@ function render(): void {
   note.items.forEach((m, id) => {
     seen.add(id);
     let rec = els.get(id);
+    const isNew = !rec;
     if (!rec) {
       rec = makeEl(id, m);
       els.set(id, rec);
       itemsEl.append(rec.el);
     }
-    if (dragging !== id) position(rec.el, m);
-    autosize(rec.el.querySelector("textarea")!);
+    if (dragging === id) return;
+    const oldWidth = rec.el.style.width;
+    position(rec.el, m);
+    // Typing resizes its own box (text.ts); here only new or re-widened boxes need it,
+    // so a keystroke doesn't force a layout pass for every box on the canvas.
+    if (isNew || rec.el.style.width !== oldWidth) autosize(rec.el.querySelector("textarea")!);
   });
   for (const [id, rec] of els) {
     if (seen.has(id)) continue;
@@ -312,6 +317,7 @@ surface.addEventListener(
 
 export function canvasKey(e: KeyboardEvent): boolean {
   if (e.key === " " && !isTyping()) {
+    e.preventDefault(); // or a focused toolbar button would be "clicked" again
     spaceHeld = e.type === "keydown";
     surface.classList.toggle("panning", spaceHeld);
     return true;

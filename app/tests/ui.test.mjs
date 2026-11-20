@@ -168,6 +168,13 @@ await settle();
 const style = await page.getAttribute("#world", "style");
 check("ctrl+wheel zooms", !/scale\(1\)/.test(style), style);
 
+// Space (pan) must not re-activate a focused toolbar button.
+await page.click("#tools [data-tool='erase']");
+await page.keyboard.press("v");
+await page.keyboard.down(" ");
+await page.keyboard.up(" ");
+check("space does not click the focused toolbar button", (await page.getAttribute("#surface", "data-tool")) === "select");
+
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");
