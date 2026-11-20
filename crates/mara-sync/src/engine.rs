@@ -4,6 +4,10 @@
 //!
 //! Local notes are reached through [`Local`], so the app can route the open note through
 //! its own state (it owns that note's file while it's open) and everything else to disk.
+//!
+//! The server sees notes through a [`Codec`]: as they are (plain accounts), or under opaque
+//! IDs with encrypted records and images (plan 0006). The engine works in server IDs and
+//! learns which local note an unknown server note is from its first record.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -14,6 +18,7 @@ use mara_core::{BlobId, NoteFile, NoteId, NoteStore};
 use serde::{Deserialize, Serialize};
 
 use crate::client::{self, Client, RemoteNote};
+use crate::codec::Codec;
 
 /// A note's local records from some byte offset on.
 pub struct Delta {
@@ -197,13 +202,14 @@ fn gen_hex(g: Option<u128>) -> Option<String> {
 pub struct Engine<L: Local> {
     pub client: Client,
     pub local: L,
+    codec: Codec,
     state_path: PathBuf,
     state: SyncState,
 }
 
 impl<L: Local> Engine<L> {
     /// `state_path` remembers what was synced (per server account).
-    pub fn new(client: Client, local: L, state_path: impl Into<PathBuf>) -> Self {
+    pub fn new(client: Client, local: L, state_path: impl Into<PathBuf>, codec: Codec) -> Self {
         let state_path = state_path.into();
         let state = fs::read(&state_path)
             .ok()
@@ -212,9 +218,14 @@ impl<L: Local> Engine<L> {
         Self {
             client,
             local,
+            codec,
             state_path,
             state,
         }
+    }
+
+    pub fn is_encrypted(&self) -> bool {
+        self.codec.is_encrypted()
     }
 
     fn save_state(&self) -> Result<(), String> {
@@ -249,6 +260,12 @@ impl<L: Local> Engine<L> {
             .map(|n| (n.id.clone(), n))
             .collect();
         let local: BTreeSet<String> = self.local.ids()?.into_iter().collect();
+        // Server ID -> local ID, for every note this device knows.
+        let mut s2l: HashMap<String, String> = local
+            .iter()
+            .chain(self.state.notes.keys())
+            .map(|l| (self.codec.server_note_id(l), l.clone()))
+            .collect();
 
         // Deleted here (known before, gone now): delete on the server too.
         let gone: Vec<String> = self
@@ -259,8 +276,9 @@ impl<L: Local> Engine<L> {
             .cloned()
             .collect();
         for id in gone {
-            if let Some(r) = remote.get_mut(&id).filter(|r| !r.deleted) {
-                self.client.delete(&id)?;
+            let sid = self.codec.server_note_id(&id);
+            if let Some(r) = remote.get_mut(&sid).filter(|r| !r.deleted) {
+                self.client.delete(&sid)?;
                 // The list above predates this delete: don't pull the note right back.
                 r.deleted = true;
             }
@@ -270,10 +288,10 @@ impl<L: Local> Engine<L> {
 
         // Deleted elsewhere: delete here, unless this device edited it since (then the
         // push below brings it back: an edit wins over an older delete).
-        for (id, r) in &remote {
-            if !r.deleted || !local.contains(id) {
+        for (sid, r) in &remote {
+            let Some(id) = s2l.get(sid).filter(|id| r.deleted && local.contains(*id)) else {
                 continue;
-            }
+            };
             let Some(ns) = self.state.notes.get(id).cloned() else {
                 continue;
             };
@@ -286,21 +304,47 @@ impl<L: Local> Engine<L> {
         }
 
         let local: BTreeSet<String> = self.local.ids()?.into_iter().collect();
-        let mut ids: BTreeSet<String> = local.clone();
-        ids.extend(remote.values().filter(|r| !r.deleted).map(|r| r.id.clone()));
+        let mut sids: BTreeSet<String> =
+            local.iter().map(|l| self.codec.server_note_id(l)).collect();
+        sids.extend(remote.values().filter(|r| !r.deleted).map(|r| r.id.clone()));
 
-        for id in ids {
-            let mut ns = self.state.notes.get(&id).cloned().unwrap_or_default();
-            let had_local = local.contains(&id);
+        for sid in sids {
+            let mut id = s2l.get(&sid).cloned();
+            let had_local = id.as_ref().is_some_and(|l| local.contains(l));
+            let mut ns = id
+                .as_ref()
+                .and_then(|l| self.state.notes.get(l))
+                .cloned()
+                .unwrap_or_default();
 
             // Pull.
-            if remote.get(&id).is_some_and(|r| r.count > ns.pulled) {
+            if remote.get(&sid).is_some_and(|r| r.count > ns.pulled) {
                 loop {
-                    let recs = self.client.pull(&id, ns.pulled)?;
+                    let recs = self.client.pull(&sid, ns.pulled)?;
                     if recs.is_empty() {
                         break;
                     }
-                    let a = self.local.append_remote(&id, &recs)?;
+                    let mut updates = Vec::with_capacity(recs.len());
+                    for rec in &recs {
+                        let (rec_id, update) =
+                            self.codec.open_record(&sid, rec).map_err(Error::Local)?;
+                        match &id {
+                            Some(known) if *known != rec_id => {
+                                return Err(Error::Local(format!(
+                                    "server note {sid} mixes two notes"
+                                )));
+                            }
+                            Some(_) => {}
+                            None => {
+                                NoteId::parse(&rec_id).map_err(|e| Error::Local(e.to_string()))?;
+                                s2l.insert(sid.clone(), rec_id.clone());
+                                id = Some(rec_id);
+                            }
+                        }
+                        updates.push(update);
+                    }
+                    let note = id.as_deref().expect("set by the first record");
+                    let a = self.local.append_remote(note, &updates)?;
                     // Everything before these was already sent: don't send them back. A note
                     // that only now arrived has nothing of its own to send either.
                     let fresh = !had_local && ns.pulled == 0;
@@ -313,32 +357,46 @@ impl<L: Local> Engine<L> {
                     ns.pulled += recs.len();
                     report.records_pulled += recs.len();
                 }
-                if !had_local {
-                    report.created.push(id.clone());
-                } else {
-                    report.changed.push(id.clone());
-                }
-                for blob in self.local.missing_blobs(&id)? {
-                    let data = self.client.get_blob(&blob.to_hex())?;
-                    if self.local.put_blob(&id, &data)? != blob {
-                        return Err(Error::Local(format!(
-                            "image {} arrived damaged",
-                            blob.to_hex()
-                        )));
+                if let Some(note) = &id {
+                    if had_local {
+                        report.changed.push(note.clone());
+                    } else {
+                        report.created.push(note.clone());
+                    }
+                    for blob in self.local.missing_blobs(note)? {
+                        let body = self.client.get_blob(&self.codec.server_blob_id(&blob.0))?;
+                        let data = self.codec.open_blob(&blob.0, &body).map_err(Error::Local)?;
+                        if self.local.put_blob(note, &data)? != blob {
+                            return Err(Error::Local(format!(
+                                "image {} arrived damaged",
+                                blob.to_hex()
+                            )));
+                        }
                     }
                 }
             }
+            let Some(id) = id else { continue };
 
             // Push: images first, so a device that pulls the records can fetch them.
             let delta = self.unpushed(&id, &ns)?;
             for blob in &delta.blobs {
-                let hex = blob.to_hex();
-                if !self.client.has_blob(&hex)? {
-                    self.client.put_blob(&hex, &self.local.blob(&id, blob)?)?;
+                let bid = self.codec.server_blob_id(&blob.0);
+                if !self.client.has_blob(&bid)? {
+                    let body = self
+                        .codec
+                        .seal_blob(&blob.0, &self.local.blob(&id, blob)?)
+                        .map_err(Error::Local)?;
+                    self.client.put_blob(&bid, &body)?;
                 }
             }
             if !delta.updates.is_empty() {
-                let (count, accepted) = self.client.push(&id, &delta.updates)?;
+                let sealed = delta
+                    .updates
+                    .iter()
+                    .map(|u| self.codec.seal_record(&id, u))
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(Error::Local)?;
+                let (count, accepted) = self.client.push(&sid, &sealed)?;
                 // If the server's count grew by exactly what we added, nobody else pushed
                 // in between, so we can skip pulling our own records back.
                 if count == ns.pulled + accepted {

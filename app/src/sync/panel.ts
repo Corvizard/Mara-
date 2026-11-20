@@ -12,6 +12,7 @@ interface Status {
   configured: boolean;
   url: string;
   user: string;
+  encrypted: boolean;
   last_sync: number | null;
   last_error: string | null;
   syncing: boolean;
@@ -99,6 +100,7 @@ function render(): void {
     const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
     const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
     const pass = el("input", { type: "password", placeholder: "password", autocomplete: "current-password", required: true });
+    const encrypt = el("input", { type: "checkbox", checked: true });
     const msg = el("p", { className: "sync-msg" });
     const connect = el("button", { type: "submit", textContent: "Connect" });
     let warned = false;
@@ -108,7 +110,12 @@ function render(): void {
       el("label", {}, "Server", url),
       el("label", {}, "Username", user),
       el("label", {}, "Password", pass),
-      el("label", { className: "sync-encrypt", title: "Comes in the next sync update" }, el("input", { type: "checkbox", disabled: true }), " Encrypt (coming soon)"),
+      el(
+        "label",
+        { className: "sync-encrypt", title: "The server stores only encrypted data it can't read. Applies when the account is new; an existing account keeps its setting." },
+        encrypt,
+        " Encrypt my notes (recommended)",
+      ),
       connect,
       msg,
     );
@@ -122,7 +129,12 @@ function render(): void {
       connect.disabled = true;
       msg.textContent = "Connecting…";
       try {
-        status = await invoke<Status>("sync_connect", { url: url.value, user: user.value, password: pass.value });
+        status = await invoke<Status>("sync_connect", {
+          url: url.value,
+          user: user.value,
+          password: pass.value,
+          encrypt: encrypt.checked,
+        });
         render();
       } catch (err) {
         msg.textContent = String(err);
@@ -150,6 +162,10 @@ function render(): void {
   panel.replaceChildren(
     el("h3", { textContent: "Sync" }),
     el("p", { textContent: `${s.user} @ ${s.url}` }),
+    el("p", {
+      className: "sync-mode",
+      textContent: s.encrypted ? "🔒 Encrypted: the server can't read your notes" : "Not encrypted: the server can read your notes",
+    }),
     el("p", { className: s.last_error ? "sync-msg" : "", textContent: line }),
     el("div", { className: "sync-actions" }, now, off),
   );

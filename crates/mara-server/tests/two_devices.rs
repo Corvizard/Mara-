@@ -1,4 +1,5 @@
-//! Plan 0005 step 3: two devices sync through a real server (in-process, real HTTP).
+//! Two devices sync through a real server (in-process, real HTTP): plan 0005 step 3, and
+//! plan 0006 (every scenario runs on a plain and on an encrypted account).
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -6,10 +7,16 @@ use std::sync::Arc;
 use mara_core::{Note, NoteId, NoteStore};
 use mara_server::Store;
 use mara_sync::client::{self, Client};
+use mara_sync::codec::Codec;
 use mara_sync::engine::{DirLocal, Engine};
 use yrs::{Map, MapPrelim, ReadTxn, StateVector, Transact};
 
 const PASSWORD: &str = "correct horse battery";
+
+// Distinctive plaintext that must never appear on an encrypted server.
+const TITLE: &str = "Quarterly secret plan";
+const TEXT: &str = "marker-text-from-device-A";
+const IMAGE: &[u8] = b"\x89PNG\r\n\x1a\n marker-image-bytes";
 
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("mara-2dev-{name}-{}", std::process::id()));
@@ -28,13 +35,16 @@ fn server(dir: &Path) -> String {
     base
 }
 
-fn device(dir: &Path, name: &str, base: &str) -> Engine<DirLocal> {
-    let auth = client::derive_login(base, "alice", PASSWORD).unwrap();
+/// A device, connected the way the app does it (the account decides the mode).
+fn device(dir: &Path, name: &str, base: &str, want_encryption: bool) -> Engine<DirLocal> {
+    let session = client::connect(base, "alice", PASSWORD, want_encryption).unwrap();
+    let codec = session.codec();
     let store = NoteStore::open(dir.join(name).join("notes")).unwrap();
     Engine::new(
-        Client::new(base, "alice", auth),
+        session.client,
         DirLocal { store },
         dir.join(name).join("sync.json"),
+        codec,
     )
 }
 
@@ -84,18 +94,41 @@ fn item_keys(note: &Note) -> Vec<String> {
     keys
 }
 
-#[test]
-fn two_devices_stay_in_step() {
-    let dir = temp("main");
+/// Every file and folder *name* plus every file's contents under `dir` (for plaintext
+/// scans: note IDs show up as folder names on a plain server).
+fn all_bytes(dir: &Path) -> Vec<u8> {
+    let mut out = Vec::new();
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let p = entry.unwrap().path();
+        out.extend(p.file_name().unwrap().as_encoded_bytes());
+        out.push(b'\n');
+        if p.is_dir() {
+            out.extend(all_bytes(&p));
+        } else {
+            out.extend(std::fs::read(&p).unwrap());
+        }
+    }
+    out
+}
+
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    hay.windows(needle.len()).any(|w| w == needle)
+}
+
+/// The full phase-1 scenario. Returns the test dir and the note's local ID.
+fn stay_in_step(name: &str, encrypted: bool) -> (PathBuf, String) {
+    let dir = temp(name);
     let base = server(&dir);
-    let mut a = device(&dir, "a", &base);
-    let mut b = device(&dir, "b", &base);
+    let mut a = device(&dir, "a", &base, encrypted);
+    let mut b = device(&dir, "b", &base, encrypted);
+    assert_eq!(a.is_encrypted(), encrypted);
+    assert_eq!(b.is_encrypted(), encrypted);
 
     // A note made on A reaches B.
-    let (id, _) = a.local.store.create("Plan").unwrap();
+    let (id, _) = a.local.store.create(TITLE).unwrap();
     let id = id.as_str().to_owned();
     edit(&a, &id, |items, t| {
-        add_item(items, t, "t1", "text", ("note", "from A".into()))
+        add_item(items, t, "t1", "text", ("note", TEXT.into()))
     });
     let ra = a.sync_once().unwrap();
     assert!(ra.records_pushed >= 2, "{ra:?}");
@@ -105,7 +138,7 @@ fn two_devices_stay_in_step() {
         rb.records_pushed, 0,
         "a note that just arrived has nothing to send back"
     );
-    assert_eq!(load(&b, &id).title(), "Plan");
+    assert_eq!(load(&b, &id).title(), TITLE);
     assert_eq!(item_keys(&load(&b, &id)), vec!["t1"]);
 
     // Offline edits on both devices merge (Yjs), whatever order they sync in.
@@ -135,17 +168,16 @@ fn two_devices_stay_in_step() {
         "{again_b:?}"
     );
 
-    // An image added on A arrives on B, bytes included.
-    // Store the image and add its item in one file session, as the app does (reopening in
-    // between would let compaction drop the not-yet-referenced image).
-    let png = b"\x89PNG\r\n\x1a\n fake image".to_vec();
+    // An image added on A arrives on B, bytes included. Store the image and add its item
+    // in one file session, as the app does (reopening in between would let compaction drop
+    // the not-yet-referenced image).
     let blob = {
         let (note, mut file) = a
             .local
             .store
             .open_file(&NoteId::parse(&id).unwrap())
             .unwrap();
-        let blob = file.put_blob(&png).unwrap();
+        let blob = file.put_blob(IMAGE).unwrap();
         let sv = note.doc().transact().state_vector();
         let items = note.doc().get_or_insert_map("items");
         add_item(
@@ -166,22 +198,69 @@ fn two_devices_stay_in_step() {
         .store
         .open_file(&NoteId::parse(&id).unwrap())
         .unwrap();
-    assert_eq!(bfile.blob(&blob).unwrap(), png);
+    assert_eq!(bfile.blob(&blob).unwrap(), IMAGE);
 
     // Deleting on B deletes on A.
-    b.local.store.delete(&NoteId::parse(&id).unwrap()).unwrap();
+    let (id2, _) = a.local.store.create("Temporary").unwrap();
+    let id2 = id2.as_str().to_owned();
+    a.sync_once().unwrap();
+    b.sync_once().unwrap();
+    b.local.store.delete(&NoteId::parse(&id2).unwrap()).unwrap();
     b.sync_once().unwrap();
     let ra = a.sync_once().unwrap();
-    assert_eq!(ra.deleted, vec![id.clone()]);
-    assert!(!a.local.store.exists(&NoteId::parse(&id).unwrap()));
+    assert_eq!(ra.deleted, vec![id2.clone()]);
+    assert!(!a.local.store.exists(&NoteId::parse(&id2).unwrap()));
+    (dir, id)
 }
 
 #[test]
-fn edit_after_delete_brings_the_note_back() {
-    let dir = temp("resurrect");
+fn plain_two_devices_stay_in_step() {
+    stay_in_step("plain", false);
+}
+
+#[test]
+fn encrypted_two_devices_stay_in_step() {
+    stay_in_step("encrypted", true);
+}
+
+#[test]
+fn encrypted_server_holds_no_plaintext() {
+    // The same scan must find everything on a plain server, or it proves nothing.
+    let (plain_dir, plain_id) = stay_in_step("scan-plain", false);
+    let plain = all_bytes(&plain_dir.join("server"));
+    for needle in [
+        TITLE.as_bytes(),
+        TEXT.as_bytes(),
+        IMAGE,
+        plain_id.as_bytes(),
+    ] {
+        assert!(
+            contains(&plain, needle),
+            "scan sanity: {:?} should be visible on a plain server",
+            String::from_utf8_lossy(needle)
+        );
+    }
+    let (dir, id) = stay_in_step("scan-encrypted", true);
+    let server = all_bytes(&dir.join("server"));
+    for needle in [
+        TITLE.as_bytes(),
+        TEXT.as_bytes(),
+        b"marker-image-bytes".as_slice(),
+        id.as_bytes(),
+    ] {
+        assert!(
+            !contains(&server, needle),
+            "{:?} is readable on the encrypted server",
+            String::from_utf8_lossy(needle)
+        );
+    }
+}
+
+fn edit_beats_delete(name: &str, encrypted: bool) {
+    let dir = temp(name);
     let base = server(&dir);
-    let mut a = device(&dir, "a", &base);
-    let mut b = device(&dir, "b", &base);
+    let mut a = device(&dir, "a", &base, encrypted);
+    let mut b = device(&dir, "b", &base, encrypted);
     let (id, _) = a.local.store.create("Keep me").unwrap();
     let id = id.as_str().to_owned();
     a.sync_once().unwrap();
@@ -200,13 +279,58 @@ fn edit_after_delete_brings_the_note_back() {
 }
 
 #[test]
+fn plain_edit_after_delete_brings_the_note_back() {
+    edit_beats_delete("resurrect-plain", false);
+}
+
+#[test]
+fn encrypted_edit_after_delete_brings_the_note_back() {
+    edit_beats_delete("resurrect-encrypted", true);
+}
+
+#[test]
+fn second_device_follows_the_accounts_mode() {
+    let dir = temp("mode");
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, true);
+    let (id, _) = a.local.store.create(TITLE).unwrap();
+    a.sync_once().unwrap();
+    // B has "Encrypt" off, but the account is encrypted: B must use encryption anyway.
+    let mut b = device(&dir, "b", &base, false);
+    assert!(b.is_encrypted());
+    b.sync_once().unwrap();
+    assert_eq!(load(&b, id.as_str()).title(), TITLE);
+}
+
+#[test]
+fn encrypting_an_account_with_plain_notes_is_refused() {
+    let dir = temp("refuse");
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, false);
+    a.local.store.create("plain note").unwrap();
+    a.sync_once().unwrap();
+    match client::connect(&base, "alice", PASSWORD, true) {
+        Err(client::Error::Refused(msg)) => assert!(msg.contains("unencrypted"), "{msg}"),
+        Err(e) => panic!("expected a refusal, got {e}"),
+        Ok(_) => panic!("must not silently stay plain or mix modes"),
+    }
+}
+
+#[test]
 fn wrong_password_is_refused() {
     let dir = temp("auth");
     let base = server(&dir);
+    assert!(matches!(
+        client::connect(&base, "alice", "not the password", true),
+        Err(client::Error::Unauthorized)
+    ));
     let auth = client::derive_login(&base, "alice", "not the password").unwrap();
-    let mut c = Client::new(&base, "alice", auth);
-    assert!(matches!(c.login(), Err(client::Error::Unauthorized)));
     let store = NoteStore::open(dir.join("x")).unwrap();
-    let mut e = Engine::new(c, DirLocal { store }, dir.join("x.json"));
+    let mut e = Engine::new(
+        Client::new(&base, "alice", auth),
+        DirLocal { store },
+        dir.join("x.json"),
+        Codec::Plain,
+    );
     assert!(e.sync_once().is_err());
 }

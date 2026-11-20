@@ -37,6 +37,7 @@ pub fn app(store: Arc<Store>) -> Router {
             "/v1/blobs/{hash}",
             get(get_blob).put(put_blob).head(head_blob),
         )
+        .route("/v1/key", get(get_key).put(put_key))
         .layer(DefaultBodyLimit::max(MAX_BODY))
         .with_state(store)
 }
@@ -206,6 +207,33 @@ async fn put_blob(
     match store.put_blob(&user, &hash, &body) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => status(StatusCode::BAD_REQUEST, &e),
+    }
+}
+
+async fn get_key(State(store): Shared, headers: HeaderMap) -> Response {
+    let Some(user) = user(&store, &headers) else {
+        return unauthorized();
+    };
+    match store.get_key(&user) {
+        Some(k) => ([(header::CONTENT_TYPE, "application/octet-stream")], k).into_response(),
+        None => status(StatusCode::NOT_FOUND, "account is not encrypted"),
+    }
+}
+
+async fn put_key(State(store): Shared, headers: HeaderMap, body: Bytes) -> Response {
+    let Some(user) = user(&store, &headers) else {
+        return unauthorized();
+    };
+    match store.set_key(&user, &body) {
+        Ok(()) => StatusCode::NO_CONTENT.into_response(),
+        Err(store::KeyRefused::AlreadySet) => {
+            status(StatusCode::CONFLICT, "account is already encrypted")
+        }
+        Err(store::KeyRefused::HasNotes) => status(
+            StatusCode::CONFLICT,
+            "account already has unencrypted notes",
+        ),
+        Err(store::KeyRefused::Io(e)) => status(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
 }
 

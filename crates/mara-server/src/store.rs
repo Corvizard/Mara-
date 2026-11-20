@@ -3,6 +3,7 @@
 //! ```text
 //! <data>/secret                         random; makes fake salts for unknown users
 //! <data>/users/<user>.json              {"salt": hex, "auth_hash": hex}
+//! <data>/users/<user>.key               encrypted accounts: the wrapped master key (opaque)
 //! <data>/notes/<user>/<note>/records    append-only frames: len (u32 LE) · Yjs update
 //! <data>/notes/<user>/<note>/deleted    present = note deleted (until edited again)
 //! <data>/blobs/<user>/<sha256>          image bytes
@@ -39,6 +40,13 @@ pub struct NoteSummary {
     pub id: String,
     pub count: usize,
     pub deleted: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum KeyRefused {
+    AlreadySet,
+    HasNotes,
+    Io(String),
 }
 
 pub struct Store {
@@ -241,6 +249,29 @@ impl Store {
         })
     }
 
+    /// The wrapped master key of an encrypted account, if it has one.
+    pub fn get_key(&self, user: &str) -> Option<Vec<u8>> {
+        valid_user(user)
+            .then(|| fs::read(self.dir.join("users").join(format!("{user}.key"))).ok())?
+    }
+
+    /// Make the account encrypted. Only once, and only while it holds no notes: mixing
+    /// plain and encrypted notes in one account is never allowed.
+    pub fn set_key(&self, user: &str, wrapped: &[u8]) -> Result<(), KeyRefused> {
+        if self.get_key(user).is_some() {
+            return Err(KeyRefused::AlreadySet);
+        }
+        if !self
+            .list(user)
+            .map_err(|e| KeyRefused::Io(e.to_string()))?
+            .is_empty()
+        {
+            return Err(KeyRefused::HasNotes);
+        }
+        fs::write(self.dir.join("users").join(format!("{user}.key")), wrapped)
+            .map_err(|e| KeyRefused::Io(e.to_string()))
+    }
+
     pub fn delete(&self, user: &str, note: &str) -> io::Result<()> {
         if !valid_note_id(note) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad note id"));
@@ -266,11 +297,13 @@ impl Store {
         fs::read(self.blob_path(user, hash)?).ok()
     }
 
-    /// Store a blob; rejected unless its SHA-256 matches the name it was sent under.
+    /// Store a blob under its ID. Not checked against its contents: on encrypted accounts
+    /// the bytes are ciphertext and the ID an HMAC. Clients verify what they download.
+    /// A blob that already exists is kept (IDs are content-derived).
     pub fn put_blob(&self, user: &str, hash: &str, data: &[u8]) -> Result<(), String> {
         let path = self.blob_path(user, hash).ok_or("bad blob id")?;
-        if keys::to_hex(&Sha256::digest(data)) != hash {
-            return Err("blob content does not match its id".into());
+        if path.exists() {
+            return Ok(());
         }
         fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
         let tmp = path.with_extension("tmp");
@@ -400,15 +433,25 @@ mod tests {
     }
 
     #[test]
-    fn blobs_must_match_their_hash() {
+    fn blobs_are_stored_once_and_per_user() {
         let s = temp_store("blobs");
-        let data = b"image bytes";
-        let id = keys::to_hex(&Sha256::digest(data));
-        assert!(s.put_blob("alice", &id, b"other bytes").is_err());
-        assert!(!s.has_blob("alice", &id));
-        s.put_blob("alice", &id, data).unwrap();
-        assert_eq!(s.get_blob("alice", &id).unwrap(), data);
+        let id = keys::to_hex(&Sha256::digest(b"image bytes"));
+        s.put_blob("alice", &id, b"image bytes").unwrap();
+        s.put_blob("alice", &id, b"different bytes").unwrap(); // first write wins
+        assert_eq!(s.get_blob("alice", &id).unwrap(), b"image bytes");
         assert!(!s.has_blob("bob", &id));
-        assert!(s.put_blob("alice", "../../etc", data).is_err());
+        assert!(s.put_blob("alice", "../../etc", b"x").is_err());
+    }
+
+    #[test]
+    fn master_key_only_on_an_empty_account_and_only_once() {
+        let s = temp_store("keys");
+        assert_eq!(s.get_key("alice"), None);
+        s.set_key("alice", b"wrapped").unwrap();
+        assert_eq!(s.get_key("alice").as_deref(), Some(&b"wrapped"[..]));
+        assert_eq!(s.set_key("alice", b"again"), Err(KeyRefused::AlreadySet));
+        s.push("bob", "n1", &[b"plain note".to_vec()]).unwrap();
+        assert_eq!(s.set_key("bob", b"wrapped"), Err(KeyRefused::HasNotes));
+        assert_eq!(s.get_key("../alice"), None);
     }
 }

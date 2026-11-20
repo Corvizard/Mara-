@@ -10,8 +10,9 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mara_core::{BlobId, NoteStore, container};
 use mara_sync::client::{self, Client};
+use mara_sync::codec::Codec;
 use mara_sync::engine::{Appended, Delta, DirLocal, Engine, Local, read_delta_at};
-use mara_sync::keys::{self, AuthKey};
+use mara_sync::keys::{self, AuthKey, MasterKey};
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -27,6 +28,22 @@ struct Account {
     url: String,
     user: String,
     auth: String,
+    /// Encrypted accounts: the master key (plan 0006). Kept on the device because the
+    /// notes here are plaintext anyway; never sent to the server unwrapped.
+    #[serde(default)]
+    master: Option<String>,
+}
+
+impl Account {
+    fn master_key(&self) -> Result<Option<MasterKey>, ()> {
+        match &self.master {
+            None => Ok(None),
+            Some(hex) => keys::from_hex(hex)
+                .and_then(|k| k.try_into().ok())
+                .map(|k| Some(MasterKey(k)))
+                .ok_or(()),
+        }
+    }
 }
 
 #[derive(Serialize, Clone, Default)]
@@ -34,6 +51,7 @@ pub struct Status {
     configured: bool,
     url: String,
     user: String,
+    encrypted: bool,
     /// Unix seconds of the last successful pass.
     last_sync: Option<u64>,
     last_error: Option<String>,
@@ -109,6 +127,7 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
         configured: account.is_some(),
         url: account.as_ref().map(|a| a.url.clone()).unwrap_or_default(),
         user: account.as_ref().map(|a| a.user.clone()).unwrap_or_default(),
+        encrypted: account.as_ref().is_some_and(|a| a.master.is_some()),
         ..Default::default()
     };
     let shared = Arc::new(Shared {
@@ -144,7 +163,10 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
             engine = None;
             continue;
         };
-        let key = format!("{}\n{}\n{}", account.url, account.user, account.auth);
+        let key = format!(
+            "{}\n{}\n{}\n{:?}",
+            account.url, account.user, account.auth, account.master
+        );
         if engine.as_ref().is_none_or(|(k, _)| *k != key) {
             let Some(auth) = keys::from_hex(&account.auth)
                 .and_then(|a| a.try_into().ok())
@@ -153,6 +175,11 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
                 set_error(&shared, "saved account is damaged; connect again");
                 continue;
             };
+            let Ok(master) = account.master_key() else {
+                set_error(&shared, "saved account is damaged; connect again");
+                continue;
+            };
+            let codec = master.as_ref().map_or(Codec::Plain, Codec::encrypted);
             let local = match NoteStore::open(&notes_dir) {
                 Ok(store) => AppLocal {
                     app: app.clone(),
@@ -166,7 +193,7 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
             let client = Client::new(&account.url, &account.user, auth);
             engine = Some((
                 key,
-                Engine::new(client, local, state_path(&shared.dir, &account)),
+                Engine::new(client, local, state_path(&shared.dir, &account), codec),
             ));
         }
         let (_, eng) = engine.as_mut().unwrap();
@@ -311,22 +338,29 @@ pub fn sync_status() -> Result<Status, String> {
 
 /// Log in (deriving the key is slow on purpose) and save the account.
 #[tauri::command(async)]
-pub fn sync_connect(url: String, user: String, password: String) -> Result<Status, String> {
+pub fn sync_connect(
+    url: String,
+    user: String,
+    password: String,
+    encrypt: bool,
+) -> Result<Status, String> {
     let s = shared()?;
     let url = url.trim().trim_end_matches('/').to_owned();
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("the server address must start with http:// or https://".into());
     }
     let user = user.trim().to_lowercase();
-    let auth = client::derive_login(&url, &user, &password).map_err(|e| e.to_string())?;
-    let mut c = Client::new(&url, &user, auth.clone());
-    c.login().map_err(|e| e.to_string())?;
+    // Logs in and settles the account's mode: an encrypted account stays encrypted; only
+    // the first device on an empty account chooses (plan 0006).
+    let session = client::connect(&url, &user, &password, encrypt).map_err(|e| e.to_string())?;
+    let encrypted = session.master.is_some();
     save_account(
         &s.dir,
         &Account {
             url: url.clone(),
             user: user.clone(),
-            auth: keys::to_hex(&auth.0),
+            auth: keys::to_hex(&session.client.auth_key().0),
+            master: session.master.as_ref().map(|m| keys::to_hex(&m.0)),
         },
     )?;
     {
@@ -335,6 +369,7 @@ pub fn sync_connect(url: String, user: String, password: String) -> Result<Statu
             configured: true,
             url,
             user,
+            encrypted,
             ..Default::default()
         };
     }

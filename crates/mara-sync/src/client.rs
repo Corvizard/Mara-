@@ -2,7 +2,8 @@
 
 use serde::Deserialize;
 
-use crate::keys::{self, AuthKey};
+use crate::codec::Codec;
+use crate::keys::{self, AuthKey, MasterKey};
 use crate::proto;
 
 /// Largest response body read (a big image plus framing).
@@ -16,6 +17,8 @@ pub enum Error {
     Network(String),
     /// The server answered something unexpected.
     Protocol(String),
+    /// The request makes no sense for this account (message for the user).
+    Refused(String),
 }
 
 impl std::fmt::Display for Error {
@@ -24,6 +27,7 @@ impl std::fmt::Display for Error {
             Error::Unauthorized => f.write_str("wrong username or password"),
             Error::Network(e) => write!(f, "can't reach the server: {e}"),
             Error::Protocol(e) => write!(f, "unexpected server reply: {e}"),
+            Error::Refused(e) => f.write_str(e),
         }
     }
 }
@@ -53,8 +57,70 @@ pub struct Client {
     token: Option<String>,
 }
 
-/// Fetch the user's salt and derive the login key. Slow on purpose (Argon2id).
+/// Just the login key.
 pub fn derive_login(base: &str, user: &str, password: &str) -> Result<AuthKey, Error> {
+    Ok(derive_keys(base, user, password)?.auth)
+}
+
+/// A logged-in account and how its notes look on the server.
+pub struct Session {
+    pub client: Client,
+    /// Present for encrypted accounts.
+    pub master: Option<MasterKey>,
+}
+
+impl Session {
+    pub fn codec(&self) -> Codec {
+        self.master.as_ref().map_or(Codec::Plain, Codec::encrypted)
+    }
+}
+
+/// Log in and settle the account's mode (plan 0006). The account decides: one that's
+/// already encrypted is used encrypted whatever `want_encryption` says. Only the first
+/// device on an empty account chooses. Asking for encryption on an account that already
+/// holds unencrypted notes is refused, never silently ignored (ADR 0006).
+pub fn connect(
+    base: &str,
+    user: &str,
+    password: &str,
+    want_encryption: bool,
+) -> Result<Session, Error> {
+    let derived = derive_keys(base, user, password)?;
+    let mut client = Client::new(base, user, derived.auth);
+    client.login()?;
+    let unwrap = |w: &[u8]| MasterKey::unwrap(&derived.kek, w).map_err(Error::Refused);
+    let master = match client.get_key()? {
+        Some(wrapped) => Some(unwrap(&wrapped)?),
+        None if want_encryption => {
+            if !client.list()?.is_empty() {
+                return Err(Error::Refused(
+                    "This account already holds unencrypted notes, so it can't be encrypted. \
+                     Turn off \"Encrypt\" to use it as it is, or use a new account."
+                        .into(),
+                ));
+            }
+            let mk = MasterKey::generate().map_err(Error::Protocol)?;
+            match client.put_key(&mk.wrap(&derived.kek).map_err(Error::Protocol)?) {
+                Ok(()) => Some(mk),
+                // Another device encrypted it a moment ago, or notes just arrived.
+                Err(Error::Protocol(e)) if e == "HTTP 409" => match client.get_key()? {
+                    Some(w) => Some(unwrap(&w)?),
+                    None => {
+                        return Err(Error::Refused(
+                            "This account just received unencrypted notes.".into(),
+                        ));
+                    }
+                },
+                Err(e) => return Err(e),
+            }
+        }
+        None => None,
+    };
+    Ok(Session { client, master })
+}
+
+/// Fetch the user's salt and derive both password keys. Slow on purpose (Argon2id).
+pub fn derive_keys(base: &str, user: &str, password: &str) -> Result<keys::Derived, Error> {
     #[derive(Deserialize)]
     struct Salt {
         salt: String,
@@ -67,7 +133,7 @@ pub fn derive_login(base: &str, user: &str, password: &str) -> Result<AuthKey, E
             .map_err(http_err)?,
     )?;
     let salt = keys::from_hex(&salt.salt).ok_or_else(|| Error::Protocol("bad salt".into()))?;
-    keys::derive_auth(password, &salt).map_err(Error::Protocol)
+    keys::derive(password, &salt).map_err(Error::Protocol)
 }
 
 fn agent() -> ureq::Agent {
@@ -106,6 +172,11 @@ impl Client {
             auth,
             token: None,
         }
+    }
+
+    /// The login key this client uses (to save it, so the device can log in again).
+    pub fn auth_key(&self) -> &AuthKey {
+        &self.auth
     }
 
     pub fn login(&mut self) -> Result<(), Error> {
@@ -208,6 +279,29 @@ impl Client {
                 .header("Authorization", auth)
                 .header("Content-Type", "application/octet-stream")
                 .send(data)
+        })?;
+        Ok(())
+    }
+
+    /// The account's wrapped master key, if it's encrypted.
+    pub fn get_key(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        match self.authed(|a, base, auth| {
+            a.get(format!("{base}/v1/key"))
+                .header("Authorization", auth)
+                .call()
+        }) {
+            Ok(resp) => Ok(Some(bytes(resp)?)),
+            Err(Error::Protocol(e)) if e == "HTTP 404" => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    pub fn put_key(&mut self, wrapped: &[u8]) -> Result<(), Error> {
+        self.authed(|a, base, auth| {
+            a.put(format!("{base}/v1/key"))
+                .header("Authorization", auth)
+                .header("Content-Type", "application/octet-stream")
+                .send(wrapped)
         })?;
         Ok(())
     }
