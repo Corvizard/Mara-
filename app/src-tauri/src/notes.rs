@@ -51,6 +51,26 @@ impl State {
         self.0.lock().unwrap_or_else(|p| p.into_inner())
     }
 
+    /// Run `f` on the note if it's the open one. Sync uses this: while a note is open,
+    /// its file belongs to the app.
+    #[cfg(feature = "sync")]
+    pub fn with_open<T>(&self, id: &str, f: impl FnOnce(&Note, &mut NoteFile) -> T) -> Option<T> {
+        let mut inner = self.lock();
+        let open = inner.open.as_mut().filter(|o| o.id.as_str() == id)?;
+        Some(f(&open.note, &mut open.file))
+    }
+
+    /// Close the note if it's open (it was deleted on another device). Returns whether it was.
+    #[cfg(feature = "sync")]
+    pub fn close_if_open(&self, id: &str) -> bool {
+        let mut inner = self.lock();
+        if inner.open.as_ref().is_some_and(|o| o.id.as_str() == id) {
+            inner.open = None;
+            return true;
+        }
+        false
+    }
+
     /// Save the open note now if it has unsaved edits (on exit and note switch).
     pub fn flush(&self) {
         if let Err(e) = self.lock().flush() {
@@ -277,6 +297,8 @@ pub fn apply_update(state: tauri::State<'_, State>, request: Request<'_>) -> Res
     let now = Instant::now();
     open.last_edit = now;
     open.dirty_since.get_or_insert(now);
+    #[cfg(feature = "sync")]
+    crate::sync::nudge();
     Ok(())
 }
 

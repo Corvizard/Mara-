@@ -12,5 +12,9 @@
         "dragDropEnabled": false
       }
     ]
+  },
+  "build": {
+    "beforeDevCommand": "npm run dev:sync",
+    "beforeBuildCommand": "npm run build:sync"
   }
 }

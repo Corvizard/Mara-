@@ -13,6 +13,8 @@ export interface Stroke {
 
 /** Transaction origin for loading saved bytes: not sent back, not undoable. */
 const LOAD = Symbol("load");
+/** Origin for edits from another device (mara-sync): Rust already has them; not undoable. */
+const REMOTE = Symbol("remote");
 
 export class NoteDoc {
   readonly doc = new Y.Doc();
@@ -30,13 +32,18 @@ export class NoteDoc {
     // Tracks local edits (origin null) only; groups rapid edits such as typing.
     this.undo = new Y.UndoManager([this.items, this.strokes]);
     this.doc.on("update", (update: Uint8Array, origin: unknown) => {
-      if (origin !== LOAD) this.send(update);
+      if (origin !== LOAD && origin !== REMOTE) this.send(update);
     });
   }
 
   static async open(id: string): Promise<NoteDoc> {
     const bytes = await invoke<ArrayBuffer>("open_note", { id });
     return new NoteDoc(id, new Uint8Array(bytes));
+  }
+
+  /** Apply an edit made elsewhere (another device). */
+  applyRemote(update: Uint8Array): void {
+    Y.applyUpdate(this.doc, update, REMOTE);
   }
 
   get title(): string {

@@ -1,0 +1,361 @@
+//! Sync for the `mara-sync` build only (plan 0005; never compiled into `mara`, ADR 0007).
+//!
+//! A background thread runs the engine every 15 s, soon after local edits, and when asked
+//! (app focus, "Sync now"). The open note goes through the app's state, since the app
+//! owns its file while it's open; other notes are read and written directly.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use mara_core::{BlobId, NoteStore, container};
+use mara_sync::client::{self, Client};
+use mara_sync::engine::{Appended, Delta, DirLocal, Engine, Local, read_delta_at};
+use mara_sync::keys::{self, AuthKey};
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Emitter, Manager};
+
+use crate::notes;
+
+const INTERVAL: Duration = Duration::from_secs(15);
+/// After a local edit, wait this long for more before syncing.
+const EDIT_DELAY: Duration = Duration::from_secs(2);
+
+/// Saved account: the derived login key, never the password.
+#[derive(Serialize, Deserialize, Clone)]
+struct Account {
+    url: String,
+    user: String,
+    auth: String,
+}
+
+#[derive(Serialize, Clone, Default)]
+pub struct Status {
+    configured: bool,
+    url: String,
+    user: String,
+    /// Unix seconds of the last successful pass.
+    last_sync: Option<u64>,
+    last_error: Option<String>,
+    syncing: bool,
+}
+
+struct Shared {
+    dir: PathBuf,
+    status: Mutex<Status>,
+    /// (wake requested, earliest time to run).
+    wake: Mutex<(bool, Option<Instant>)>,
+    cv: Condvar,
+}
+
+static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
+
+/// Called by `notes.rs` after a local edit: sync soon.
+pub fn nudge() {
+    if let Some(s) = SHARED.get() {
+        let mut w = s.wake.lock().unwrap();
+        w.0 = true;
+        w.1.get_or_insert(Instant::now() + EDIT_DELAY);
+        s.cv.notify_one();
+    }
+}
+
+fn now_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+fn account_path(dir: &Path) -> PathBuf {
+    dir.join("account.json")
+}
+
+fn load_account(dir: &Path) -> Option<Account> {
+    serde_json::from_slice(&std::fs::read(account_path(dir)).ok()?).ok()
+}
+
+/// Write the account file readable by the user only (it can log in as them).
+fn save_account(dir: &Path, account: &Account) -> Result<(), String> {
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    let path = account_path(dir);
+    let json = serde_json::to_vec_pretty(account).map_err(|e| e.to_string())?;
+    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Per-account engine state, so switching servers never mixes up what was synced.
+fn state_path(dir: &Path, account: &Account) -> PathBuf {
+    let tag =
+        keys::to_hex(&sha2_digest(format!("{}\n{}", account.url, account.user).as_bytes())[..8]);
+    dir.join(format!("state-{tag}.json"))
+}
+
+fn sha2_digest(data: &[u8]) -> [u8; 32] {
+    // mara-core's blob IDs are SHA-256; reuse that rather than another hash.
+    BlobId::of(data).0
+}
+
+/// Start the sync thread (once, at app start).
+pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
+    let account = load_account(&sync_dir);
+    let status = Status {
+        configured: account.is_some(),
+        url: account.as_ref().map(|a| a.url.clone()).unwrap_or_default(),
+        user: account.as_ref().map(|a| a.user.clone()).unwrap_or_default(),
+        ..Default::default()
+    };
+    let shared = Arc::new(Shared {
+        dir: sync_dir,
+        status: Mutex::new(status),
+        wake: Mutex::new((true, None)),
+        cv: Condvar::new(),
+    });
+    let _ = SHARED.set(shared.clone());
+    let app = app.clone();
+    std::thread::spawn(move || run(app, shared, notes_dir));
+}
+
+fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
+    let mut engine: Option<(String, Engine<AppLocal>)> = None;
+    loop {
+        // Wait for a nudge or the interval, then honour any "not before" delay.
+        {
+            let mut w = shared.wake.lock().unwrap();
+            if !w.0 {
+                w = shared.cv.wait_timeout(w, INTERVAL).unwrap().0;
+            }
+            while let Some(at) = w.1 {
+                let left = at.saturating_duration_since(Instant::now());
+                if left.is_zero() {
+                    break;
+                }
+                w = shared.cv.wait_timeout(w, left).unwrap().0;
+            }
+            *w = (false, None);
+        }
+        let Some(account) = load_account(&shared.dir) else {
+            engine = None;
+            continue;
+        };
+        let key = format!("{}\n{}\n{}", account.url, account.user, account.auth);
+        if engine.as_ref().is_none_or(|(k, _)| *k != key) {
+            let Some(auth) = keys::from_hex(&account.auth)
+                .and_then(|a| a.try_into().ok())
+                .map(AuthKey)
+            else {
+                set_error(&shared, "saved account is damaged; connect again");
+                continue;
+            };
+            let local = match NoteStore::open(&notes_dir) {
+                Ok(store) => AppLocal {
+                    app: app.clone(),
+                    dir: DirLocal { store },
+                },
+                Err(e) => {
+                    set_error(&shared, &e.to_string());
+                    continue;
+                }
+            };
+            let client = Client::new(&account.url, &account.user, auth);
+            engine = Some((
+                key,
+                Engine::new(client, local, state_path(&shared.dir, &account)),
+            ));
+        }
+        let (_, eng) = engine.as_mut().unwrap();
+        shared.status.lock().unwrap().syncing = true;
+        let _ = app.emit("mara-sync-status", ());
+        let result = eng.sync_once();
+        {
+            let mut st = shared.status.lock().unwrap();
+            st.syncing = false;
+            match &result {
+                Ok(_) => {
+                    st.last_sync = Some(now_secs());
+                    st.last_error = None;
+                }
+                Err(e) => st.last_error = Some(e.to_string()),
+            }
+        }
+        if let Ok(report) = &result
+            && (!report.created.is_empty()
+                || !report.deleted.is_empty()
+                || !report.changed.is_empty())
+        {
+            let _ = app.emit("mara-notes-changed", ());
+        }
+        let _ = app.emit("mara-sync-status", ());
+    }
+}
+
+fn set_error(shared: &Shared, msg: &str) {
+    shared.status.lock().unwrap().last_error = Some(msg.to_owned());
+}
+
+/// Edits from another device for the open note, for the UI to apply.
+#[derive(Serialize, Clone)]
+struct RemoteUpdate {
+    note: String,
+    updates: Vec<Vec<u8>>,
+}
+
+/// [`Local`] for the app: the open note goes through the app's state (and the UI);
+/// everything else to disk.
+struct AppLocal {
+    app: AppHandle,
+    dir: DirLocal,
+}
+
+impl AppLocal {
+    fn state(&self) -> tauri::State<'_, notes::State> {
+        self.app.state::<notes::State>()
+    }
+}
+
+impl Local for AppLocal {
+    fn ids(&self) -> Result<Vec<String>, String> {
+        self.dir.ids()
+    }
+
+    fn read_delta(&self, id: &str, from: u64) -> Result<Delta, String> {
+        read_delta_at(
+            &self
+                .dir
+                .store
+                .path(&mara_core::NoteId::parse(id).map_err(|e| e.to_string())?),
+            from,
+        )
+    }
+
+    fn append_remote(&self, id: &str, updates: &[Vec<u8>]) -> Result<Appended, String> {
+        let open = self.state().with_open(id, |note, file| {
+            let (before, after) = file
+                .append_remote(note, updates)
+                .map_err(|e| e.to_string())?;
+            let generation = container::read(file.path())
+                .map_err(|e| e.to_string())?
+                .generation;
+            Ok::<_, String>(Appended {
+                before,
+                after,
+                generation,
+            })
+        });
+        match open {
+            Some(result) => {
+                let appended = result?;
+                let msg = RemoteUpdate {
+                    note: id.to_owned(),
+                    updates: updates.to_vec(),
+                };
+                let _ = self.app.emit("mara-remote-update", msg);
+                Ok(appended)
+            }
+            None => self.dir.append_remote(id, updates),
+        }
+    }
+
+    fn missing_blobs(&self, id: &str) -> Result<Vec<BlobId>, String> {
+        match self
+            .state()
+            .with_open(id, |note, file| file.missing_blobs(note))
+        {
+            Some(missing) => Ok(missing),
+            None => self.dir.missing_blobs(id),
+        }
+    }
+
+    fn blob(&self, id: &str, blob: &BlobId) -> Result<Vec<u8>, String> {
+        match self
+            .state()
+            .with_open(id, |_, file| file.blob(blob).map_err(|e| e.to_string()))
+        {
+            Some(r) => r,
+            None => self.dir.blob(id, blob),
+        }
+    }
+
+    fn put_blob(&self, id: &str, data: &[u8]) -> Result<BlobId, String> {
+        match self
+            .state()
+            .with_open(id, |_, file| file.put_blob(data).map_err(|e| e.to_string()))
+        {
+            Some(r) => r,
+            None => self.dir.put_blob(id, data),
+        }
+    }
+
+    fn delete(&self, id: &str) -> Result<(), String> {
+        if self.state().close_if_open(id) {
+            let _ = self.app.emit("mara-note-deleted", id.to_owned());
+        }
+        self.dir.delete(id)
+    }
+}
+
+fn shared() -> Result<&'static Arc<Shared>, String> {
+    SHARED.get().ok_or_else(|| "sync is not running".to_owned())
+}
+
+#[tauri::command]
+pub fn sync_status() -> Result<Status, String> {
+    Ok(shared()?.status.lock().unwrap().clone())
+}
+
+/// Log in (deriving the key is slow on purpose) and save the account.
+#[tauri::command(async)]
+pub fn sync_connect(url: String, user: String, password: String) -> Result<Status, String> {
+    let s = shared()?;
+    let url = url.trim().trim_end_matches('/').to_owned();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("the server address must start with http:// or https://".into());
+    }
+    let user = user.trim().to_lowercase();
+    let auth = client::derive_login(&url, &user, &password).map_err(|e| e.to_string())?;
+    let mut c = Client::new(&url, &user, auth.clone());
+    c.login().map_err(|e| e.to_string())?;
+    save_account(
+        &s.dir,
+        &Account {
+            url: url.clone(),
+            user: user.clone(),
+            auth: keys::to_hex(&auth.0),
+        },
+    )?;
+    {
+        let mut st = s.status.lock().unwrap();
+        *st = Status {
+            configured: true,
+            url,
+            user,
+            ..Default::default()
+        };
+    }
+    sync_now();
+    sync_status()
+}
+
+#[tauri::command]
+pub fn sync_now() {
+    if let Some(s) = SHARED.get() {
+        let mut w = s.wake.lock().unwrap();
+        *w = (true, None);
+        s.cv.notify_one();
+    }
+}
+
+/// Forget the account on this device. Notes stay; they just stop syncing.
+#[tauri::command]
+pub fn sync_disconnect() -> Result<Status, String> {
+    let s = shared()?;
+    let _ = std::fs::remove_file(account_path(&s.dir));
+    *s.status.lock().unwrap() = Status::default();
+    sync_status()
+}

@@ -1,0 +1,94 @@
+/* mara-sync only (imported by panel.ts). */
+
+#sync-button {
+  margin-left: auto;
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+#sync-button.sync-ok::before,
+#sync-button.sync-busy::before,
+#sync-button.sync-error::before {
+  content: "●";
+  margin-right: 6px;
+  color: #30a46c;
+}
+
+#sync-button.sync-busy::before {
+  color: var(--accent);
+}
+
+#sync-button.sync-error::before {
+  color: #e5484d;
+}
+
+#sync-panel {
+  position: absolute;
+  z-index: 20;
+  top: 48px;
+  right: 10px;
+  width: min(320px, calc(100% - 20px));
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#sync-panel h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#sync-panel p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+
+#sync-panel form {
+  display: grid;
+  gap: 8px;
+}
+
+#sync-panel label {
+  display: grid;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#sync-panel input {
+  font: inherit;
+  padding: 6px 8px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#sync-panel .sync-encrypt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#sync-panel button[type="submit"],
+#sync-panel .sync-actions button {
+  padding: 6px 12px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+#sync-panel .sync-actions {
+  display: flex;
+  gap: 8px;
+}
+
+#sync-panel .sync-msg {
+  color: #e5484d;
+  font-size: 12px;
+}

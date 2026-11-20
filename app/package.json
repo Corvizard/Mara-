@@ -8,7 +8,9 @@
     "dev": "vite",
     "build": "tsc && vite build",
     "tauri": "tauri",
-    "test:ui": "npm run build && node tests/ui.test.mjs"
+    "test:ui": "npm run build && node tests/ui.test.mjs",
+    "dev:sync": "vite --mode sync",
+    "build:sync": "tsc && vite build --mode sync"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6",

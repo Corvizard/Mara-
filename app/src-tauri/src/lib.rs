@@ -3,13 +3,51 @@
 //! The UI holds the live Yjs doc and streams each update here; Rust keeps a `yrs` copy of
 //! the open note and saves it after a short pause in editing (ADR 0008).
 
-// Links the sync client into the mara-sync build; it is wired up in its own plan.
-#[cfg(feature = "sync")]
-use mara_sync as _;
-
 mod notes;
+#[cfg(feature = "sync")]
+mod sync;
 
 use tauri::Manager;
+
+/// Where notes (and, in mara-sync, sync state) live: `<data dir>/mara`, shared by every
+/// build so notes carry over between mara and mara-sync (their app identifiers, and so
+/// their default data dirs, differ). Debug builds honour `MARA_DATA_DIR`, so two instances
+/// can run side by side for sync testing.
+fn data_root(app: &tauri::App) -> tauri::Result<std::path::PathBuf> {
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("MARA_DATA_DIR") {
+        return Ok(dir.into());
+    }
+    Ok(app.path().data_dir()?.join("mara"))
+}
+
+#[cfg(not(feature = "sync"))]
+fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
+    tauri::generate_handler![
+        notes::list_notes,
+        notes::create_note,
+        notes::open_note,
+        notes::apply_update,
+        notes::add_blob,
+        notes::delete_note,
+    ]
+}
+
+#[cfg(feature = "sync")]
+fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
+    tauri::generate_handler![
+        notes::list_notes,
+        notes::create_note,
+        notes::open_note,
+        notes::apply_update,
+        notes::add_blob,
+        notes::delete_note,
+        sync::sync_status,
+        sync::sync_connect,
+        sync::sync_now,
+        sync::sync_disconnect,
+    ]
+}
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -22,22 +60,15 @@ pub fn run() {
             )
         })
         .setup(|app| {
-            // Shared by every build so notes carry over between mara and mara-sync
-            // (their app identifiers, and so their default data dirs, differ).
-            let dir = app.path().data_dir()?.join("mara").join("notes");
-            let state = notes::State::open(dir)?;
+            let base = data_root(app)?;
+            let state = notes::State::open(base.join("notes"))?;
             notes::spawn_autosave(state.clone());
             app.manage(state);
+            #[cfg(feature = "sync")]
+            sync::start(app.handle(), base.join("sync"), base.join("notes"));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            notes::list_notes,
-            notes::create_note,
-            notes::open_note,
-            notes::apply_update,
-            notes::add_blob,
-            notes::delete_note,
-        ])
+        .invoke_handler(handlers())
         .build(tauri::generate_context!())
         .expect("error while building Mara")
         .run(|app, event| {

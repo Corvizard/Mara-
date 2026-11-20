@@ -41,6 +41,11 @@ function openNote(id: string): Promise<void> {
     current = note;
     attachCanvas(note);
     titleInput.value = note.title;
+    // The title can change without typing here (another device, in mara-sync).
+    note.meta.observe(() => {
+      if (document.activeElement !== titleInput) titleInput.value = note.title;
+      setSidebarTitle(note.id, note.title);
+    });
     setActive(id);
     remember(id);
     if (narrow()) document.body.classList.add("no-sidebar"); // overlay closes after picking
@@ -92,6 +97,13 @@ window.addEventListener("keyup", (e) => canvasKey(e));
 /** Phone-sized screens show the note list as an overlay (see styles.css). */
 const narrow = (): boolean => window.matchMedia("(max-width: 700px)").matches;
 
+/** What the sync UI (mara-sync build only) needs from the app. */
+export interface AppHooks {
+  current: () => NoteDoc | null;
+  refreshNotes: () => Promise<unknown>;
+  noteDeleted: (id: string) => Promise<void>;
+}
+
 async function start(): Promise<void> {
   if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
@@ -104,6 +116,13 @@ async function start(): Promise<void> {
   }
   const last = recalled();
   await openNote(notes.some((n) => n.id === last) ? last! : notes[0].id);
+
+  // mara-sync only: Vite replaces the flag at build time, so in the mara build this
+  // branch and the sync UI module are removed from the bundle entirely.
+  if (import.meta.env.VITE_MARA_SYNC) {
+    const { initSync } = await import("./sync/panel");
+    initSync({ current: () => current, refreshNotes: refreshSidebar, noteDeleted: afterDelete });
+  }
 }
 
 void start();

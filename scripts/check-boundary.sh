@@ -19,4 +19,14 @@ if cargo tree -p mara-app -e features -i tokio 2>/dev/null | grep -q 'tokio feat
   exit 1
 fi
 
-echo "boundary ok: mara build has no sync, network or crypto crates"
+# The UI is shared, so the mara bundle must not contain the sync UI either (plan 0005):
+# it is loaded only behind VITE_MARA_SYNC, which Vite removes from non-sync builds.
+ui_out=$(mktemp -d)
+trap 'rm -rf "$ui_out"' EXIT
+(cd app && npx vite build --outDir "$ui_out" --emptyOutDir --logLevel error)
+if grep -rlE "mara-sync-ui|sync_connect|sync-panel" "$ui_out" >&2; then
+  echo "boundary violated: sync UI code is in the mara bundle (files above)" >&2
+  exit 1
+fi
+
+echo "boundary ok: mara build has no sync, network or crypto crates, and no sync UI"
