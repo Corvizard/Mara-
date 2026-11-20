@@ -31,7 +31,7 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - Profiles: see `docs/PROJECT.md` frontmatter
 - Stack / target: Tauri 2 + Rust core (crypto, sync, file format); Linux, Windows, Android first. License AGPL-3.0
 - Setup: `just setup` · Build: `just build` · Test: `just test` · Lint: `just lint` · Run: `just run` (all placeholders until scaffolding exists)
-- Git host: GitHub (repo not created yet)
+- Git host: GitHub `Corvizard/Mara-` (origin over SSH)
 - Important paths outside the repo: none yet
 
 ## 2. Repository map

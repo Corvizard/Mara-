@@ -19,7 +19,7 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- GitHub repo: user is creating it; then add the remote and push (push is on *ask*).
+- Nothing.
 
 ## Session log
 

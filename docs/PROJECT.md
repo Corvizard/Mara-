@@ -69,7 +69,7 @@ Brand new. No code, no prior attempts.
 
 | What | Where | Notes |
 |------|-------|-------|
-| Git host | GitHub | User creating repo 2026-11-20; trunk + short feature branches (default) |
+| Git host | GitHub | `Corvizard/Mara-` (origin, SSH); trunk + short feature branches (default) |
 | Reference apps | Obsidian (Canvas), Milanote | Examples of what *not* to feel like: clunky |
 | Sibling project cavnit | `/mnt/GIGAHDD/Projects/cavnit` | Collaborative room canvas (Node + Yjs). Reuse what applies (canvas/ink UI, item schema, Yjs sync); do not port wholesale |
 
