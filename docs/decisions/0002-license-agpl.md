@@ -3,7 +3,7 @@
 - Date: 2026-11-20
 - Status: accepted (to be reviewed)
 - Decided by: user
-- Affects: `LICENSE` (to be added), dependency choices
+- Affects: `LICENSE` (AGPL-3.0-or-later text), dependency choices
 
 ## Context
 
