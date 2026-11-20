@@ -1,6 +1,6 @@
 # Plan: Sync phase 1: server and plain (unencrypted) sync
 
-- status: in-progress (approved 2026-11-20)
+- status: done (approved 2026-11-20); Android part of step 6 deferred (see Log)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-20
 - builds: **mara-sync** (client crate + app feature + sync-only UI) and **mara-server**.
   `mara` stays untouched; the boundary checks (Rust *and* a new UI-bundle check) prove it.
@@ -70,13 +70,13 @@ All MIT or MIT/Apache-2.0. None reach `mara`; the boundary check already forbids
 
 ## Steps
 
-- [ ] 1. Server: storage, accounts CLI, endpoints; tests against a temp dir (login, push/pull, dedupe, blobs, auth failures).
-- [ ] 2. Client crate: key derivation, HTTP calls, sync loop over a `NoteStore`; tests against an in-process server.
-- [ ] 3. **Two-device test:** two temp `NoteStore`s + one server; edits on A appear on B; offline edits on both merge; an image added on A is readable on B.
-- [ ] 4. App (feature `sync`): start the sync thread, push remote records into the open note (Tauri event), settings panel (sync-only bundle).
-- [ ] 5. Boundary check extended to the UI bundle; CI builds `mara-sync` and `mara-server`.
-- [ ] 6. Real-app check: two `mara-sync` instances (separate data dirs) on this machine plus a local server; edit in one, see it in the other. Android emulator as the second device if practical.
-- [ ] 7. Docs: ADR(s) for the protocol, ARCHITECTURE, a self-hosting guide (`docs/SELF_HOSTING.md`), STATUS.
+- [x] 1. Server: storage, accounts CLI, endpoints; tests against a temp dir (login, push/pull, dedupe, blobs, auth failures).
+- [x] 2. Client crate: key derivation, HTTP calls, sync loop over a `NoteStore`; tests against an in-process server.
+- [x] 3. **Two-device test:** two temp `NoteStore`s + one server; edits on A appear on B; offline edits on both merge; an image added on A is readable on B.
+- [x] 4. App (feature `sync`): start the sync thread, push remote records into the open note (Tauri event), settings panel (sync-only bundle).
+- [x] 5. Boundary check extended to the UI bundle; CI builds `mara-sync` and `mara-server`.
+- [x] 6. Real-app check: two `mara-sync` instances (separate data dirs) on this machine plus a local server; edit in one, see it in the other. Android emulator as the second device if practical.
+- [x] 7. Docs: ADR(s) for the protocol, ARCHITECTURE, a self-hosting guide (`docs/SELF_HOSTING.md`), STATUS.
 
 ## Verification
 
@@ -96,3 +96,9 @@ real two-instance run; `mara` release size unchanged.
 ## Log
 
 - 2026-11-20: drafted while the user was away; nothing built.
+- 2026-11-20: approved and executed (commits `a95cb45`, `4155755`, `3bfc618`, + docs).
+  - Additions not in the draft: `getrandom` 0.3 in the server (salts, tokens; already in the tree via Tauri); a `generation` record (kind 3) in the note container so sync detects rewrites; the push reply's `accepted` count; key derivation shared with the server via `mara-sync` with `default-features = false`; `serde_json` (optional, sync feature) in the app; `[profile.dev.package.argon2] opt-level = 3`.
+  - Bugs found by the two-device test and fixed: a locally deleted note was re-pulled at once from the pass's stale server list (undoing the delete everywhere); a freshly pulled note re-sent its blank first record. Also my own test helper deadlocked twice in yrs (`get_or_insert_map` inside a write transaction), the same pitfall as in plan 0003; the helper now takes the map as a parameter.
+  - Verified: server tests 5, key/format 3, two-device tests 3 (create, offline merge both ways, image transfer, delete, edit-beats-delete, idle pass moves nothing, fresh note sends nothing, wrong password); `just check` incl. the new UI-bundle boundary check (proven to fail when sync UI is forced into mara). **Real app:** a `mara-sync` instance (own `MARA_DATA_DIR`) + local server + a command-line device: note pulled on startup (status "Synced"), a live edit appeared in the open note within one pass, the app's own edit reached the other device.
+  - **Not done:** Android as a second device. `tauri android` projects are tied to one app ID (`gen/android/.../org/mara/app`), so `mara-sync` (`org.mara.sync`) can't be built for Android until there's a packaging decision (two generated projects, or regenerating per variant).
+  - `mara` release: 5.97 MB (unchanged).

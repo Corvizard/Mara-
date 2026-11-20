@@ -4,30 +4,41 @@ _Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works (mara): canvas v1 (text, ink, pan/zoom, per-action undo, autosave) + **images** (paste, drop, button) in an **append-only note container** (plan 0003, ADR 0009). Runs on Linux (KDE/WebKitGTK) and **Android** (emulator, real touch). Phone layout. `just check` green (16 core + 4 app tests, 33 UI checks, boundary). Release 5.97 MB. CI green on GitHub.
-- In progress: plan 0005 (sync phase 1, builds: mara-sync, mara-server). Done: server (`a95cb45`), client + engine + two-device tests (`4155755`), app integration + sync UI + UI-bundle boundary check (`3bfc618`). Left: step 6 real-app check (two instances + local server), step 7 docs (ADR, SELF_HOSTING.md).
-- Broken / known issues: not yet tried by the user by hand. On Android, image bytes cross IPC as JSON (slower for big photos). mara and mara-sync get separate data dirs on Android (ADR 0007 carry-over undecided there). Windows untested (no machine; CI is Ubuntu only).
+- Works (mara): canvas (text, ink, images, pan/zoom, undo, autosave) in append-only note containers; Linux and Android. Release 5.97 MB.
+- Works (mara-sync + mara-server): **plain (unencrypted) sync** between devices through a self-hosted server (plan 0005, ADR 0010): live updates into the open note, images, deletes, settings panel. Verified with automated two-device tests and a real app instance. `docs/SELF_HOSTING.md`.
+- In progress: nothing.
+- Broken / known issues: not yet tried by the user by hand. `mara-sync` can't be built for Android yet (Android project tied to one app ID). No encryption yet (phase 2): the server can read notes. Server logs only grow (phase 3 adds snapshots). Windows untested.
 - Next up (priority order):
-  1. User tries mara by hand (`just run`); collect UX feedback.
-  2. Review draft `docs/plans/0005-sync-phase1-plain.md` (builds: mara-sync, mara-server): server + plain sync.
-  3. Folders.
-  4. Windows CI job (build only), if wanted.
+  1. User tries mara and mara-sync by hand (`just run`, `just server` + `just run-sync`).
+  2. Decide Android packaging for two variants (mara / mara-sync), needed before mara-sync on phones.
+  3. Sync phase 2 plan: encrypted targets (keys, record/blob encryption, index note, recovery code).
+  4. Folders.
 
 ## Start here
 
-- `docs/plans/0003-note-container-and-images.md` (Log): what was built, the Android IPC bug.
-- `docs/decisions/0009-note-container.md`: note file format.
-- `docs/dev/ANDROID.md`: Android build and headless touch testing.
+- `docs/plans/0005-sync-phase1-plain.md` (Log): what was built, bugs found, what's not done.
+- `docs/decisions/0010-sync-protocol.md`: protocol and engine rules.
+- `docs/SELF_HOSTING.md`: running the server.
 
 ## Blocked / waiting on the user
 
-- Hands-on feedback on mara (canvas + images).
-- Approval of plan 0005 (sync phase 1) and its dependencies.
+- Hands-on feedback (mara, mara-sync).
+- Android packaging decision for mara-sync.
+- Go-ahead to draft sync phase 2 (encryption).
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-20 (sync phase 1): Claude Code / claude-opus-5-5
+
+- Did: plan 0005 (builds: mara-sync, mara-server): server, client, engine, app sync thread + panel, UI-bundle boundary check, ADR 0010, SELF_HOSTING.md.
+- Bugs fixed: stale server list undid local deletes; fresh notes re-sent their blank record.
+- Unfinished: Android mara-sync (packaging decision); hands-on test by the user.
+- Next step: user feedback; Android packaging decision; phase 2 plan.
+- Pointers: `crates/mara-sync/src/engine.rs` (`sync_once`), `crates/mara-server/src/store.rs`, `app/src-tauri/src/sync.rs`, `crates/mara-server/tests/two_devices.rs`.
+- Gotchas: never fetch yrs root types inside a write txn (bit twice); never `pkill -f` with a pattern that also appears in your own command line.
 
 ### 2026-11-20 (images + Android): Claude Code / claude-opus-5-5
 

@@ -5,7 +5,7 @@
 
 ## Overview
 
-**Canvas v1 (plan 0002) + images in an append-only note container (plan 0003).** A Tauri 2 client (Linux, Windows, Android) with a web UI renders
+**Canvas v1 (plan 0002), images in an append-only note container (plan 0003), plain sync (plan 0005).** A Tauri 2 client (Linux, Windows, Android) with a web UI renders
 the freeform canvas. **`mara` is the core app**: a Rust core that owns the note file format
 and saving/loading, plus the canvas UI. Everything else is an addition (ADR 0007): the
 `sync` feature adds networking, auth and optional encryption (`mara-sync`), and a separate
@@ -18,15 +18,14 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 | Rust core (`mara`) | `crates/mara-core` (`lib.rs` Note, `container.rs` file format, `file.rs` NoteFile, `store.rs` NoteStore) | Note format (Yjs doc + blobs in an append-only container, ADR 0009), saving and loading, notes directory |
 | App shell (Rust) | `app/src-tauri/src/` (`notes.rs`: commands, autosave, `mara://` image handler) | Holds the open note's yrs copy and file; appends edits; serves images. Feature `sync` + `tauri.sync.conf.json` make it `mara-sync` |
 | Canvas UI | `app/src/` (`doc.ts`, `canvas.ts`, `text.ts`, `ink.ts`, `images.ts`, `sidebar.ts`, `tools.ts`, `main.ts`) | Live Yjs doc, rendering, input; plain TS, no framework |
-| Sync client (`mara-sync`, feature `sync`) | `crates/mara-sync` (stub) | Network, auth, encryption, keys; absent from `mara` (ADR 0007) |
-| Sync server (`mara-server`) | `crates/mara-server` (stub) | Stores and serves opaque encrypted blobs per user (self-hosted) |
+| Sync client (`mara-sync`, feature `sync`) | `crates/mara-sync` (`keys`, `proto`, `client`, `engine`), `app/src-tauri/src/sync.rs`, `app/src/sync/` | Login keys, HTTP client, pull/push engine (ADR 0010), sync thread + settings UI; absent from `mara` (ADR 0007, `just boundary`) |
+| Sync server (`mara-server`) | `crates/mara-server` (`store.rs` disk layout, `lib.rs` HTTP API, `main.rs` CLI) | Accounts, per-note record logs, blobs; never reads content (ADR 0010, `docs/SELF_HOSTING.md`) |
 
 ## Data flow
 
 - **`mara`:** edit on canvas → UI's Yjs doc → update bytes over IPC (`apply_update`) → Rust's yrs copy → appended to the note file after a 500 ms pause (ADR 0008, 0009). Opening returns the merged state.
 - **Images:** paste/drop/button → bytes over IPC (`add_blob`, content-sniffed) → blob record appended once → item stores the hash → `<img src=mara://localhost/<note>%2F<hash>>` served by Rust.
-- **`mara-sync` adds:** new Yjs updates → (if the target is encrypted) encrypted on the device →
-  uploaded → other devices pull, decrypt, and merge the CRDT updates (ADR 0005).
+- **`mara-sync` adds (ADR 0010):** a sync thread pulls new server records into note files (live into the open note → `mara-remote-update` event → UI), fetches missing images, then pushes images and local records written since the last push. Phase 2 will encrypt record and blob bodies.
 
 ## External dependencies and integrations
 

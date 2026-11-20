@@ -34,6 +34,7 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - Layout: `crates/mara-core` (format + save/load), `crates/mara-sync`, `crates/mara-server`, `app/` (Tauri 2; `src-tauri/` Rust, `src/` plain TS + Vite)
 - Notes data: `~/.local/share/mara/notes/` on Linux (all builds share it); Android: app sandbox `mara/notes` (`adb exec-out run-as org.mara.app …`)
 - Android: `cd app && npx tauri android build --debug --apk --target x86_64`; emulator AVD `duels_alpha`; see `docs/dev/ANDROID.md`
+- Sync dev: `just server` (local mara-server on :8787; `mara-server add-user NAME --data mara-data` reads the password on stdin), `just run-sync`; `MARA_DATA_DIR=<dir>` (debug builds) runs a second instance with its own data. Self-hosting: `docs/SELF_HOSTING.md`
 - GitHub CLI: `gh` in `~/.local/bin` (signed in); `gh run list` shows CI
 - Toolchain: Rust stable 1.100 (Arch `/usr/bin/cargo`; rustup also at `~/.cargo/bin`, not on PATH), Node 24 + npm, Tauri 2.12
 - Git host: GitHub `Corvizard/Mara-` (origin over SSH)
@@ -198,5 +199,6 @@ Tokens are the budget. Read the smallest thing that answers the question.
 - Keys and plaintext stay in the Rust core; the UI never handles them directly (ADR 0001).
 - Core (crypto/sync/format) changes require tests; UI tests when practical.
 - Verify platform-facing changes on the real webview (`just run`) and on Android; the Playwright stand-in can't see IPC or URL-encoding differences.
+- Sync UI lives only in `app/src/sync/`, imported behind `import.meta.env.VITE_MARA_SYNC`; never import it statically (`just boundary` checks the mara bundle).
 - Every finished user action ends its own undo step (`NoteDoc.endStep()`); forgetting it merges unrelated actions into one Ctrl+Z.
 - Know which build every change targets (`mara`, `mara-sync`, `mara-server`; ADR 0007) and say so in plans and commits. Anything sync-, network- or auth-related stays out of `mara`; keep the core minimal. A shared change must justify its weight in the local build.

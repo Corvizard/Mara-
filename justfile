@@ -43,6 +43,10 @@ boundary:
 run *args:
     cd app && npx tauri dev {{args}}
 
+# Local sync server for development (data in ./mara-data, git-ignored)
+server:
+    cargo run -p mara-server -- serve --data mara-data --listen 127.0.0.1:8787
+
 # Run mara-sync in dev mode
 run-sync *args:
     cd app && npx tauri dev --features sync --config src-tauri/tauri.sync.conf.json {{args}}
