@@ -1,34 +1,44 @@
 # Status
 
-_Last updated: 2026-11-20 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-11-21 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
-- Works (mara): canvas (text, ink, images, pan/zoom, undo/redo/delete buttons for touch, autosave); Linux and Android. Test APK for phones: `just apk-test` (sent to the user 2026-11-20). Release 5.97 MB.
+- Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks.
 - In progress: nothing.
 - Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). No password change or recovery code yet (phase 3); server logs only grow (phase 3 snapshots). Windows untested.
 - Next up (priority order):
-  1. User's phone test of the APK; fix what they find.
+  1. User's phone test of APK v2 (twist and two-finger pan never ran on real hardware; emulator can't multi-touch). Possible next: "fit all items on screen" (items made on desktop can start off-screen on a phone).
   2. Sync phase 3 plan: password change + recovery code, server snapshots/compaction.
   3. mara-sync Android package (second generated project).
   4. Folders (brings the encrypted index note).
 
 ## Start here
 
+- `app/src/canvas.ts`: gesture state machine (`rotate`, `twist`, pinch/pan) and `snapAngle`; `app/tests/ui.test.mjs` phone section (CDP multi-touch).
 - `docs/plans/0006-sync-phase2-encryption.md` (Log), `docs/decisions/0011-encrypted-accounts.md`.
 - `crates/mara-sync/src/codec.rs`: what the server sees.
 - `docs/dev/ANDROID.md`: phone APK and emulator testing.
 
 ## Blocked / waiting on the user
 
-- Phone feedback on the test APK.
+- Phone feedback on test APK v2.
 - Go-ahead for sync phase 3.
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-21 (rotation + phone fixes): Claude Code / claude-opus-5-5
+
+- Did (build: mara): item rotation (`r` field; round handle, Shift = 15° on desktop; two-finger twist starting on an item; resize follows rotated axes); two-finger pan/pinch; phone note list closes on outside tap (`main.ts::initSidebarDismiss`). Commit `56cd633`; APK v2 sent.
+- Verified: Playwright desktop + phone page with real CDP multi-touch; emulator: list dismiss and handle rotation on the arm64 APK.
+- Not verified: twist/two-finger pan on real Android hardware.
+- Next step: user's phone feedback; then the Next-up list above.
+- Pointers: `app/src/canvas.ts` (gesture handling, `position()`, `snapAngle`), `app/tests/ui.test.mjs` (`openPage`, phone tests).
+- Gotchas: CDP touch tests must first bring the item on-screen (phone width hides desktop-placed items); emulator `adb input` is single-touch only.
 
 ### 2026-11-20 (phone APK + phase 2): Claude Code / claude-opus-5-5
 
