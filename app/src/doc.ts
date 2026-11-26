@@ -4,6 +4,10 @@ import * as Y from "yjs";
 import { convertFileSrc, invoke } from "@tauri-apps/api/core";
 
 export type Item = Y.Map<unknown>;
+export interface Page {
+  w: number;
+  h: number;
+}
 export interface Stroke {
   id: string;
   points: number[]; // x0, y0, x1, y1, ...
@@ -52,6 +56,18 @@ export class NoteDoc {
 
   set title(value: string) {
     this.meta.set("title", value);
+  }
+
+  /** Fixed page size in canvas units (top-left at 0, 0), or null for the infinite canvas.
+   *  Kept in `meta`, so it isn't undoable (plan 0007). */
+  get page(): Page | null {
+    const p = this.meta.get("page") as Page | undefined;
+    return p && p.w > 0 && p.h > 0 ? { w: p.w, h: p.h } : null;
+  }
+
+  set page(p: Page | null) {
+    if (p) this.meta.set("page", { w: Math.round(p.w), h: Math.round(p.h) });
+    else this.meta.delete("page");
   }
 
   /** Next z-index, so new items land on top. */

@@ -1,8 +1,8 @@
-// The infinite canvas: pan/zoom, item rendering, select/move/resize, and pointer routing.
+// The canvas (infinite, or a fixed page; plan 0007): pan/zoom, item rendering, select/move/resize, and pointer routing.
 // Mechanics adapted from cavnit's controller canvas.
 import * as Y from "yjs";
-import type { Item, NoteDoc } from "./doc";
-import { $, isTyping, uid } from "./dom";
+import type { Item, NoteDoc, Page } from "./doc";
+import { $, isTyping, narrow, uid } from "./dom";
 import { attachInk, inkDown, inkMove, inkUp } from "./ink";
 import { autosize, bindText } from "./text";
 import { tools } from "./tools";
@@ -12,16 +12,27 @@ type Point = { x: number; y: number };
 const surface = $("surface");
 const world = $("world");
 const itemsEl = $("items");
+const pageEl = $("page");
 
 const MIN_W = 60;
 const view = { x: 40, y: 40, s: 1 };
 let note: NoteDoc | null = null;
+let page: Page | null = null; // the open note's page size; null = infinite
 let selected: string | null = null;
 const els = new Map<string, { el: HTMLDivElement; unbind: () => void }>();
 
 /* ------------------------------------------------------------- viewport --- */
 
 function applyView(): void {
+  if (page) {
+    // Keep part of the page on screen, so it can't be lost by panning or zooming out.
+    const keep = (len: number, screen: number, at: number): number => {
+      const m = Math.min(100, len, screen / 2);
+      return Math.min(screen - m, Math.max(m - len, at));
+    };
+    view.x = keep(page.w * view.s, surface.clientWidth, view.x);
+    view.y = keep(page.h * view.s, surface.clientHeight, view.y);
+  }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   surface.style.setProperty("--inv", String(1 / view.s));
 }
@@ -38,6 +49,120 @@ function zoomAt(clientX: number, clientY: number, scale: number): void {
   view.s = Math.min(8, Math.max(0.1, scale));
   view.x = clientX - r.left - p.x * view.s;
   view.y = clientY - r.top - p.y * view.s;
+  applyView();
+}
+
+/* ----------------------------------------------------------------- page --- */
+
+type Box = { x: number; y: number; w: number; h: number };
+
+/** The axis-aligned box around an item drawn at (x, y), size w × h, rotated r degrees
+ *  about its centre (CSS's default transform origin). */
+function boxOf(x: number, y: number, w: number, h: number, r: number): Box {
+  const a = (r * Math.PI) / 180;
+  const c = Math.abs(Math.cos(a));
+  const s = Math.abs(Math.sin(a));
+  const bw = w * c + h * s;
+  const bh = w * s + h * c;
+  return { x: x + w / 2 - bw / 2, y: y + h / 2 - bh / 2, w: bw, h: bh };
+}
+
+/** Where an item at (x, y) must go so its rotated box stays on the page. An item larger
+ *  than the page is centred on it. */
+function clampItem(x: number, y: number, w: number, h: number, r: number): Point {
+  if (!page) return { x, y };
+  const b = boxOf(x, y, w, h, r);
+  const fit = (at: number, len: number, max: number): number =>
+    len >= max ? (max - len) / 2 : Math.min(max - len, Math.max(0, at));
+  return { x: x + fit(b.x, b.w, page.w) - b.x, y: y + fit(b.y, b.h, page.h) - b.y };
+}
+
+/** Same as clampItem, for an item already on screen (its size comes from layout). */
+function clampEl(el: HTMLDivElement, x: number, y: number, r: number): Point {
+  return clampItem(x, y, el.offsetWidth, el.offsetHeight, r);
+}
+
+function clampPoint(p: Point): Point {
+  if (!page) return p;
+  return { x: Math.min(page.w, Math.max(0, p.x)), y: Math.min(page.h, Math.max(0, p.y)) };
+}
+
+function inside(b: Box): boolean {
+  return !page || (b.x > -1 && b.y > -1 && b.x + b.w < page.w + 1 && b.y + b.h < page.h + 1);
+}
+
+function elBox(id: string, el: HTMLDivElement): Box {
+  const m = note!.items.get(id)!;
+  return boxOf(m.get("x") as number, m.get("y") as number, el.offsetWidth, el.offsetHeight, rotationOf(m));
+}
+
+/** Dim items that stick out of the page (left there when the page was made smaller).
+ *  All reads first, then all writes: one layout pass. */
+function markOutside(): void {
+  const out = [...els].map(([id, rec]) => [rec.el, !inside(elBox(id, rec.el))] as const);
+  for (const [el, o] of out) el.classList.toggle("outside", o);
+}
+
+/** How many items are partly or wholly off the page. */
+export function outsideCount(): number {
+  return itemsEl.querySelectorAll(".item.outside").length;
+}
+
+/** Show the open note's page size (also when it changes on another device). */
+function applyPage(): void {
+  page = note?.page ?? null;
+  surface.classList.toggle("bounded", !!page);
+  pageEl.hidden = !page;
+  if (page) {
+    pageEl.style.width = `${page.w}px`;
+    pageEl.style.height = `${page.h}px`;
+  }
+  markOutside();
+  applyView();
+}
+
+function onMeta(e: Y.YMapEvent<unknown>): void {
+  if (e.keysChanged.has("page")) applyPage();
+}
+
+/** Bounds of everything on the canvas, or null if it is empty. */
+function contentBounds(): Box | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  const add = (b: Box) => {
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w);
+    y1 = Math.max(y1, b.y + b.h);
+  };
+  for (const [id, rec] of els) add(elBox(id, rec.el));
+  for (const s of note?.strokes.toArray() ?? []) {
+    const pts = s?.points ?? [];
+    for (let i = 0; i + 1 < pts.length; i += 2) {
+      add({ x: pts[i] - s.width / 2, y: pts[i + 1] - s.width / 2, w: s.width, h: s.width });
+    }
+  }
+  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+/** Zoom and pan so the page (or, on an infinite canvas, all content) fits on screen.
+ *  Never zooms in past 100%; an empty infinite canvas gets the default view. */
+export function fitView(): void {
+  const b = page ? { x: 0, y: 0, ...page } : contentBounds();
+  if (!b) {
+    Object.assign(view, { x: 40, y: 40, s: 1 });
+    return applyView();
+  }
+  const top = 24;
+  const bottom = 72; // clear of the floating toolbar
+  const side = 24;
+  const sw = surface.clientWidth - 2 * side;
+  const sh = surface.clientHeight - top - bottom;
+  view.s = Math.max(0.1, Math.min(1, sw / Math.max(1, b.w), sh / Math.max(1, b.h)));
+  view.x = side + (sw - b.w * view.s) / 2 - b.x * view.s;
+  view.y = top + (sh - b.h * view.s) / 2 - b.y * view.s;
   applyView();
 }
 
@@ -125,6 +250,7 @@ function render(): void {
     els.delete(id);
     if (selected === id) select(null); // also disables the delete button
   }
+  if (page) markOutside();
 }
 
 function select(id: string | null): void {
@@ -166,16 +292,18 @@ export async function addImages(files: Iterable<File>, at?: Point): Promise<void
       continue;
     }
     if (note !== n) return; // switched notes meanwhile
-    const scale = Math.min(1, MAX_IMAGE / Math.max(size.w, size.h));
-    const w = Math.round(size.w * scale);
-    const h = Math.round(size.h * scale);
+    let scale = Math.min(1, MAX_IMAGE / Math.max(size.w, size.h));
+    if (page) scale = Math.min(scale, page.w / size.w, page.h / size.h);
+    const w = Math.max(1, Math.round(size.w * scale));
+    const h = Math.max(1, Math.round(size.h * scale));
+    const at = clampItem(p.x - w / 2, p.y - h / 2, w, h, 0);
     const id = uid();
     n.doc.transact(() => {
       const m = new Y.Map<unknown>();
       m.set("kind", "image");
       m.set("blob", blob);
-      m.set("x", Math.round(p.x - w / 2));
-      m.set("y", Math.round(p.y - h / 2));
+      m.set("x", Math.round(at.x));
+      m.set("y", Math.round(at.y));
       m.set("w", w);
       m.set("h", h);
       m.set("z", n.nextZ());
@@ -202,6 +330,12 @@ async function naturalSize(data: Blob): Promise<{ w: number; h: number }> {
   }
 }
 
+/** Where a pointer draws: new ink stays on the page (erasing can reach anything). */
+function inkPoint(e: PointerEvent): Point {
+  const p = toCanvas(e.clientX, e.clientY);
+  return tools.tool === "draw" ? clampPoint(p) : p;
+}
+
 function viewCenter(): Point {
   const r = surface.getBoundingClientRect();
   return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
@@ -220,12 +354,14 @@ function createText(p: Point): void {
   if (!note) return;
   const n = note;
   const id = uid();
+  const w = Math.min(240, page?.w ?? 240);
+  const at = clampItem(p.x, p.y - 14, w, 34, 0); // 34 = one line of text
   n.doc.transact(() => {
     const m = new Y.Map<unknown>();
     m.set("kind", "text");
-    m.set("x", Math.round(p.x));
-    m.set("y", Math.round(p.y - 14));
-    m.set("w", 240);
+    m.set("x", Math.round(at.x));
+    m.set("y", Math.round(at.y));
+    m.set("w", w);
     m.set("z", n.nextZ());
     m.set("text", new Y.Text());
     n.items.set(id, m);
@@ -238,6 +374,7 @@ function createText(p: Point): void {
 /** Show a note on the canvas (replacing the previous one). */
 export function attachCanvas(n: NoteDoc): void {
   note?.items.unobserveDeep(render);
+  note?.meta.unobserve(onMeta);
   for (const rec of els.values()) {
     rec.unbind();
     rec.el.remove();
@@ -246,10 +383,14 @@ export function attachCanvas(n: NoteDoc): void {
   selected = null;
   note = n;
   n.items.observeDeep(render);
+  n.meta.observe(onMeta);
+  page = n.page;
   render();
   attachInk(n);
   Object.assign(view, { x: 40, y: 40, s: 1 });
-  applyView();
+  applyPage();
+  // Phones show little of a canvas made on a desktop: start with everything in view.
+  if (narrow()) fitView();
 }
 
 /* -------------------------------------------------------------- pointers --- */
@@ -309,7 +450,12 @@ function endGesture(cancelled: boolean): void {
     const m = n.items.get(g.id);
     const r = parseFloat(g.el.dataset.r ?? "");
     if (m && !cancelled && !Number.isNaN(r) && r !== rotationOf(m)) {
-      m.set("r", r);
+      const at = clampEl(g.el, m.get("x") as number, m.get("y") as number, r);
+      n.doc.transact(() => {
+        m.set("r", r);
+        m.set("x", Math.round(at.x));
+        m.set("y", Math.round(at.y));
+      });
       n.endStep();
     } else if (m) position(g.el, m);
     delete g.el.dataset.r;
@@ -317,9 +463,12 @@ function endGesture(cancelled: boolean): void {
   if (g.kind === "resize") {
     const m = n.items.get(g.id);
     if (m && !cancelled) {
+      const at = clampEl(g.el, m.get("x") as number, m.get("y") as number, rotationOf(m));
       n.doc.transact(() => {
         m.set("w", Math.round(parseFloat(g.el.style.width)));
         if (g.image) m.set("h", Math.round(parseFloat(g.el.style.height)));
+        m.set("x", Math.round(at.x));
+        m.set("y", Math.round(at.y));
       });
       n.endStep();
     } else if (m) position(g.el, m);
@@ -361,7 +510,7 @@ surface.addEventListener("pointerdown", (e) => {
   if (tools.tool !== "select") {
     e.preventDefault();
     gesture = { kind: "ink" };
-    inkDown(toCanvas(e.clientX, e.clientY));
+    inkDown(inkPoint(e));
     return;
   }
 
@@ -431,15 +580,16 @@ surface.addEventListener("pointermove", (e) => {
     view.y = g.vy + e.clientY - g.sy;
     return applyView();
   }
+  if (g.kind === "ink") return inkMove(inkPoint(e), view.s);
   const p = toCanvas(e.clientX, e.clientY);
-  if (g.kind === "ink") return inkMove(p, view.s);
   if (g.kind === "move") {
     const dx = p.x - g.start.x;
     const dy = p.y - g.start.y;
     if (!g.moved && Math.hypot(dx, dy) * view.s < 3) return; // still a click
     g.moved = true;
-    g.el.style.left = `${g.ox + dx}px`;
-    g.el.style.top = `${g.oy + dy}px`;
+    const at = clampEl(g.el, g.ox + dx, g.oy + dy, rotationOf(note?.items.get(g.id)));
+    g.el.style.left = `${at.x}px`;
+    g.el.style.top = `${at.y}px`;
   }
   if (g.kind === "resize") {
     // Measure the drag along the item's own (possibly rotated) axes.
@@ -447,13 +597,22 @@ surface.addEventListener("pointermove", (e) => {
     const dy = p.y - g.start.y;
     const along = dx * Math.cos(g.rad) + dy * Math.sin(g.rad);
     const across = -dx * Math.sin(g.rad) + dy * Math.cos(g.rad);
-    const w = Math.max(MIN_W, g.ow + along);
-    g.el.style.width = `${w}px`;
+    let w = Math.max(MIN_W, g.ow + along);
+    // An unrotated item stops growing at the page edge; a rotated one is moved back
+    // inside when the resize ends.
+    const room = page && !g.rad ? { w: page.w - g.el.offsetLeft, h: page.h - g.el.offsetTop } : null;
+    if (room) w = Math.min(w, Math.max(MIN_W, room.w));
     if (g.image) {
       // Images keep their proportions unless Shift is held.
-      const h = e.shiftKey ? Math.max(MIN_W, g.oh + across) : (w * g.oh) / g.ow;
+      let h = e.shiftKey ? Math.max(MIN_W, g.oh + across) : (w * g.oh) / g.ow;
+      if (room && h > room.h) {
+        if (!e.shiftKey) w = Math.max(MIN_W, (room.h * g.ow) / g.oh);
+        h = e.shiftKey ? Math.max(MIN_W, room.h) : (w * g.oh) / g.ow;
+      }
+      g.el.style.width = `${w}px`;
       g.el.style.height = `${h}px`;
     } else {
+      g.el.style.width = `${w}px`;
       autosize(g.el.querySelector("textarea")!);
     }
   }

@@ -16,9 +16,12 @@
       <header>
         <button id="toggle-sidebar" type="button" title="Notes">☰</button>
         <input id="title" placeholder="Untitled" spellcheck="false" />
+        <button id="fit" type="button" class="head-button" title="Fit to screen (F)">Fit</button>
+        <button id="page-button" type="button" class="head-button" title="Page size">Page</button>
       </header>
       <div id="surface">
         <div id="world">
+          <div id="page" hidden></div>
           <div id="items"></div>
           <svg id="ink"><path id="ink-live" /></svg>
         </div>
@@ -42,6 +45,20 @@
         <button data-width="2" type="button" class="width" title="Thin">·</button>
         <button data-width="4" type="button" class="width" title="Medium">•</button>
         <button data-width="8" type="button" class="width" title="Thick">●</button>
+      </div>
+      <div id="page-panel" class="panel" hidden>
+        <h3>Page size</h3>
+        <div class="presets">
+          <button type="button" data-page="">Infinite</button>
+          <button type="button" data-page="1920x1080">1920 × 1080</button>
+          <button type="button" data-page="1080x1920">1080 × 1920</button>
+          <button type="button" data-page="794x1123">A4</button>
+        </div>
+        <form id="page-form">
+          <label>Width <input id="page-w" type="number" min="100" max="20000" step="1" required /></label>
+          <label>Height <input id="page-h" type="number" min="100" max="20000" step="1" required /></label>
+          <button type="submit">Apply</button>
+        </form>
       </div>
       <div id="toast" role="status"></div>
     </div>

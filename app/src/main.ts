@@ -1,8 +1,9 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
-import { attachCanvas, canvasKey, deleteSelected } from "./canvas";
+import { attachCanvas, canvasKey, deleteSelected, fitView } from "./canvas";
 import { NoteDoc } from "./doc";
-import { $, isTyping } from "./dom";
+import { $, isTyping, narrow } from "./dom";
 import { initImages } from "./images";
+import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTools, setTool } from "./tools";
 
@@ -91,11 +92,9 @@ window.addEventListener("keydown", (e) => {
   if (key === "v") setTool("select");
   if (key === "d") setTool("draw");
   if (key === "e") setTool("erase");
+  if (key === "f") fitView();
 });
 window.addEventListener("keyup", (e) => canvasKey(e));
-
-/** Phone-sized screens show the note list as an overlay (see styles.css). */
-const narrow = (): boolean => window.matchMedia("(max-width: 700px)").matches;
 
 /** What the sync UI (mara-sync build only) needs from the app. */
 export interface AppHooks {
@@ -132,6 +131,7 @@ async function start(): Promise<void> {
   initTools();
   initImages();
   initEditButtons();
+  initPage(() => current);
   initSidebarDismiss();
   initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
   let notes = await refreshSidebar();

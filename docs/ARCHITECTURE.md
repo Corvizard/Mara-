@@ -17,7 +17,7 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 |-----------|------|----------------|
 | Rust core (`mara`) | `crates/mara-core` (`lib.rs` Note, `container.rs` file format, `file.rs` NoteFile, `store.rs` NoteStore) | Note format (Yjs doc + blobs in an append-only container, ADR 0009), saving and loading, notes directory |
 | App shell (Rust) | `app/src-tauri/src/` (`notes.rs`: commands, autosave, `mara://` image handler) | Holds the open note's yrs copy and file; appends edits; serves images. Feature `sync` + `tauri.sync.conf.json` make it `mara-sync` |
-| Canvas UI | `app/src/` (`doc.ts`, `canvas.ts`, `text.ts`, `ink.ts`, `images.ts`, `sidebar.ts`, `tools.ts`, `main.ts`) | Live Yjs doc, rendering, input; plain TS, no framework |
+| Canvas UI | `app/src/` (`doc.ts`, `canvas.ts`, `text.ts`, `ink.ts`, `images.ts`, `page.ts`, `sidebar.ts`, `tools.ts`, `main.ts`) | Live Yjs doc, rendering, input, optional page size (ADR 0012); plain TS, no framework |
 | Sync client (`mara-sync`, feature `sync`) | `crates/mara-sync` (`keys`, `proto`, `client`, `engine`), `app/src-tauri/src/sync.rs`, `app/src/sync/` | Login keys and master key (`keys`), plain/encrypted wire form (`codec`), HTTP client, pull/push engine in server IDs (ADR 0010, 0011), sync thread + settings UI; absent from `mara` (ADR 0007, `just boundary`) |
 | Sync server (`mara-server`) | `crates/mara-server` (`store.rs` disk layout, `lib.rs` HTTP API, `main.rs` CLI) | Accounts, per-note record logs, blobs; never reads content (ADR 0010, `docs/SELF_HOSTING.md`) |
 

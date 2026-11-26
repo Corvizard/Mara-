@@ -322,6 +322,100 @@ await untitled.locator(".delete").click();
 await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
 check("two-click delete removes a note", notes.size === 1);
 
+// ---- Page size (plan 0007), in its own note. ----
+await page.click("#new-note");
+await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 2);
+await settle();
+const pageNote = () => notes.get([...notes.keys()].at(-1));
+await page.click("#page-button");
+await page.fill("#page-w", "600");
+await page.fill("#page-h", "400");
+await page.click("#page-form button[type=submit]");
+await settle();
+check("page size saved in the note", JSON.stringify(pageNote().getMap("meta").get("page")) === '{"w":600,"h":400}');
+const pb = await (await page.$("#page")).boundingBox();
+check("page is drawn at its size", pb && Math.round(pb.width) === 600 && Math.round(pb.height) === 400, JSON.stringify(pb));
+
+await page.mouse.dblclick(pb.x + 100, pb.y + 100);
+await page.keyboard.type("edge");
+await page.mouse.click(pb.x + 500, pb.y + 50);
+const edge = () => itemsOf(pageNote())[0];
+{
+  const b = await (await page.$(".item")).boundingBox();
+  await page.mouse.move(b.x + 20, b.y + 15);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 250, b.y + 150, { steps: 5 });
+  await page.mouse.move(b.x + 470, b.y + 315, { steps: 5 });
+  await page.mouse.up();
+}
+await settle();
+{
+  const h = await page.evaluate(() => document.querySelector(".item").offsetHeight);
+  const [x, y, w] = ["x", "y", "w"].map((k) => edge().get(k));
+  check("an item dragged past the edge stops at it", x + w === 600 && y + h === 400, JSON.stringify({ x, y, w, h }));
+}
+
+await page.keyboard.press("d");
+await page.mouse.move(pb.x + 300, pb.y + 200);
+await page.mouse.down();
+await page.mouse.move(pb.x + 500, pb.y + 200, { steps: 4 });
+await page.mouse.move(pb.x + 750, pb.y + 200, { steps: 4 });
+await page.mouse.up();
+await page.keyboard.press("v");
+await settle();
+{
+  const pts = pageNote().getArray("strokes").get(0)?.points ?? [];
+  const xs = pts.filter((_, i) => i % 2 === 0);
+  check("ink stops at the page edge", xs.length > 2 && Math.max(...xs) === 600, JSON.stringify(xs));
+}
+
+await page.mouse.move(pb.x + 300, pb.y + 200);
+await page.mouse.wheel(5000, 5000);
+await settle();
+{
+  const p = await (await page.$("#page")).boundingBox();
+  const s = await (await page.$("#surface")).boundingBox();
+  const seen = Math.min(p.x + p.width, s.x + s.width) - Math.max(p.x, s.x);
+  check("panning can't lose the page", seen >= 50, JSON.stringify({ p, s }));
+}
+
+await page.click("#page-button");
+await page.fill("#page-w", "200");
+await page.fill("#page-h", "200");
+await page.click("#page-form button[type=submit]");
+await settle();
+check("shrinking the page keeps the item where it was", edge().get("x") === 360);
+check("an item left outside is dimmed", (await page.$$(".item.outside")).length === 1);
+check("a toast says so", (await page.textContent("#toast")).includes("1 item is outside"));
+
+await page.click("#page-button");
+await page.click("[data-page='']");
+await settle();
+check(
+  "Infinite removes the page",
+  !pageNote().getMap("meta").has("page") && (await page.isHidden("#page")) && !(await page.$(".item.outside")),
+);
+await page.mouse.move(pb.x + 300, pb.y + 200);
+await page.mouse.wheel(4000, 4000);
+await page.keyboard.press("f");
+await settle();
+{
+  const b = await (await page.$(".item")).boundingBox();
+  const s = await (await page.$("#surface")).boundingBox();
+  check(
+    "F fits the content on screen",
+    b.x >= s.x && b.y >= s.y && b.x + b.width <= s.x + s.width && b.y + b.height <= s.y + s.height,
+    JSON.stringify({ b, s }),
+  );
+}
+{
+  const li = page.locator("#notes li.active");
+  await li.hover();
+  await li.locator(".delete").click();
+  await li.locator(".delete").click();
+  await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
+}
+
 // ---- Phone: narrow screen, real multi-finger touch (Chromium DevTools protocol). ----
 const phone = await openPage({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
 await phone.goto("http://localhost:4317/");
@@ -338,12 +432,17 @@ await phone.touchscreen.tap(380, 600); // canvas, outside the list
 await settle();
 check("phone: tapping outside closes the note list", await isSidebarHidden());
 
-// Two fingers starting on an item twist it. The text box starts off-screen to the right
-// on a phone, so first drag the canvas left with one finger, as a person would.
-await touch("touchStart", [[350, 700]]);
-for (let i = 1; i <= 5; i++) await touch("touchMove", [[350 - 50 * i, 700]]);
-await touch("touchEnd", []);
-await settle();
+// A note made on the desktop opens fitted to the phone's screen.
+{
+  const all = await Promise.all((await phone.$$(".item")).map((h) => h.boundingBox()));
+  check(
+    "phone: opening a note fits all its items on screen",
+    all.length === 2 && all.every((b) => b.x >= 0 && b.y >= 0 && b.x + b.width <= 400 && b.y + b.height <= 800),
+    JSON.stringify(all),
+  );
+}
+
+// Two fingers starting on an item twist it.
 {
   const b = await (await phone.$(".item:not(.image)")).boundingBox();
   // First finger on the item; the second starts below it and swings a quarter turn

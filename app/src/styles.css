@@ -156,6 +156,16 @@ header {
   padding: 4px 6px;
 }
 
+.head-button {
+  padding: 4px 10px;
+  border-radius: 6px;
+  color: var(--muted);
+}
+
+.head-button:hover {
+  color: var(--fg);
+}
+
 #title {
   flex: 1;
   font: inherit;
@@ -184,6 +194,30 @@ header {
 
 #surface.panning {
   cursor: grab;
+}
+
+/* A note with a page size: the page is the note's paper; the area around it is dimmed. */
+#surface.bounded {
+  background: var(--panel);
+}
+
+#page {
+  position: absolute;
+  left: 0;
+  top: 0;
+  background: var(--bg);
+  box-shadow:
+    0 0 0 calc(1px * var(--inv, 1)) var(--line),
+    0 calc(4px * var(--inv, 1)) calc(24px * var(--inv, 1)) rgb(0 0 0 / 0.12);
+}
+
+#page[hidden] {
+  display: none;
+}
+
+/* Left outside when the page was made smaller; moves back inside when dragged. */
+.item.outside {
+  opacity: 0.45;
 }
 
 #world {
@@ -338,6 +372,71 @@ header {
 
 #toast.show {
   opacity: 1;
+}
+
+/* ------------------------------------------------------------ page panel */
+
+#page-panel {
+  position: absolute;
+  z-index: 20;
+  top: 48px;
+  right: 10px;
+  width: min(300px, calc(100% - 20px));
+  padding: 12px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+#page-panel[hidden] {
+  display: none;
+}
+
+#page-panel h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+}
+
+#page-panel .presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+#page-panel form {
+  display: flex;
+  align-items: end;
+  gap: 8px;
+}
+
+#page-panel label {
+  display: grid;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#page-panel input {
+  width: 100%;
+  font: inherit;
+  padding: 6px 8px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#page-panel button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
 }
 
 /* ---------------------------------------------------------------- toolbar */
