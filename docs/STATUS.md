@@ -6,17 +6,17 @@ _Last updated: 2026-11-26 by Claude Code / claude-opus-5-5_
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks.
-- In progress: plan 0007 step 7, the real-webview (`just run`) and Android check of page size and fit.
+- In progress: nothing.
 - Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). No password change or recovery code yet (phase 3); server logs only grow (phase 3 snapshots). Windows untested.
 - Next up (priority order):
-  1. Finish plan 0007 step 7 (real webview + Android), then a new test APK. User's phone test of twist and two-finger pan is still open (never ran on real hardware).
+  1. User's phone test of APK v3 (`target/mara-test-arm64.apk`, 2026-11-26: page size, fit, plus the still-untested twist and two-finger pan on real hardware).
   2. Sync phase 3 plan: password change + recovery code, server snapshots/compaction.
   3. mara-sync Android package (second generated project).
   4. Folders (brings the encrypted index note).
 
 ## Start here
 
-- `docs/plans/0007-page-size-and-fit.md` step 7; `app/src/canvas.ts` "page" section (`clampItem`, `fitView`, `applyPage`), `app/src/page.ts`.
+- `docs/decisions/0012-page-size.md`; `app/src/canvas.ts` "page" section (`clampItem`, `fitView`, `applyPage`), `app/src/page.ts`.
 - `app/src/canvas.ts`: gesture state machine (`rotate`, `twist`, pinch/pan) and `snapAngle`; `app/tests/ui.test.mjs` phone section (CDP multi-touch).
 - `docs/plans/0006-sync-phase2-encryption.md` (Log), `docs/decisions/0011-encrypted-accounts.md`.
 - `crates/mara-sync/src/codec.rs`: what the server sees.
@@ -24,7 +24,7 @@ _Last updated: 2026-11-26 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- Phone feedback on test APK v2.
+- Phone feedback on test APK v3 (built 2026-11-26, not yet sent).
 - Go-ahead for sync phase 3.
 
 ## Session log
@@ -36,8 +36,8 @@ _Last updated: 2026-11-26 by Claude Code / claude-opus-5-5_
 
 - Did (build: mara): plan 0007 steps 1–6, ADR 0012. `meta.page` per note; clamping of move/resize/rotate/create/paste/ink/pan; dimming of items left outside; Fit button + `F`; fit on open on phones. Commit `e982c93`.
 - Verified: `just check` passes; 14 new UI checks, mutation-checked (6 fail with clamping and fit disabled).
-- Not verified: the real webview and Android (step 7, waiting on the user's OK to run the app).
-- Next step: plan 0007 step 7, then a new test APK (`just apk-test`).
+- Verified on Android emulator (release APK, adb touch): fit on open, A4 preset, edge clamping of items and ink, pan limit, persistence. Desktop WebKitGTK: smoke only (starts, buttons show); no input driver there.
+- Next step: user's phone test of APK v3; then Next-up item 2.
 - Pointers: `app/src/canvas.ts` (page section, `applyView` clamp), `app/src/page.ts`, `app/tests/ui.test.mjs` ("Page size" block, phone fit check).
 - Gotchas: fit on open moved the phone test's item on-screen; the old "drag left first" step was removed. Text boxes that grow while typing can extend past the page bottom (by design, ADR 0012).
 

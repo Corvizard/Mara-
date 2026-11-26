@@ -1,6 +1,6 @@
 # Plan: Page size (bounded canvas) and fit-to-screen on open
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-26
 
 ## Goal
@@ -66,7 +66,7 @@
       outside.
 - [x] 6. Tests in `ui.test.mjs`: set the page, drag an item past the edge and see it
       clamped, draw past the edge, see the pan limit, go back to Infinite.
-- [ ] 7. Real webview (`just run`) and Android emulator check. Docs: ADR 0012 (page size
+- [x] 7. Real webview (`just run`) and Android emulator check. Docs: ADR 0012 (page size
       lives in the note; existing items are kept outside it rather than moved), STATUS.
 
 ## Verification
@@ -88,3 +88,7 @@ emulator: set 1080 × 1920, drag and draw at the edges, reopen the note, fit on 
   Tests: 14 new UI checks, mutation-checked (with clamping and fit-on-open disabled, 6
   fail). `just check` passes. ADR 0012 written. Left: step 7 real-webview and Android
   check (needs the user's OK to run the app).
+- 2026-11-26: step 7. Android emulator (release arm64 APK, real touch via adb): fit on open,
+  Page panel, A4 preset, item drag and ink stop at the edges, pan limit, page size kept
+  after restart. Desktop WebKitGTK: app starts and shows Fit/Page (smoke only; no way to
+  drive input there). Plan done.
