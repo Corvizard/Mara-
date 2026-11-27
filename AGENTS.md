@@ -137,6 +137,11 @@ The next agent has only the files. If it isn't written down, it didn't happen.
 - **Knowledge base `~/AI_BASE/knowledge`** is the shared, cross-project problem → solution
   library. Search it with `just kb-search <keywords>` before solving (§8). Read
   `knowledge/INDEX.md` only if `just` is unavailable. Writing follows `knowledge.update`.
+- **`.ai-base`** records the AI_BASE template commit this project was last merged from;
+  `~/AI_BASE/sync.sh --projects` (run from AI_BASE) uses it to merge template updates. Don't
+  edit it. A `<file>.ai-base-merge` is a template change that conflicted with this project:
+  apply the parts that fit to `<file>`, keep the project's intent where they clash, then
+  delete the merge file and commit. Deleting it unapplied rejects the change.
 - **`just`** is the task runner. Add a recipe instead of documenting a long command.
   Without `just`, run `python3 -I scripts/agent/settings.py <command>` directly.
 - **Skills** are reusable procedures (`<name>/SKILL.md`). Project skills live in
