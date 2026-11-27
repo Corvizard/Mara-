@@ -177,6 +177,8 @@ do not solve the same problem twice. It is not project notes — target-specific
 - **Related vs new.** Search first. If a topic covers it, add a dated `##` entry or correct
   the entry that was wrong; never duplicate. New problem: `just kb-new "<Topic>"` (one
   topic per file). Keep a topic under ~200 lines; split it by sub-problem when it grows.
+  Then commit it in AI_BASE: `git -C ~/AI_BASE add knowledge && git -C ~/AI_BASE commit -m
+  "knowledge: <topic> (<project>)"`. Your project's commit does not include it.
 - **What belongs.** Symptom, cause, solution, evidence, gotchas, source project, confidence
   (`confirmed` / `likely` / `hypothesis`). No secrets, credentials, target binaries, assets,
   or bulk decompiled output.
