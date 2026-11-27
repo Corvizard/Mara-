@@ -1,0 +1,5 @@
+# Written by AI_BASE (apply.sh / sync.sh --projects). The template commit this
+# project's AI_BASE files were last merged from; sync uses it as the merge base.
+commit: 14139490968449ae76299c3f2068ed9e3d93c7e7
+profiles: base dev
+note: base bootstrapped from the closest template commit

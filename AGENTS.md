@@ -75,6 +75,13 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - **Match the surrounding code.** Same naming, comment density, idioms. No drive-by reformatting.
 - **Never commit** secrets, credentials, `.env` files, or large binaries (RE: never original
   target files or game assets).
+- **Challenge, don't just comply.** The user wants a collaborator, not an order-taker. When
+  they propose an idea, a design, or a rule, judge it on its merits: say plainly where you
+  disagree or see blind spots (scope, cost, how it will be verified, cases it gets wrong),
+  back it with evidence or a quick measurement when you can, and offer a stronger
+  alternative or wording. Do the same for the project's own rules and docs: propose
+  refinements instead of silently following a weak rule. Then respect the user's decision.
+  The breakdown questions are in the master skill `stress-test-ideas`.
 - **Report honestly.** State what you verified and what you did not. Never say tests pass
   without running them. Label guesses as guesses.
 - **Communication:** explain at the depth set by `communication.explanation_level`; ask

@@ -68,7 +68,7 @@ skills:                       # shared library in ~/AI_BASE/skills (list: ~/AI_B
 
 knowledge:                    # shared problem-solving library in ~/AI_BASE/knowledge
   use_master_library: true    # agents may read it even when outside_repo is ask
-  consult: auto               # auto (search before solving) | ask | off
+  consult: auto               # auto (search before tasks, fixes, asking) | ask | off
   update: auto                # off | propose (ask first) | auto (write + tell; authorizes writes)
   harvest_from_projects: ask  # ask | allow (authorizes reads of other projects) | deny
 
