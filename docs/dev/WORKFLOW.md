@@ -11,6 +11,22 @@ Applies to software work in this repo. Read it together with `AGENTS.md`.
    failing before you started, say so; don't hide it or "fix" it by weakening the test.
 4. **Document:** update docs in the same change.
 
+## Real webview (desktop)
+
+Playwright tests a stand-in; platform changes also need the real WebKitGTK webview. Arch
+has no WebKitWebDriver and Wayland has no input tool here, so drive the page through
+WebKitGTK's remote inspector instead (debug builds only):
+
+```bash
+MARA_DATA_DIR=/tmp/mara-a WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9222 just run-sync
+node scripts/dev/wk-eval.mjs 9222 'document.getElementById("sync-button").textContent'
+```
+
+Set input values, dispatch `input` events and call `.click()` from the expression. Calls go
+through the real Tauri IPC. A second instance can run the built binary
+(`target/debug/mara-app`) with its own `MARA_DATA_DIR` and inspector port; it uses the same
+Vite dev server. Plan 0008's Log shows a full two-device run.
+
 ## Code
 
 - Follow existing patterns and the formatter. No drive-by refactors inside feature commits.

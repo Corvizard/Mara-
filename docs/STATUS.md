@@ -5,14 +5,13 @@ _Last updated: 2026-11-27 by Claude Code / claude-opus-5-5_
 ## Current state
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
-- Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. The panel UI for them is checked only in headless Chromium with a mocked `invoke`, not yet in the real app.
+- Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - In progress: nothing.
 - Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
   1. User's phone test of APK v3 (`target/mara-test-arm64.apk`, 2026-11-26: page size, fit, plus the still-untested twist and two-finger pan on real hardware).
-  2. Real-app check of phase 3 (`just server` + `just run-sync`): change password, make a recovery code, reset with it on a second instance (`MARA_DATA_DIR`).
-  3. mara-sync Android package (second generated project).
-  4. Folders (brings the encrypted index note).
+  2. mara-sync Android package (second generated project).
+  3. Folders (brings the encrypted index note).
 
 ## Start here
 
@@ -36,10 +35,10 @@ _Last updated: 2026-11-27 by Claude Code / claude-opus-5-5_
 ### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
 
 - Did (builds: mara-sync, mara-server): plan 0008 done. The previous session's uncommitted steps 1–5 needed only `cargo fmt`, and their tests passed. Added step 6 (app commands + panel) and step 7 (ADR 0013, SELF_HOSTING, ARCHITECTURE). Commits `b2c5715`, `2d1b5f0`.
-- Verified: `just check` passes (incl. two-device password/recovery/compaction tests, boundary). Panel: throwaway Playwright script on the sync bundle with a mocked `invoke` (all flows, screenshots). Not verified: the real webview, Android.
-- Next step: Next-up item 2 (real-app check), see plan 0008 §Verification.
+- Verified: `just check` passes (incl. two-device password/recovery/compaction tests, boundary). Real app: two `mara-sync` instances driven through the WebKit remote inspector (new `scripts/dev/wk-eval.mjs`, docs/dev/WORKFLOW.md "Real webview"), covering every flow plus compaction (plan 0008 Log). Not verified: Android (no mara-sync package yet).
+- Next step: Next-up item 1 (phone test), then item 2 (mara-sync Android package; ADR 0007).
 - Pointers: `app/src/sync/panel.ts` (`showChangePassword`, `showNewRecoveryCode`, `showRecover`), `app/src-tauri/src/sync.rs` (new commands at the end).
-- KB: searched (tauri recovery password): no match; nothing transferable.
+- KB: added `tauri-2-apps.md` "Drive the real Linux webview without WebDriver" (Arch has no WebKitWebDriver; WebKit's `Runtime.evaluate` ignores `awaitPromise`).
 - Gotchas: `render()` runs on every sync status event; forms must set `subview` or they're wiped. After a password change, other devices show "wrong username or password" until reconnected (by design).
 
 ### 2026-11-26 (page size + fit): Claude Code / claude-opus-5-5

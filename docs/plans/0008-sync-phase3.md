@@ -121,3 +121,13 @@ boundary). A manual app check with a local server: `just server` plus `just run-
   script on the sync bundle with a mocked `invoke` (recover, change password with a
   mismatch check, new code), not on the real webview. Step 7: ADR 0013, SELF_HOSTING,
   ADR 0010/0011 notes, ARCHITECTURE. `just check` passes.
+- 2026-11-27: **real-app check** (two real `mara-sync` instances, scratch server, driven
+  through WebKit's remote inspector with `scripts/dev/wk-eval.mjs`; docs/dev/WORKFLOW.md
+  "Real webview"). A connected with Encrypt on, made a recovery code (server file gained
+  `recovery`; the code view survived a sync pass), titled a note. B connected and decrypted
+  it. A changed the password (a wrong current password was refused first), and B got "wrong
+  username or password". B used Forgot password? with the code pasted on two lines,
+  reconnected encrypted and still had the note. A was then refused, reconnected with the new
+  password, and received B's edit. 210 title edits on A's open note: its server log turned
+  into a compacted `MRL1` log of 1009 bytes, and B converged on the last title. No title text
+  in the server's file names or contents.
