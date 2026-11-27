@@ -9,6 +9,7 @@ Follow `AGENTS.md` §5 (End of session). Also:
   a **Pointers** line in the session entry (per `context.handoff_pointers`).
 - Profile `re`: update `docs/re/FINDINGS.md` and `docs/re/UNKNOWNS.md`, export evidence for
   major findings to `re/evidence/`, and commit new scripts in `re/scripts/`.
-- If you solved a non-obvious problem, add a knowledge-base entry per `knowledge.update`
-  (AGENTS.md §8) before you forget the evidence.
+- Knowledge base (AGENTS.md §8): add any entry you still owe per `knowledge.update`, then
+  write the session entry's **KB** line: entries used (`file:lines`) and added, or
+  "nothing transferable". A missing KB line means the check was skipped.
 - Use the `handoff` settings in `AGENT_SETTINGS.md` (entry detail, log length, summary).

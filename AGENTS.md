@@ -17,8 +17,9 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
    `docs/dev/WORKFLOW.md`.
 5. If `verification.run_checks_before_done` is true, run `just check` before changing
    anything, so you know which failures were already there.
-6. Knowledge base: before your first debugging or design step, search the shared library
-   (§8) with `just kb-search <keywords>`. Read only the matching entry, not the whole topic.
+6. Knowledge base: before your first step on a task, search the shared library (§8) with
+   `just kb-search <specific terms>`, and again whenever §8 says to. Read only the matching
+   entry's line range, not the whole topic.
 7. Skills: read any skills listed in `skills.preload`. If your tool has no native skill
    support, skim `~/AI_BASE/skills/INDEX.md` and project `.claude/skills/` so you know
    what exists (see §7).
@@ -101,7 +102,8 @@ committing), `every_n_plan_steps` ticked plan steps, context getting full
 
 1. `docs/STATUS.md`: update "Start here" with 1–3 exact files/sections the next agent
    should open first, update "Current state", and add a session-log entry at the top (date,
-   agent/model, done, unfinished, next step, **pointers**, gotchas) at `handoff.entry_detail`
+   agent/model, done, unfinished, next step, **pointers**, **KB** (entries used and added,
+   or "nothing transferable"), gotchas) at `handoff.entry_detail`
    depth. Keep at most `handoff.session_log_max` entries; move older ones to
    `docs/status-archive.md`. When `context.handoff_pointers` is true, a next step without a
    file and section is incomplete.
@@ -150,16 +152,31 @@ The next agent has only the files. If it isn't written down, it didn't happen.
 do not solve the same problem twice. It is not project notes — target-specific facts stay in
 `docs/` or `docs/re/`.
 
-- **Consult before solving.** If `knowledge.consult` is `auto` (default), search before
-  debugging or designing a fix: `just kb-search <symptoms, technologies, errors>`. Read only
-  the matching entry's line range; the search result gives you the file and range. If nothing
-  matches, say so in one line and continue. If `ask`, ask first; if `off`, skip.
-- **Contribute after solving.** When you solve a non-obvious problem, or the user corrects
-  an approach, act per `knowledge.update`: `auto` (default) writes the entry and tells the
-  user; `propose` suggests it and writes on approval; `off` skips.
-- **Related vs new.** Related issue: add a dated `##` entry to the existing topic. New
-  problem: `just kb-new "<Topic>"` (one topic per file) and write an entry. Keep a topic
-  under ~200 lines; split it by sub-problem when it grows.
+- **Consult before you start, not only when stuck.** Agents most often redo solved work
+  when they don't think of it as debugging. If `knowledge.consult` is `auto` (default),
+  search before you:
+  - start a task, a plan step, or a procedure: test harness, tool or toolchain setup,
+    tracing/instrumentation, porting, build, performance or packaging work;
+  - debug or design a fix, and again when an approach fails;
+  - ask the user how something should be done.
+  If `ask`, ask first; if `off`, skip.
+- **Search efficiently.** Query with a few specific terms: the technology plus the symptom
+  or the exact error text (`just kb-search wine SuspendThread`, not `game hangs`). The
+  result names file and line range: read only that range, never the whole topic or
+  `INDEX.md`. If it misses, retry once with synonyms or the error text, then write
+  "KB: no match" in one line and continue. When an entry applies, cite it (`file:lines`)
+  in the plan, STATUS.md or the commit message, and follow it instead of re-deriving it.
+- **Contribute while the evidence is fresh.** Act per `knowledge.update` (`auto`, the
+  default: write the entry and tell the user; `propose`: suggest it, write on approval;
+  `off`: skip) right after you:
+  - fix a non-obvious problem;
+  - rule out an approach that cost a real attempt (dead ends save the next agent the most);
+  - are corrected by the user;
+  - finish a procedure another project could reuse.
+  Don't wait for the session to end.
+- **Related vs new.** Search first. If a topic covers it, add a dated `##` entry or correct
+  the entry that was wrong; never duplicate. New problem: `just kb-new "<Topic>"` (one
+  topic per file). Keep a topic under ~200 lines; split it by sub-problem when it grows.
 - **What belongs.** Symptom, cause, solution, evidence, gotchas, source project, confidence
   (`confirmed` / `likely` / `hypothesis`). No secrets, credentials, target binaries, assets,
   or bulk decompiled output.
