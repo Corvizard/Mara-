@@ -19,13 +19,14 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 | App shell (Rust) | `app/src-tauri/src/` (`notes.rs`: commands, autosave, `mara://` image handler) | Holds the open note's yrs copy and file; appends edits; serves images. Feature `sync` + `tauri.sync.conf.json` make it `mara-sync` |
 | Canvas UI | `app/src/` (`doc.ts`, `canvas.ts`, `text.ts`, `ink.ts`, `images.ts`, `page.ts`, `sidebar.ts`, `tools.ts`, `main.ts`) | Live Yjs doc, rendering, input, optional page size (ADR 0012); plain TS, no framework |
 | Sync client (`mara-sync`, feature `sync`) | `crates/mara-sync` (`keys`, `proto`, `client`, `engine`), `app/src-tauri/src/sync.rs`, `app/src/sync/` | Login keys and master key (`keys`), plain/encrypted wire form (`codec`), HTTP client, pull/push engine in server IDs (ADR 0010, 0011), sync thread + settings UI; absent from `mara` (ADR 0007, `just boundary`) |
-| Sync server (`mara-server`) | `crates/mara-server` (`store.rs` disk layout, `lib.rs` HTTP API, `main.rs` CLI) | Accounts, per-note record logs, blobs; never reads content (ADR 0010, `docs/SELF_HOSTING.md`) |
+| Sync server (`mara-server`) | `crates/mara-server` (`store.rs` disk layout, `lib.rs` HTTP API, `main.rs` CLI) | Accounts (password change, recovery), per-note record logs with snapshot compaction, blobs; never reads content (ADR 0010, 0013, `docs/SELF_HOSTING.md`) |
 
 ## Data flow
 
 - **`mara`:** edit on canvas → UI's Yjs doc → update bytes over IPC (`apply_update`) → Rust's yrs copy → appended to the note file after a 500 ms pause (ADR 0008, 0009). Opening returns the merged state.
 - **Images:** paste/drop/button → bytes over IPC (`add_blob`, content-sniffed) → blob record appended once → item stores the hash → `<img src=mara://localhost/<note>%2F<hash>>` served by Rust.
-- **`mara-sync` adds (ADR 0010):** a sync thread pulls new server records into note files (live into the open note → `mara-remote-update` event → UI), fetches missing images, then pushes images and local records written since the last push. On encrypted accounts the codec seals records and images and hides note and image IDs (ADR 0011).
+- **`mara-sync` adds (ADR 0010):** a sync thread pulls new server records into note files (live into the open note → `mara-remote-update` event → UI), fetches missing images, then pushes images and local records written since the last push. On encrypted accounts the codec seals records and images and hides note and image IDs (ADR 0011). A device that is fully caught up on a note with ≥ 200 server records uploads its full state as one snapshot record that replaces them (ADR 0013).
+- **Account (ADR 0013):** password change re-wraps the master key; a recovery code (shown once) can reset a forgotten password on encrypted accounts.
 
 ## External dependencies and integrations
 

@@ -38,6 +38,10 @@ fn server(dir: &Path) -> String {
 /// A device, connected the way the app does it (the account decides the mode).
 fn device(dir: &Path, name: &str, base: &str, want_encryption: bool) -> Engine<DirLocal> {
     let session = client::connect(base, "alice", PASSWORD, want_encryption).unwrap();
+    device_from(dir, name, session)
+}
+
+fn device_from(dir: &Path, name: &str, session: client::Session) -> Engine<DirLocal> {
     let codec = session.codec();
     let store = NoteStore::open(dir.join(name).join("notes")).unwrap();
     Engine::new(
@@ -333,4 +337,201 @@ fn wrong_password_is_refused() {
         Codec::Plain,
     );
     assert!(e.sync_once().is_err());
+}
+
+// ---- Phase 3 (plan 0008) ----
+
+const NEW_PASSWORD: &str = "a brand new password";
+
+fn password_change(name: &str, encrypted: bool) {
+    let dir = temp(name);
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, encrypted);
+    let mut b = device(&dir, "b", &base, encrypted);
+    let (id, _) = a.local.store.create(TITLE).unwrap();
+    let id = id.as_str().to_owned();
+    a.sync_once().unwrap();
+    b.sync_once().unwrap();
+
+    let master = client::connect(&base, "alice", PASSWORD, false)
+        .unwrap()
+        .master;
+    assert!(matches!(
+        client::change_password(
+            &base,
+            "alice",
+            "not the password",
+            NEW_PASSWORD,
+            master.as_ref()
+        ),
+        Err(client::Error::Unauthorized)
+    ));
+    assert!(matches!(
+        client::change_password(&base, "alice", PASSWORD, "short", master.as_ref()),
+        Err(client::Error::Refused(_))
+    ));
+    client::change_password(&base, "alice", PASSWORD, NEW_PASSWORD, master.as_ref()).unwrap();
+
+    // B still has the old login key: refused until the new password is entered there.
+    assert!(matches!(
+        b.sync_once(),
+        Err(mara_sync::engine::Error::Server(
+            client::Error::Unauthorized
+        ))
+    ));
+    assert!(matches!(
+        client::connect(&base, "alice", PASSWORD, encrypted),
+        Err(client::Error::Unauthorized)
+    ));
+    let session = client::connect(&base, "alice", NEW_PASSWORD, false).unwrap();
+    assert_eq!(
+        session.master, master,
+        "same master key: nothing re-encrypted"
+    );
+    let mut c = device_from(&dir, "c", session);
+    assert_eq!(c.is_encrypted(), encrypted);
+    c.sync_once().unwrap();
+    assert_eq!(load(&c, &id).title(), TITLE, "old notes still open");
+}
+
+#[test]
+fn plain_password_change() {
+    password_change("pw-plain", false);
+}
+
+#[test]
+fn encrypted_password_change() {
+    password_change("pw-encrypted", true);
+}
+
+#[test]
+fn recovery_code_resets_a_forgotten_password() {
+    let dir = temp("recovery");
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, true);
+    let (id, _) = a.local.store.create(TITLE).unwrap();
+    let id = id.as_str().to_owned();
+    edit(&a, &id, |items, t| {
+        add_item(items, t, "t1", "text", ("note", TEXT.into()))
+    });
+    a.sync_once().unwrap();
+    let mut session = client::connect(&base, "alice", PASSWORD, false).unwrap();
+    let master = session.master.clone().unwrap();
+    let first = session.client.new_recovery_code(&master).unwrap();
+    let code = session.client.new_recovery_code(&master).unwrap();
+    assert!(
+        matches!(
+            client::recover(&base, "alice", &first, NEW_PASSWORD),
+            Err(client::Error::Refused(_))
+        ),
+        "a replaced code no longer works"
+    );
+    assert!(matches!(
+        client::recover(&base, "bob", &code, NEW_PASSWORD),
+        Err(client::Error::Refused(_))
+    ));
+
+    // The password is "forgotten": the code sets a new one.
+    let session = client::recover(&base, "alice", &code, NEW_PASSWORD).unwrap();
+    assert_eq!(session.master.as_ref(), Some(&master));
+    assert!(matches!(
+        client::connect(&base, "alice", PASSWORD, true),
+        Err(client::Error::Unauthorized)
+    ));
+    let mut b = device_from(&dir, "b", session);
+    b.sync_once().unwrap();
+    assert_eq!(item_keys(&load(&b, &id)), vec!["t1"]);
+    let server = all_bytes(&dir.join("server"));
+    assert!(!contains(&server, code.display().as_bytes()));
+    assert!(!contains(&server, &code.0));
+}
+
+#[test]
+fn plain_accounts_have_no_recovery_code() {
+    let dir = temp("recovery-plain");
+    let base = server(&dir);
+    let mut session = client::connect(&base, "alice", PASSWORD, false).unwrap();
+    let fake = mara_sync::keys::MasterKey::generate().unwrap();
+    assert!(session.client.new_recovery_code(&fake).is_err());
+}
+
+fn compaction(name: &str, encrypted: bool) -> (PathBuf, String) {
+    let dir = temp(name);
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, encrypted);
+    let mut b = device(&dir, "b", &base, encrypted);
+    a.compact_at = 5;
+    b.compact_at = usize::MAX;
+    let (id, _) = a.local.store.create(TITLE).unwrap();
+    let id = id.as_str().to_owned();
+    a.sync_once().unwrap();
+    b.sync_once().unwrap();
+    // B goes offline and edits; A keeps editing and compacts the server's log meanwhile.
+    edit(&b, &id, |items, t| {
+        add_item(items, t, "b-offline", "text", ("note", "B offline".into()))
+    });
+    let records_file = |dir: &Path| {
+        let notes = dir.join("server").join("notes").join("alice");
+        let note = std::fs::read_dir(&notes)
+            .unwrap()
+            .next()
+            .unwrap()
+            .unwrap()
+            .path();
+        std::fs::read(note.join("records")).unwrap()
+    };
+    let mut compacted = 0;
+    for i in 0..12 {
+        edit(&a, &id, |items, t| {
+            add_item(items, t, &format!("a{i:02}"), "text", ("note", TEXT.into()))
+        });
+        compacted += a.sync_once().unwrap().compacted;
+    }
+    assert!(compacted >= 2, "compacted {compacted} times");
+    let listed = a.client.list().unwrap();
+    assert!(
+        listed[0].first > 0 && listed[0].count - listed[0].first < 6,
+        "{listed:?}"
+    );
+    assert!(
+        records_file(&dir).starts_with(b"MRL1"),
+        "the log was rewritten"
+    );
+
+    // B was behind the snapshot: it gets the snapshot and still sends its offline edit.
+    b.sync_once().unwrap();
+    a.sync_once().unwrap();
+    let mut want: Vec<String> = (0..12).map(|i| format!("a{i:02}")).collect();
+    want.push("b-offline".into());
+    assert_eq!(item_keys(&load(&b, &id)), want);
+    assert_eq!(item_keys(&load(&a, &id)), want);
+    // A brand-new device starts from the snapshot.
+    let mut c = device(&dir, "c", &base, encrypted);
+    c.sync_once().unwrap();
+    assert_eq!(item_keys(&load(&c, &id)), want);
+    assert_eq!(load(&c, &id).title(), TITLE);
+    (dir, id)
+}
+
+#[test]
+fn plain_server_log_is_compacted() {
+    compaction("compact-plain", false);
+}
+
+#[test]
+fn encrypted_server_log_is_compacted_and_stays_unreadable() {
+    let (plain_dir, _) = compaction("compact-scan-plain", false);
+    assert!(
+        contains(&all_bytes(&plain_dir.join("server")), TEXT.as_bytes()),
+        "scan sanity"
+    );
+    let (dir, id) = compaction("compact-encrypted", true);
+    let server = all_bytes(&dir.join("server"));
+    for needle in [TITLE.as_bytes(), TEXT.as_bytes(), id.as_bytes()] {
+        assert!(
+            !contains(&server, needle),
+            "{:?} readable",
+            String::from_utf8_lossy(needle)
+        );
+    }
 }

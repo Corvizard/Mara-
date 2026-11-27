@@ -38,4 +38,4 @@
   timing, and which records are identical. It never sees contents, titles or local IDs
   (tested by scanning the server's data folder).
 - Forgetting the password loses server access, not notes (every device keeps them). Phase
-  3 adds password change and a recovery code.
+  3 adds password change and a recovery code. Done 2026-11-27: ADR 0013.

@@ -42,6 +42,7 @@ anything.
 
 - Phase 2 encrypts record and blob bodies without changing the protocol's shape.
 - The server's logs only grow; phase 3 adds client-uploaded snapshots that replace them.
+  Done 2026-11-27: ADR 0013 (compaction).
 - Pulling a fresh note sends nothing back; repeated passes with no changes move nothing
   (tested).
 - On Android, `mara-sync` can't be built yet: the generated Android project is tied to one

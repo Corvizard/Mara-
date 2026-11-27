@@ -2,9 +2,9 @@
 //!
 //! ```text
 //! <data>/secret                         random; makes fake salts for unknown users
-//! <data>/users/<user>.json              {"salt": hex, "auth_hash": hex}
-//! <data>/users/<user>.key               encrypted accounts: the wrapped master key (opaque)
-//! <data>/notes/<user>/<note>/records    append-only frames: len (u32 LE) · Yjs update
+//! <data>/users/<user>.json              {"salt", "auth_hash", "key"?, "recovery"?} (hex)
+//! <data>/users/<user>.key               legacy place of "key" (read; moved on next write)
+//! <data>/notes/<user>/<note>/records    ["MRL1" · first (u64 LE)] · frames: len (u32 LE) · record
 //! <data>/notes/<user>/<note>/deleted    present = note deleted (until edited again)
 //! <data>/blobs/<user>/<sha256>          image bytes
 //! ```
@@ -22,23 +22,54 @@ use mara_sync::proto::{MAX_RECORD, valid_note_id, valid_user};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-#[derive(Serialize, Deserialize)]
+/// One account. Written whole (temporary file, then rename), so the salt, login hash and
+/// wrapped master key always change together (plan 0008).
+#[derive(Serialize, Deserialize, Clone)]
 struct UserFile {
     salt: String,
     auth_hash: String,
+    /// Encrypted accounts: the master key wrapped with the password's `kek` (opaque here).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    recovery: Option<Recovery>,
 }
 
-/// One note's record log, indexed in memory once read.
+/// An encrypted account's recovery code: `SHA-256(rauth)` and the master key wrapped with
+/// the code's `kek`.
+#[derive(Serialize, Deserialize, Clone)]
+struct Recovery {
+    auth_hash: String,
+    key: String,
+}
+
+/// A compacted log starts with this, then the number of its first record (u64 LE). As a
+/// frame length it would exceed `MAX_RECORD`, so an older log can never start with it.
+const LOG_MAGIC: &[u8; 4] = b"MRL1";
+const LOG_HEADER: usize = 12;
+
+/// One note's record log, indexed in memory once read. Record numbers never change:
+/// compaction replaces records `first..N` with one snapshot numbered `N - 1`.
 struct Log {
     path: PathBuf,
-    /// (offset of body, length) per record; a record's number is its index.
+    /// Number of the first record in the file (0 until the note is compacted).
+    first: usize,
+    /// (offset of body, length) per record in the file.
     records: Vec<(u64, u32)>,
     hashes: HashSet<[u8; 32]>,
+}
+
+impl Log {
+    fn count(&self) -> usize {
+        self.first + self.records.len()
+    }
 }
 
 pub struct NoteSummary {
     pub id: String,
     pub count: usize,
+    /// Number of the oldest record still kept (records before it were compacted).
+    pub first: usize,
     pub deleted: bool,
 }
 
@@ -46,6 +77,26 @@ pub struct NoteSummary {
 pub enum KeyRefused {
     AlreadySet,
     HasNotes,
+    NotEncrypted,
+    Io(String),
+}
+
+/// How a password change proves it's allowed.
+pub enum Proof<'a> {
+    /// The current password's login key.
+    Password(&'a [u8]),
+    /// The recovery code's login key.
+    Recovery(&'a [u8]),
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum PasswordRefused {
+    /// Wrong proof, or no such account.
+    Unauthorized,
+    /// Encrypted accounts must send the master key wrapped for the new password; plain
+    /// accounts must not send one.
+    WrongMode,
+    Invalid(&'static str),
     Io(String),
 }
 
@@ -54,6 +105,30 @@ pub struct Store {
     secret: [u8; 32],
     logs: Mutex<HashMap<(String, String), Log>>,
     tokens: Mutex<HashMap<String, String>>,
+    /// Held while an account file is read, changed and written.
+    users: Mutex<()>,
+}
+
+/// Compare without an early exit, so timing doesn't leak how much matched.
+fn same(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// Does `auth` hash to `stored_hex`?
+fn auth_matches(stored_hex: &str, auth: &[u8]) -> bool {
+    let (Some(stored), Ok(auth)) = (keys::from_hex(stored_hex), <[u8; 32]>::try_from(auth)) else {
+        return false;
+    };
+    same(&stored, &keys::auth_hash(&AuthKey(auth)))
+}
+
+/// Write a file so readers see either the old or the new contents, never half.
+fn write_atomic(path: &std::path::Path, data: &[u8]) -> io::Result<()> {
+    let tmp = path.with_extension("tmp");
+    let mut f = File::create(&tmp)?;
+    f.write_all(data)?;
+    f.sync_all()?;
+    fs::rename(&tmp, path)
 }
 
 pub fn random<const N: usize>() -> [u8; N] {
@@ -80,6 +155,7 @@ impl Store {
             secret,
             logs: Mutex::default(),
             tokens: Mutex::default(),
+            users: Mutex::default(),
         })
     }
 
@@ -87,20 +163,47 @@ impl Store {
         self.dir.join("users").join(format!("{user}.json"))
     }
 
-    /// Create or replace an account. The password is turned into `auth` exactly as a
-    /// client does it, then only `SHA-256(auth)` is stored.
+    /// Create an account, or reset a plain account's password (the admin's way to help
+    /// someone who forgot it). The password is turned into `auth` exactly as a client does
+    /// it, then only `SHA-256(auth)` is stored. An encrypted account is refused: a new
+    /// password couldn't open its master key, so its notes would be lost on the server.
     pub fn set_user(&self, user: &str, password: &str) -> Result<(), String> {
         if !valid_user(user) {
             return Err("usernames are 1-32 of a-z, 0-9, _ and -".into());
         }
         let salt = random::<SALT_LEN>();
         let auth = keys::derive_auth(password, &salt)?;
-        let file = UserFile {
-            salt: keys::to_hex(&salt),
-            auth_hash: keys::to_hex(&keys::auth_hash(&auth)),
-        };
-        let json = serde_json::to_vec_pretty(&file).map_err(|e| e.to_string())?;
-        fs::write(self.user_path(user), json).map_err(|e| e.to_string())
+        let _lock = self.users.lock().unwrap();
+        if self.get_key(user).is_some() {
+            return Err(format!(
+                "{user} is an encrypted account: a password set here couldn't open its notes. \
+                 Change it in the app, or reset it there with the account's recovery code."
+            ));
+        }
+        self.write_user(
+            user,
+            &UserFile {
+                salt: keys::to_hex(&salt),
+                auth_hash: keys::to_hex(&keys::auth_hash(&auth)),
+                key: None,
+                recovery: None,
+            },
+        )
+        .map_err(|e| e.to_string())
+    }
+
+    fn write_user(&self, user: &str, file: &UserFile) -> io::Result<()> {
+        let json = serde_json::to_vec_pretty(file).map_err(io::Error::other)?;
+        write_atomic(&self.user_path(user), &json)?;
+        // The key now lives in the account file; drop the legacy copy if there was one.
+        if file.key.is_some() {
+            let _ = fs::remove_file(self.legacy_key_path(user));
+        }
+        Ok(())
+    }
+
+    fn legacy_key_path(&self, user: &str) -> PathBuf {
+        self.dir.join("users").join(format!("{user}.key"))
     }
 
     fn read_user(&self, user: &str) -> Option<UserFile> {
@@ -124,16 +227,7 @@ impl Store {
 
     /// Check a login key; on success return a new session token.
     pub fn login(&self, user: &str, auth: &[u8]) -> Option<String> {
-        let stored = keys::from_hex(&self.read_user(user)?.auth_hash)?;
-        let given = keys::auth_hash(&AuthKey(auth.try_into().ok()?));
-        // Compare without an early exit, so timing doesn't leak how much matched.
-        let same = stored.len() == given.len()
-            && stored
-                .iter()
-                .zip(given)
-                .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-                == 0;
-        if !same {
+        if !auth_matches(&self.read_user(user)?.auth_hash, auth) {
             return None;
         }
         let token = keys::to_hex(&random::<32>());
@@ -148,6 +242,85 @@ impl Store {
     /// clients simply log in again.
     pub fn user_for(&self, token: &str) -> Option<String> {
         self.tokens.lock().unwrap().get(token).cloned()
+    }
+
+    /// Set a new password (plan 0008), proven by the current one or the recovery code.
+    /// Encrypted accounts send their master key wrapped for the new password, so no note
+    /// is re-encrypted. Ends every session of the account: other devices must log in with
+    /// the new password.
+    pub fn change_password(
+        &self,
+        user: &str,
+        proof: Proof<'_>,
+        salt: &[u8],
+        auth: &[u8],
+        key: Option<&[u8]>,
+    ) -> Result<(), PasswordRefused> {
+        if salt.len() != SALT_LEN || auth.len() != 32 {
+            return Err(PasswordRefused::Invalid("bad salt or login key"));
+        }
+        if key.is_some_and(|k| k.is_empty() || k.len() > 256) {
+            return Err(PasswordRefused::Invalid("bad wrapped key"));
+        }
+        let _lock = self.users.lock().unwrap();
+        let mut file = self.read_user(user).ok_or(PasswordRefused::Unauthorized)?;
+        let proven = match proof {
+            Proof::Password(a) => auth_matches(&file.auth_hash, a),
+            Proof::Recovery(a) => file
+                .recovery
+                .as_ref()
+                .is_some_and(|r| auth_matches(&r.auth_hash, a)),
+        };
+        if !proven {
+            return Err(PasswordRefused::Unauthorized);
+        }
+        if self.get_key(user).is_some() != key.is_some() {
+            return Err(PasswordRefused::WrongMode);
+        }
+        file.salt = keys::to_hex(salt);
+        file.auth_hash = keys::to_hex(&keys::auth_hash(&AuthKey(auth.try_into().unwrap())));
+        file.key = key.map(keys::to_hex);
+        self.write_user(user, &file)
+            .map_err(|e| PasswordRefused::Io(e.to_string()))?;
+        self.tokens.lock().unwrap().retain(|_, u| u != user);
+        Ok(())
+    }
+
+    /// Store (or replace) an encrypted account's recovery code: its login key's hash and
+    /// the master key wrapped with the code's key.
+    pub fn set_recovery(&self, user: &str, rauth: &[u8], wrapped: &[u8]) -> Result<(), KeyRefused> {
+        let rauth: [u8; 32] = rauth
+            .try_into()
+            .map_err(|_| KeyRefused::Io("bad recovery login key".into()))?;
+        if wrapped.is_empty() || wrapped.len() > 256 {
+            return Err(KeyRefused::Io("bad wrapped key".into()));
+        }
+        let _lock = self.users.lock().unwrap();
+        let mut file = self
+            .read_user(user)
+            .ok_or_else(|| KeyRefused::Io("no such account".into()))?;
+        if file.key.is_none() {
+            // Move a legacy key into the file in the same write.
+            file.key = self.get_key(user).map(|k| keys::to_hex(&k));
+        }
+        if file.key.is_none() {
+            return Err(KeyRefused::NotEncrypted);
+        }
+        file.recovery = Some(Recovery {
+            auth_hash: keys::to_hex(&keys::auth_hash(&AuthKey(rauth))),
+            key: keys::to_hex(wrapped),
+        });
+        self.write_user(user, &file)
+            .map_err(|e| KeyRefused::Io(e.to_string()))
+    }
+
+    /// The master key wrapped with the recovery code's key, for a matching recovery login
+    /// key. It is useless without the code itself.
+    pub fn recovery_key(&self, user: &str, rauth: &[u8]) -> Option<Vec<u8>> {
+        let r = self.read_user(user)?.recovery?;
+        auth_matches(&r.auth_hash, rauth)
+            .then(|| keys::from_hex(&r.key))
+            .flatten()
     }
 
     fn note_dir(&self, user: &str, note: &str) -> PathBuf {
@@ -183,9 +356,14 @@ impl Store {
             if !valid_note_id(&id) {
                 continue;
             }
-            let count = self.with_log(user, &id, |log| Ok(log.records.len()))?;
+            let (count, first) = self.with_log(user, &id, |log| Ok((log.count(), log.first)))?;
             let deleted = dir.join(&id).join("deleted").exists();
-            out.push(NoteSummary { id, count, deleted });
+            out.push(NoteSummary {
+                id,
+                count,
+                first,
+                deleted,
+            });
         }
         out.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(out)
@@ -195,7 +373,7 @@ impl Store {
     /// brings it back. Returns (record count afterwards, records newly accepted).
     pub fn push(&self, user: &str, note: &str, records: &[Vec<u8>]) -> io::Result<(usize, usize)> {
         let (count, accepted) = self.with_log(user, note, |log| {
-            let before = log.records.len();
+            let before = log.count();
             fs::create_dir_all(log.path.parent().unwrap())?;
             let mut f = OpenOptions::new()
                 .create(true)
@@ -213,7 +391,7 @@ impl Store {
                 end += 4 + rec.len() as u64;
             }
             f.sync_data()?;
-            Ok((log.records.len(), log.records.len() - before))
+            Ok((log.count(), log.count() - before))
         })?;
         if !records.is_empty() {
             let _ = fs::remove_file(self.note_dir(user, note).join("deleted"));
@@ -221,21 +399,25 @@ impl Store {
         Ok((count, accepted))
     }
 
-    /// Records after index `after`, up to roughly `max_bytes` (at least one).
+    /// Records numbered `after` and up, up to roughly `max_bytes` (at least one), with the
+    /// number of the first one returned. That is `after`, unless those records were
+    /// compacted: then the reply starts at the snapshot that replaced them.
     pub fn pull(
         &self,
         user: &str,
         note: &str,
         after: usize,
         max_bytes: usize,
-    ) -> io::Result<Vec<Vec<u8>>> {
+    ) -> io::Result<(usize, Vec<Vec<u8>>)> {
         self.with_log(user, note, |log| {
             let mut out = Vec::new();
             let mut size = 0;
+            let skip = after.saturating_sub(log.first);
+            let first = log.first + skip;
             let Ok(mut f) = File::open(&log.path) else {
-                return Ok(out);
+                return Ok((first, out));
             };
-            for &(offset, len) in log.records.iter().skip(after) {
+            for &(offset, len) in log.records.iter().skip(skip) {
                 if !out.is_empty() && size + len as usize > max_bytes {
                     break;
                 }
@@ -245,19 +427,63 @@ impl Store {
                 size += body.len();
                 out.push(body);
             }
-            Ok(out)
+            Ok((first, out))
+        })
+    }
+
+    /// Replace records `first..upto` with one snapshot record (a device's full state of
+    /// the note, which contains all of them), numbered `upto - 1`. Later records are kept.
+    /// Returns false, changing nothing, when `upto` no longer fits the log (another device
+    /// compacted first, or `upto` is past the end).
+    pub fn snapshot(&self, user: &str, note: &str, upto: usize, record: &[u8]) -> io::Result<bool> {
+        if record.is_empty() || record.len() > MAX_RECORD {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "bad snapshot size",
+            ));
+        }
+        self.with_log(user, note, |log| {
+            if upto > log.count() || upto < log.first + 2 {
+                return Ok(false);
+            }
+            let bytes = fs::read(&log.path)?;
+            let kept = upto - log.first;
+            let tail_start = log
+                .records
+                .get(kept)
+                .map_or(bytes.len(), |&(offset, _)| offset as usize - 4);
+            let end = log
+                .records
+                .last()
+                .map_or(bytes.len(), |&(o, l)| o as usize + l as usize);
+            let mut out = Vec::with_capacity(LOG_HEADER + 4 + record.len() + end - tail_start);
+            out.extend_from_slice(LOG_MAGIC);
+            out.extend_from_slice(&((upto - 1) as u64).to_le_bytes());
+            out.extend_from_slice(&(record.len() as u32).to_le_bytes());
+            out.extend_from_slice(record);
+            out.extend_from_slice(&bytes[tail_start..end]);
+            write_atomic(&log.path, &out)?;
+            *log = index_log(log.path.clone())?;
+            Ok(true)
         })
     }
 
     /// The wrapped master key of an encrypted account, if it has one.
     pub fn get_key(&self, user: &str) -> Option<Vec<u8>> {
-        valid_user(user)
-            .then(|| fs::read(self.dir.join("users").join(format!("{user}.key"))).ok())?
+        let file = self.read_user(user)?;
+        match file.key {
+            Some(hex) => keys::from_hex(&hex),
+            None => fs::read(self.legacy_key_path(user)).ok(),
+        }
     }
 
     /// Make the account encrypted. Only once, and only while it holds no notes: mixing
     /// plain and encrypted notes in one account is never allowed.
     pub fn set_key(&self, user: &str, wrapped: &[u8]) -> Result<(), KeyRefused> {
+        if wrapped.is_empty() || wrapped.len() > 256 {
+            return Err(KeyRefused::Io("bad wrapped key".into()));
+        }
+        let _lock = self.users.lock().unwrap();
         if self.get_key(user).is_some() {
             return Err(KeyRefused::AlreadySet);
         }
@@ -268,7 +494,11 @@ impl Store {
         {
             return Err(KeyRefused::HasNotes);
         }
-        fs::write(self.dir.join("users").join(format!("{user}.key")), wrapped)
+        let mut file = self
+            .read_user(user)
+            .ok_or_else(|| KeyRefused::Io("no such account".into()))?;
+        file.key = Some(keys::to_hex(wrapped));
+        self.write_user(user, &file)
             .map_err(|e| KeyRefused::Io(e.to_string()))
     }
 
@@ -317,6 +547,7 @@ impl Store {
 fn index_log(path: PathBuf) -> io::Result<Log> {
     let mut log = Log {
         path,
+        first: 0,
         records: Vec::new(),
         hashes: HashSet::new(),
     };
@@ -324,6 +555,10 @@ fn index_log(path: PathBuf) -> io::Result<Log> {
         return Ok(log);
     };
     let mut pos = 0usize;
+    if bytes.len() >= LOG_HEADER && bytes[..4] == *LOG_MAGIC {
+        log.first = u64::from_le_bytes(bytes[4..LOG_HEADER].try_into().unwrap()) as usize;
+        pos = LOG_HEADER;
+    }
     while pos + 4 <= bytes.len() {
         let len = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
         if len > MAX_RECORD || pos + 4 + len > bytes.len() {
@@ -380,23 +615,29 @@ mod tests {
             (3, 0),
             "re-sent records are ignored"
         );
-        assert_eq!(s.pull("alice", "n1", 0, usize::MAX).unwrap(), recs);
         assert_eq!(
-            s.pull("alice", "n1", 2, usize::MAX).unwrap(),
-            vec![b"three".to_vec()]
+            s.pull("alice", "n1", 0, usize::MAX).unwrap(),
+            (0, recs.clone())
         );
         assert_eq!(
-            s.pull("alice", "n1", 0, 1).unwrap().len(),
+            s.pull("alice", "n1", 2, usize::MAX).unwrap(),
+            (2, vec![b"three".to_vec()])
+        );
+        assert_eq!(
+            s.pull("alice", "n1", 0, 1).unwrap().1.len(),
             1,
             "size cap still returns one"
         );
         assert!(
-            s.pull("bob", "n1", 0, usize::MAX).unwrap().is_empty(),
+            s.pull("bob", "n1", 0, usize::MAX).unwrap().1.is_empty(),
             "users are separate"
         );
         // A fresh store (server restart) re-indexes the log from disk.
         let again = Store::open(&s.dir).unwrap();
-        assert_eq!(again.pull("alice", "n1", 0, usize::MAX).unwrap(), recs);
+        assert_eq!(
+            again.pull("alice", "n1", 0, usize::MAX).unwrap(),
+            (0, recs.clone())
+        );
         assert!(s.push("alice", "../x", &recs).is_err());
     }
 
@@ -410,7 +651,7 @@ mod tests {
         drop(f);
         let again = Store::open(&s.dir).unwrap();
         assert_eq!(
-            again.pull("alice", "n1", 0, usize::MAX).unwrap(),
+            again.pull("alice", "n1", 0, usize::MAX).unwrap().1,
             vec![b"good".to_vec()]
         );
         assert_eq!(
@@ -446,6 +687,8 @@ mod tests {
     #[test]
     fn master_key_only_on_an_empty_account_and_only_once() {
         let s = temp_store("keys");
+        s.set_user("alice", "hunter22hunter").unwrap();
+        s.set_user("bob", "hunter22hunter").unwrap();
         assert_eq!(s.get_key("alice"), None);
         s.set_key("alice", b"wrapped").unwrap();
         assert_eq!(s.get_key("alice").as_deref(), Some(&b"wrapped"[..]));
@@ -453,5 +696,168 @@ mod tests {
         s.push("bob", "n1", &[b"plain note".to_vec()]).unwrap();
         assert_eq!(s.set_key("bob", b"wrapped"), Err(KeyRefused::HasNotes));
         assert_eq!(s.get_key("../alice"), None);
+    }
+
+    fn login_key(s: &Store, user: &str, password: &str) -> [u8; 32] {
+        keys::derive_auth(password, &s.salt(user)).unwrap().0
+    }
+
+    #[test]
+    fn password_change_needs_proof_and_ends_sessions() {
+        let s = temp_store("password");
+        s.set_user("alice", "old password").unwrap();
+        let old = login_key(&s, "alice", "old password");
+        let token = s.login("alice", &old).unwrap();
+        let salt = random::<SALT_LEN>();
+        let new = keys::derive_auth("new password", &salt).unwrap().0;
+        assert_eq!(
+            s.change_password("alice", Proof::Password(&[7; 32]), &salt, &new, None),
+            Err(PasswordRefused::Unauthorized)
+        );
+        assert_eq!(
+            s.change_password("nobody", Proof::Password(&old), &salt, &new, None),
+            Err(PasswordRefused::Unauthorized)
+        );
+        assert_eq!(
+            s.change_password("alice", Proof::Password(&old), &salt, &new, Some(b"key")),
+            Err(PasswordRefused::WrongMode),
+            "a plain account has no key to re-wrap"
+        );
+        s.change_password("alice", Proof::Password(&old), &salt, &new, None)
+            .unwrap();
+        assert!(s.user_for(&token).is_none(), "old sessions end");
+        assert!(s.login("alice", &old).is_none());
+        assert!(s.login("alice", &new).is_some());
+        assert_eq!(s.salt("alice"), salt);
+    }
+
+    #[test]
+    fn encrypted_password_change_replaces_the_wrapped_key() {
+        let s = temp_store("password-enc");
+        s.set_user("alice", "old password").unwrap();
+        // An account encrypted before plan 0008 kept its key in users/<user>.key.
+        fs::write(s.legacy_key_path("alice"), b"wrapped-old").unwrap();
+        assert_eq!(s.get_key("alice").as_deref(), Some(&b"wrapped-old"[..]));
+        let old = login_key(&s, "alice", "old password");
+        let salt = random::<SALT_LEN>();
+        let new = keys::derive_auth("new password", &salt).unwrap().0;
+        assert_eq!(
+            s.change_password("alice", Proof::Password(&old), &salt, &new, None),
+            Err(PasswordRefused::WrongMode),
+            "an encrypted account must re-wrap its key"
+        );
+        s.change_password(
+            "alice",
+            Proof::Password(&old),
+            &salt,
+            &new,
+            Some(b"wrapped-new"),
+        )
+        .unwrap();
+        assert_eq!(s.get_key("alice").as_deref(), Some(&b"wrapped-new"[..]));
+        assert!(
+            !s.legacy_key_path("alice").exists(),
+            "moved into the account file"
+        );
+        assert!(
+            s.set_user("alice", "admin reset").is_err(),
+            "the admin can't reset an encrypted account (its notes would be lost)"
+        );
+        assert!(s.login("alice", &new).is_some());
+    }
+
+    #[test]
+    fn recovery_code_resets_an_encrypted_password() {
+        let s = temp_store("recovery");
+        s.set_user("alice", "old password").unwrap();
+        s.set_user("bob", "bob password").unwrap();
+        s.set_key("alice", b"wrapped-by-password").unwrap();
+        assert_eq!(
+            s.set_recovery("bob", &[1; 32], b"x"),
+            Err(KeyRefused::NotEncrypted)
+        );
+        s.set_recovery("alice", &[1; 32], b"wrapped-by-code")
+            .unwrap();
+        assert_eq!(s.recovery_key("alice", &[2; 32]), None);
+        assert_eq!(s.recovery_key("bob", &[1; 32]), None);
+        assert_eq!(
+            s.recovery_key("alice", &[1; 32]).as_deref(),
+            Some(&b"wrapped-by-code"[..])
+        );
+        let salt = random::<SALT_LEN>();
+        let new = keys::derive_auth("new password", &salt).unwrap().0;
+        assert_eq!(
+            s.change_password("alice", Proof::Recovery(&[2; 32]), &salt, &new, Some(b"k")),
+            Err(PasswordRefused::Unauthorized)
+        );
+        s.change_password(
+            "alice",
+            Proof::Recovery(&[1; 32]),
+            &salt,
+            &new,
+            Some(b"rewrapped"),
+        )
+        .unwrap();
+        assert!(s.login("alice", &new).is_some());
+        assert_eq!(s.get_key("alice").as_deref(), Some(&b"rewrapped"[..]));
+        assert!(
+            s.recovery_key("alice", &[1; 32]).is_some(),
+            "the code keeps working until it's replaced"
+        );
+    }
+
+    #[test]
+    fn snapshot_replaces_old_records_and_keeps_numbers() {
+        let s = temp_store("snapshot");
+        let recs: Vec<Vec<u8>> = (0..5).map(|i| format!("r{i}").into_bytes()).collect();
+        s.push("alice", "n1", &recs).unwrap();
+        assert!(!s.snapshot("alice", "n1", 6, b"S").unwrap(), "past the end");
+        assert!(
+            !s.snapshot("alice", "n1", 1, b"S").unwrap(),
+            "nothing to fold"
+        );
+        assert!(s.snapshot("alice", "n1", 4, b"S0-3").unwrap());
+        // Records 0..4 became one snapshot numbered 3; record 4 is untouched.
+        assert_eq!(
+            s.pull("alice", "n1", 0, usize::MAX).unwrap(),
+            (3, vec![b"S0-3".to_vec(), b"r4".to_vec()]),
+            "a device that's behind gets the snapshot"
+        );
+        assert_eq!(
+            s.pull("alice", "n1", 4, usize::MAX).unwrap(),
+            (4, vec![b"r4".to_vec()]),
+            "a device that's ahead never sees it"
+        );
+        let n = &s.list("alice").unwrap()[0];
+        assert_eq!((n.count, n.first), (5, 3));
+        assert_eq!(s.push("alice", "n1", &[b"r5".to_vec()]).unwrap(), (6, 1));
+        assert_eq!(
+            s.push("alice", "n1", &[b"r4".to_vec()]).unwrap(),
+            (6, 0),
+            "tail still dedupes"
+        );
+        assert!(
+            !s.snapshot("alice", "n1", 4, b"again").unwrap(),
+            "already compacted"
+        );
+        // The header survives a restart, and a second compaction folds the first snapshot.
+        let again = Store::open(&s.dir).unwrap();
+        assert_eq!(again.pull("alice", "n1", 0, usize::MAX).unwrap().0, 3);
+        assert!(again.snapshot("alice", "n1", 6, b"S0-5").unwrap());
+        assert_eq!(
+            again.pull("alice", "n1", 0, usize::MAX).unwrap(),
+            (5, vec![b"S0-5".to_vec()])
+        );
+        assert_eq!(
+            again.push("alice", "n1", &[b"r6".to_vec()]).unwrap(),
+            (7, 1)
+        );
+        assert_eq!(
+            Store::open(&s.dir)
+                .unwrap()
+                .pull("alice", "n1", 6, usize::MAX)
+                .unwrap(),
+            (6, vec![b"r6".to_vec()])
+        );
     }
 }

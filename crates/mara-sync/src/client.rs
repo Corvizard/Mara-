@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::codec::Codec;
-use crate::keys::{self, AuthKey, MasterKey};
+use crate::keys::{self, AuthKey, MasterKey, RecoveryCode};
 use crate::proto;
 
 /// Largest response body read (a big image plus framing).
@@ -44,7 +44,106 @@ fn http_err(e: ureq::Error) -> Error {
 pub struct RemoteNote {
     pub id: String,
     pub count: usize,
+    /// Number of the oldest record the server still keeps (older ones were compacted).
+    #[serde(default)]
+    pub first: usize,
     pub deleted: bool,
+}
+
+/// Shortest password accepted (the server's `add-user` asks the same).
+pub const MIN_PASSWORD: usize = 8;
+
+fn check_password(p: &str) -> Result<(), Error> {
+    if p.chars().count() < MIN_PASSWORD {
+        return Err(Error::Refused(format!(
+            "use a password of at least {MIN_PASSWORD} characters"
+        )));
+    }
+    Ok(())
+}
+
+/// Send a new password's salt, login key and (encrypted accounts) the master key wrapped
+/// for it, with `proof` (`old_auth` or `recovery_auth`). Returns the new login key.
+fn set_password(
+    base: &str,
+    user: &str,
+    proof: (&str, &AuthKey),
+    new_password: &str,
+    master: Option<&MasterKey>,
+) -> Result<AuthKey, Error> {
+    check_password(new_password)?;
+    let salt = keys::new_salt().map_err(Error::Protocol)?;
+    let new = keys::derive(new_password, &salt).map_err(Error::Protocol)?;
+    let key = master
+        .map(|m| m.wrap(&new.kek).map(|w| keys::to_hex(&w)))
+        .transpose()
+        .map_err(Error::Protocol)?;
+    let mut body = serde_json::json!({
+        "user": user,
+        "salt": keys::to_hex(&salt),
+        "auth": keys::to_hex(&new.auth.0),
+        "key": key,
+    });
+    body[proof.0] = keys::to_hex(&proof.1.0).into();
+    match agent()
+        .post(format!("{}/v1/password", base.trim_end_matches('/')))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+    {
+        Ok(_) => Ok(new.auth),
+        Err(ureq::Error::StatusCode(409)) => Err(Error::Refused(
+            "this device and the server disagree on whether the account is encrypted; \
+             connect again"
+                .into(),
+        )),
+        Err(e) => Err(http_err(e)),
+    }
+}
+
+/// Change the account's password (plan 0008). Encrypted accounts re-wrap their master key
+/// for the new password; no note is re-encrypted. Other devices must then log in again.
+/// Returns the new login key, for this device to save.
+pub fn change_password(
+    base: &str,
+    user: &str,
+    old_password: &str,
+    new_password: &str,
+    master: Option<&MasterKey>,
+) -> Result<AuthKey, Error> {
+    check_password(new_password)?;
+    let old = derive_keys(base, user, old_password)?;
+    set_password(base, user, ("old_auth", &old.auth), new_password, master)
+}
+
+/// Forgot the password: use the recovery code to set a new one, then log in with it.
+pub fn recover(
+    base: &str,
+    user: &str,
+    code: &RecoveryCode,
+    new_password: &str,
+) -> Result<Session, Error> {
+    check_password(new_password)?;
+    let rk = keys::recovery_keys(code);
+    let body = serde_json::json!({ "user": user, "auth": keys::to_hex(&rk.auth.0) });
+    let wrapped = bytes(
+        agent()
+            .post(format!("{}/v1/recovery/key", base.trim_end_matches('/')))
+            .header("Content-Type", "application/json")
+            .send(body.to_string())
+            .map_err(|e| match http_err(e) {
+                Error::Unauthorized => Error::Refused("wrong username or recovery code".into()),
+                e => e,
+            })?,
+    )?;
+    let master = MasterKey::unwrap(&rk.kek, &wrapped).map_err(Error::Refused)?;
+    set_password(
+        base,
+        user,
+        ("recovery_auth", &rk.auth),
+        new_password,
+        Some(&master),
+    )?;
+    connect(base, user, new_password, true)
 }
 
 /// One server account. Holds the derived login key (never the password) so it can log
@@ -224,14 +323,64 @@ impl Client {
         json(resp)
     }
 
-    /// Records after index `after` (the server may return fewer than exist; ask again).
-    pub fn pull(&mut self, note: &str, after: usize) -> Result<Vec<Vec<u8>>, Error> {
+    /// Records numbered `after` and up (the server may return fewer than exist; ask
+    /// again), with the number of the first one returned: past `after` when the server
+    /// compacted those records into a snapshot.
+    pub fn pull(&mut self, note: &str, after: usize) -> Result<(usize, Vec<Vec<u8>>), Error> {
         let resp = self.authed(|a, base, auth| {
             a.get(format!("{base}/v1/notes/{note}/records?after={after}"))
                 .header("Authorization", auth)
                 .call()
         })?;
-        proto::decode_frames(&bytes(resp)?).map_err(Error::Protocol)
+        let first = resp
+            .headers()
+            .get("x-mara-first")
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(after);
+        if first < after {
+            return Err(Error::Protocol(
+                "records came back from before the ones asked for".into(),
+            ));
+        }
+        Ok((
+            first,
+            proto::decode_frames(&bytes(resp)?).map_err(Error::Protocol)?,
+        ))
+    }
+
+    /// Replace the note's records before `upto` with `record` (a full-state snapshot).
+    /// False when another device changed the log first; nothing is lost then.
+    pub fn snapshot(&mut self, note: &str, upto: usize, record: &[u8]) -> Result<bool, Error> {
+        match self.authed(|a, base, auth| {
+            a.put(format!("{base}/v1/notes/{note}/snapshot?upto={upto}"))
+                .header("Authorization", auth)
+                .header("Content-Type", "application/octet-stream")
+                .send(record)
+        }) {
+            Ok(_) => Ok(true),
+            Err(Error::Protocol(e)) if e == "HTTP 409" => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Make a new recovery code for this encrypted account (replacing any earlier one).
+    /// Show it to the user once; the server keeps only what can't reveal it.
+    pub fn new_recovery_code(&mut self, master: &MasterKey) -> Result<RecoveryCode, Error> {
+        let code = RecoveryCode::generate().map_err(Error::Protocol)?;
+        let rk = keys::recovery_keys(&code);
+        let body = serde_json::json!({
+            "auth": keys::to_hex(&rk.auth.0),
+            "key": keys::to_hex(&master.wrap(&rk.kek).map_err(Error::Protocol)?),
+        })
+        .to_string();
+        self.authed(|a, base, auth| {
+            a.put(format!("{base}/v1/recovery"))
+                .header("Authorization", auth)
+                .header("Content-Type", "application/json")
+                .send(&body)
+        })?;
+        Ok(code)
     }
 
     /// Send records; returns (the note's record count afterwards, how many were new).

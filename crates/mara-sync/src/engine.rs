@@ -46,6 +46,8 @@ pub trait Local {
     fn blob(&self, id: &str, blob: &BlobId) -> Result<Vec<u8>, String>;
     fn put_blob(&self, id: &str, data: &[u8]) -> Result<BlobId, String>;
     fn delete(&self, id: &str) -> Result<(), String>;
+    /// The note's full state as one Yjs update (for server compaction).
+    fn snapshot(&self, id: &str) -> Result<Vec<u8>, String>;
 }
 
 /// [`Local`] straight on a notes directory. The app uses this for every note that isn't
@@ -137,6 +139,10 @@ impl Local for DirLocal {
     fn delete(&self, id: &str) -> Result<(), String> {
         self.store.delete(&note_id(id)?).map_err(|e| e.to_string())
     }
+
+    fn snapshot(&self, id: &str) -> Result<Vec<u8>, String> {
+        Ok(self.open(id)?.0.to_bytes())
+    }
 }
 
 /// What this device knows about each synced note. Saved as JSON next to the notes.
@@ -166,7 +172,12 @@ pub struct Report {
     pub deleted: Vec<String>,
     pub records_pushed: usize,
     pub records_pulled: usize,
+    /// Notes whose server log this pass replaced with a snapshot.
+    pub compacted: usize,
 }
+
+/// A note's server log is compacted once it holds this many records (plan 0008).
+pub const COMPACT_AT: usize = 200;
 
 #[derive(Debug)]
 pub enum Error {
@@ -205,6 +216,8 @@ pub struct Engine<L: Local> {
     codec: Codec,
     state_path: PathBuf,
     state: SyncState,
+    /// Records a server log may hold before this device compacts it.
+    pub compact_at: usize,
 }
 
 impl<L: Local> Engine<L> {
@@ -221,6 +234,7 @@ impl<L: Local> Engine<L> {
             codec,
             state_path,
             state,
+            compact_at: COMPACT_AT,
         }
     }
 
@@ -317,10 +331,13 @@ impl<L: Local> Engine<L> {
                 .cloned()
                 .unwrap_or_default();
 
+            let mut server_count = remote.get(&sid).map_or(0, |r| r.count);
+            let server_first = remote.get(&sid).map_or(0, |r| r.first);
+
             // Pull.
-            if remote.get(&sid).is_some_and(|r| r.count > ns.pulled) {
+            if server_count > ns.pulled {
                 loop {
-                    let recs = self.client.pull(&sid, ns.pulled)?;
+                    let (first, recs) = self.client.pull(&sid, ns.pulled)?;
                     if recs.is_empty() {
                         break;
                     }
@@ -354,7 +371,7 @@ impl<L: Local> Engine<L> {
                         ns.pushed_len = a.after;
                         ns.generation = gen_hex(a.generation);
                     }
-                    ns.pulled += recs.len();
+                    ns.pulled = first + recs.len();
                     report.records_pulled += recs.len();
                 }
                 if let Some(note) = &id {
@@ -402,10 +419,25 @@ impl<L: Local> Engine<L> {
                 if count == ns.pulled + accepted {
                     ns.pulled = count;
                 }
+                server_count = count;
                 report.records_pushed += accepted;
             }
             ns.pushed_len = delta.len;
             ns.generation = gen_hex(delta.generation);
+
+            // Compact the server's log: every record it holds is in this device's state
+            // (pulled, or pushed by us), so the full state can replace them.
+            if ns.pulled == server_count
+                && server_count >= server_first.saturating_add(self.compact_at)
+            {
+                let state = self.local.snapshot(&id)?;
+                let rec = self.codec.seal_record(&id, &state).map_err(Error::Local)?;
+                if rec.len() <= crate::proto::MAX_RECORD
+                    && self.client.snapshot(&sid, server_count, &rec)?
+                {
+                    report.compacted += 1;
+                }
+            }
             self.state.notes.insert(id, ns);
             self.save_state()?;
         }

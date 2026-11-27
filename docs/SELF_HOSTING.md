@@ -23,7 +23,13 @@ printf '%s\n' 'your password here' | mara-server add-user alice --data /srv/mara
 The password is read from standard input. To keep it out of your shell history, start the
 line with a space (works when your shell ignores such lines, e.g. bash with
 `HISTCONTROL=ignorespace`) or type it at the prompt instead of piping it. Only a salt and a hash of the derived key are
-stored; the password itself is never written anywhere. Run it again to change a password.
+stored; the password itself is never written anywhere.
+
+Run it again to reset the password of an **unencrypted** account. It refuses encrypted
+accounts, because a password set on the server couldn't open their notes. Their users
+change the password in the app (**Sync → Change password**), or, if they forgot it, reset
+it with their recovery code (**Sync → Forgot password?**). Without the code and the
+password, nobody can reset an encrypted account, including you.
 
 ## 3. Run it
 
@@ -69,13 +75,24 @@ In **Mara Sync**: the **Sync** button (top right) → server address
 **Connect**. Do the same on each device. Notes you already have are uploaded; notes from
 other devices appear.
 
+On an encrypted account, make a recovery code (**Sync → Recovery code**) and write it down.
+After a password change, the other devices stop syncing until you Disconnect and connect
+them again with the new password.
+
+## Limits
+
+- There is no login rate limiting. Use strong passwords, or limit requests to `/v1/login`
+  and `/v1/recovery/key` in the reverse proxy.
+- Images are never deleted from the server, even when no note uses them any more.
+
 ## What's on disk
 
 ```
 /srv/mara/secret                       random; used for fake salts
-/srv/mara/users/<user>.json            salt + hash of the login key
-/srv/mara/users/<user>.key             encrypted accounts: the master key, itself encrypted
-/srv/mara/notes/<user>/<note>/records  append-only edit log
+/srv/mara/users/<user>.json            salt, login key hash; encrypted accounts also the
+                                       master key and recovery entry, both encrypted
+/srv/mara/users/<user>.key             older servers' master key file (moved into .json)
+/srv/mara/notes/<user>/<note>/records  edit log; devices replace old records with a snapshot
 /srv/mara/blobs/<user>/<sha256>        images
 ```
 
