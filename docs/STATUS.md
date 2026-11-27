@@ -1,21 +1,23 @@
 # Status
 
-_Last updated: 2026-11-26 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-11-27 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
-- Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks.
+- Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. The panel UI for them is checked only in headless Chromium with a mocked `invoke`, not yet in the real app.
 - In progress: nothing.
-- Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). No password change or recovery code yet (phase 3); server logs only grow (phase 3 snapshots). Windows untested.
+- Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
   1. User's phone test of APK v3 (`target/mara-test-arm64.apk`, 2026-11-26: page size, fit, plus the still-untested twist and two-finger pan on real hardware).
-  2. Sync phase 3 plan: password change + recovery code, server snapshots/compaction.
+  2. Real-app check of phase 3 (`just server` + `just run-sync`): change password, make a recovery code, reset with it on a second instance (`MARA_DATA_DIR`).
   3. mara-sync Android package (second generated project).
   4. Folders (brings the encrypted index note).
 
 ## Start here
 
+- `docs/decisions/0013-password-recovery-compaction.md`; `docs/plans/0008-sync-phase3.md` (Log).
+- `app/src-tauri/src/sync.rs` (`sync_change_password`, `sync_new_recovery_code`, `sync_recover`, `AppLocal::snapshot`), `app/src/sync/panel.ts` (`subview`, `show*`).
 - `docs/decisions/0012-page-size.md`; `app/src/canvas.ts` "page" section (`clampItem`, `fitView`, `applyPage`), `app/src/page.ts`.
 - `app/src/canvas.ts`: gesture state machine (`rotate`, `twist`, pinch/pan) and `snapAngle`; `app/tests/ui.test.mjs` phone section (CDP multi-touch).
 - `docs/plans/0006-sync-phase2-encryption.md` (Log), `docs/decisions/0011-encrypted-accounts.md`.
@@ -25,12 +27,20 @@ _Last updated: 2026-11-26 by Claude Code / claude-opus-5-5_
 ## Blocked / waiting on the user
 
 - Phone feedback on test APK v3 (built 2026-11-26, not yet sent).
-- Go-ahead for sync phase 3.
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
+
+- Did (builds: mara-sync, mara-server): plan 0008 done. The previous session's uncommitted steps 1–5 needed only `cargo fmt`, and their tests passed. Added step 6 (app commands + panel) and step 7 (ADR 0013, SELF_HOSTING, ARCHITECTURE). Commits `b2c5715`, `2d1b5f0`.
+- Verified: `just check` passes (incl. two-device password/recovery/compaction tests, boundary). Panel: throwaway Playwright script on the sync bundle with a mocked `invoke` (all flows, screenshots). Not verified: the real webview, Android.
+- Next step: Next-up item 2 (real-app check), see plan 0008 §Verification.
+- Pointers: `app/src/sync/panel.ts` (`showChangePassword`, `showNewRecoveryCode`, `showRecover`), `app/src-tauri/src/sync.rs` (new commands at the end).
+- KB: searched (tauri recovery password): no match; nothing transferable.
+- Gotchas: `render()` runs on every sync status event; forms must set `subview` or they're wiped. After a password change, other devices show "wrong username or password" until reconnected (by design).
 
 ### 2026-11-26 (page size + fit): Claude Code / claude-opus-5-5
 
