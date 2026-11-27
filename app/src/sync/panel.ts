@@ -20,6 +20,9 @@ interface Status {
 
 let hooks: AppHooks;
 let status: Status | null = null;
+/** Set while a form or a recovery code is shown: status updates then leave the panel
+ *  alone, so they never wipe what the user is typing or reading. */
+let subview = false;
 const button = document.createElement("button");
 const panel = document.createElement("div");
 
@@ -94,7 +97,7 @@ function render(): void {
   button.className = `sync-${state}`;
   button.textContent = state === "off" ? "Sync" : state === "error" ? "Sync ⚠" : "Synced";
   button.title = s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync");
-  if (panel.hidden || !s) return;
+  if (panel.hidden || !s || subview) return;
 
   if (!s.configured) {
     const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
@@ -141,7 +144,9 @@ function render(): void {
         connect.disabled = false;
       }
     });
-    panel.replaceChildren(el("h3", { textContent: "Sync your notes" }), form);
+    const forgot = el("button", { type: "button", className: "sync-link", textContent: "Forgot password?" });
+    forgot.addEventListener("click", () => showRecover(url.value, user.value));
+    panel.replaceChildren(el("h3", { textContent: "Sync your notes" }), form, forgot);
     return;
   }
 
@@ -168,5 +173,138 @@ function render(): void {
     }),
     el("p", { className: s.last_error ? "sync-msg" : "", textContent: line }),
     el("div", { className: "sync-actions" }, now, off),
+    el("div", { className: "sync-actions" }, ...accountButtons(s)),
+  );
+}
+
+function accountButtons(s: Status): HTMLButtonElement[] {
+  const pw = el("button", { type: "button", textContent: "Change password" });
+  pw.addEventListener("click", showChangePassword);
+  if (!s.encrypted) return [pw];
+  const rc = el("button", { type: "button", textContent: "Recovery code" });
+  rc.addEventListener("click", showNewRecoveryCode);
+  return [pw, rc];
+}
+
+/** Leave a sub-view and show the normal panel again. */
+function back(): void {
+  subview = false;
+  void refresh();
+}
+
+function backButton(text = "Cancel"): HTMLButtonElement {
+  const b = el("button", { type: "button", textContent: text });
+  b.addEventListener("click", back);
+  return b;
+}
+
+function showChangePassword(): void {
+  subview = true;
+  const old = el("input", { type: "password", autocomplete: "current-password", required: true });
+  const pass = el("input", { type: "password", autocomplete: "new-password", required: true });
+  const again = el("input", { type: "password", autocomplete: "new-password", required: true });
+  const msg = el("p", { className: "sync-msg" });
+  const save = el("button", { type: "submit", textContent: "Change password" });
+  const form = el(
+    "form",
+    {},
+    el("label", {}, "Current password", old),
+    el("label", {}, "New password", pass),
+    el("label", {}, "New password again", again),
+    el("div", { className: "sync-actions" }, save, backButton()),
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (pass.value !== again.value) {
+      msg.textContent = "The new passwords don't match.";
+      return;
+    }
+    save.disabled = true;
+    msg.textContent = "Changing…";
+    try {
+      await invoke("sync_change_password", { oldPassword: old.value, newPassword: pass.value });
+      panel.replaceChildren(
+        el("h3", { textContent: "Password changed" }),
+        el("p", { textContent: "On your other devices, sync will stop until you Disconnect there and connect again with the new password." }),
+        el("div", { className: "sync-actions" }, backButton("Done")),
+      );
+    } catch (err) {
+      msg.textContent = String(err);
+      save.disabled = false;
+    }
+  });
+  panel.replaceChildren(el("h3", { textContent: "Change password" }), form);
+}
+
+function showNewRecoveryCode(): void {
+  subview = true;
+  const msg = el("p", { className: "sync-msg" });
+  const make = el("button", { type: "button", textContent: "Make a new code" });
+  make.addEventListener("click", async () => {
+    make.disabled = true;
+    msg.textContent = "Making…";
+    try {
+      const code = await invoke<string>("sync_new_recovery_code");
+      panel.replaceChildren(
+        el("h3", { textContent: "Your recovery code" }),
+        // Two lines of four groups, so a line never breaks inside a group.
+        el("p", { className: "sync-code", textContent: code.replace(/^((?:[^-]+-){3}[^-]+)-/, "$1\n") }),
+        el("p", { textContent: "Write it down and keep it somewhere safe. It won't be shown again, and any earlier code no longer works." }),
+        el("div", { className: "sync-actions" }, backButton("I wrote it down")),
+      );
+    } catch (err) {
+      msg.textContent = String(err);
+      make.disabled = false;
+    }
+  });
+  panel.replaceChildren(
+    el("h3", { textContent: "Recovery code" }),
+    el("p", { textContent: "If you forget your password, a recovery code lets you set a new one without losing your notes. Nobody else can reset it: the server can't read your notes." }),
+    el("p", { textContent: "Making a new code replaces any earlier one." }),
+    el("div", { className: "sync-actions" }, make, backButton()),
+    msg,
+  );
+}
+
+function showRecover(urlValue: string, userValue: string): void {
+  subview = true;
+  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true, value: urlValue });
+  const user = el("input", { placeholder: "username", autocomplete: "username", required: true, value: userValue });
+  const code = el("input", { placeholder: "XXXX-XXXX-…", autocomplete: "off", spellcheck: false, required: true });
+  const pass = el("input", { type: "password", autocomplete: "new-password", required: true });
+  const msg = el("p", { className: "sync-msg" });
+  const reset = el("button", { type: "submit", textContent: "Set new password" });
+  const form = el(
+    "form",
+    {},
+    el("label", {}, "Server", url),
+    el("label", {}, "Username", user),
+    el("label", {}, "Recovery code", code),
+    el("label", {}, "New password", pass),
+    el("div", { className: "sync-actions" }, reset, backButton()),
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    reset.disabled = true;
+    msg.textContent = "Checking…";
+    try {
+      status = await invoke<Status>("sync_recover", {
+        url: url.value,
+        user: user.value,
+        code: code.value,
+        newPassword: pass.value,
+      });
+      back();
+    } catch (err) {
+      msg.textContent = String(err);
+      reset.disabled = false;
+    }
+  });
+  panel.replaceChildren(
+    el("h3", { textContent: "Reset with recovery code" }),
+    el("p", { textContent: "For encrypted accounts. If your account isn't encrypted, ask whoever runs the server to reset your password." }),
+    form,
   );
 }

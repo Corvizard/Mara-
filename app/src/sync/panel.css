@@ -85,7 +85,32 @@
 
 #sync-panel .sync-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+#sync-panel .sync-actions + .sync-actions {
+  margin-top: 8px;
+}
+
+#sync-panel .sync-link {
+  margin-top: 8px;
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+}
+
+/* The recovery code: large, monospaced, easy to copy by hand. */
+#sync-panel .sync-code {
+  padding: 8px;
+  font-family: ui-monospace, monospace;
+  font-size: 15px;
+  letter-spacing: 0.05em;
+  text-align: center;
+  white-space: pre-line;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 
 #sync-panel .sync-msg {

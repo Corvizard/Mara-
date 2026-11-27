@@ -46,6 +46,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         sync::sync_connect,
         sync::sync_now,
         sync::sync_disconnect,
+        sync::sync_change_password,
+        sync::sync_new_recovery_code,
+        sync::sync_recover,
     ]
 }
 

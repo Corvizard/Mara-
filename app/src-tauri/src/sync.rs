@@ -325,6 +325,14 @@ impl Local for AppLocal {
         }
         self.dir.delete(id)
     }
+
+    fn snapshot(&self, id: &str) -> Result<Vec<u8>, String> {
+        // The open note's memory state can be ahead of its file.
+        match self.state().with_open(id, |note, _| note.to_bytes()) {
+            Some(state) => Ok(state),
+            None => self.dir.snapshot(id),
+        }
+    }
 }
 
 fn shared() -> Result<&'static Arc<Shared>, String> {
@@ -345,14 +353,29 @@ pub fn sync_connect(
     encrypt: bool,
 ) -> Result<Status, String> {
     let s = shared()?;
-    let url = url.trim().trim_end_matches('/').to_owned();
-    if !(url.starts_with("http://") || url.starts_with("https://")) {
-        return Err("the server address must start with http:// or https://".into());
-    }
+    let url = check_url(&url)?;
     let user = user.trim().to_lowercase();
     // Logs in and settles the account's mode: an encrypted account stays encrypted; only
     // the first device on an empty account chooses (plan 0006).
     let session = client::connect(&url, &user, &password, encrypt).map_err(|e| e.to_string())?;
+    use_session(s, url, user, &session)
+}
+
+fn check_url(url: &str) -> Result<String, String> {
+    let url = url.trim().trim_end_matches('/').to_owned();
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err("the server address must start with http:// or https://".into());
+    }
+    Ok(url)
+}
+
+/// Save a logged-in account on this device and sync with it.
+fn use_session(
+    s: &Shared,
+    url: String,
+    user: String,
+    session: &client::Session,
+) -> Result<Status, String> {
     let encrypted = session.master.is_some();
     save_account(
         &s.dir,
@@ -375,6 +398,71 @@ pub fn sync_connect(
     }
     sync_now();
     sync_status()
+}
+
+fn saved_account(s: &Shared) -> Result<(Account, Option<MasterKey>), String> {
+    let account = load_account(&s.dir).ok_or("this device isn't connected")?;
+    let master = account
+        .master_key()
+        .map_err(|_| "saved account is damaged; connect again")?;
+    Ok((account, master))
+}
+
+/// Change the account's password (plan 0008). Other devices must then connect again
+/// with the new one; notes are not re-encrypted.
+#[tauri::command(async)]
+pub fn sync_change_password(old_password: String, new_password: String) -> Result<(), String> {
+    let s = shared()?;
+    let (mut account, master) = saved_account(s)?;
+    let auth = client::change_password(
+        &account.url,
+        &account.user,
+        &old_password,
+        &new_password,
+        master.as_ref(),
+    )
+    .map_err(|e| match e {
+        client::Error::Unauthorized => "the current password is wrong".to_owned(),
+        e => e.to_string(),
+    })?;
+    account.auth = keys::to_hex(&auth.0);
+    save_account(&s.dir, &account)?;
+    sync_now();
+    Ok(())
+}
+
+/// Make a new recovery code for an encrypted account, replacing any earlier one. The
+/// code is returned for the UI to show once; it is not stored on this device.
+#[tauri::command(async)]
+pub fn sync_new_recovery_code() -> Result<String, String> {
+    let s = shared()?;
+    let (account, master) = saved_account(s)?;
+    let master = master.ok_or("only encrypted accounts have a recovery code")?;
+    let auth = keys::from_hex(&account.auth)
+        .and_then(|a| a.try_into().ok())
+        .map(AuthKey)
+        .ok_or("saved account is damaged; connect again")?;
+    let code = Client::new(&account.url, &account.user, auth)
+        .new_recovery_code(&master)
+        .map_err(|e| e.to_string())?;
+    Ok(code.display())
+}
+
+/// Forgot the password: set a new one with the recovery code and connect with it.
+#[tauri::command(async)]
+pub fn sync_recover(
+    url: String,
+    user: String,
+    code: String,
+    new_password: String,
+) -> Result<Status, String> {
+    let s = shared()?;
+    let url = check_url(&url)?;
+    let user = user.trim().to_lowercase();
+    let code = keys::RecoveryCode::parse(&code)
+        .ok_or("that isn't a recovery code (32 letters and digits)")?;
+    let session = client::recover(&url, &user, &code, &new_password).map_err(|e| e.to_string())?;
+    use_session(s, url, user, &session)
 }
 
 #[tauri::command]
