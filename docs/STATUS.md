@@ -6,12 +6,13 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
+- Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
-  1. Note list + folders: fast list (no full load per refresh), sort by last edited, search, window title, folders (`docs/plans/0010-note-list-and-folders.md`, draft).
+  1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. Canvas editing + shortcuts: copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. Text styling, whole box: font, size, color, alignment, bold/italic/underline. Then **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging: installable Linux and Windows builds, CI release job (mara and mara-sync).
@@ -21,6 +22,7 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
 - `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
 - `docs/decisions/0013-password-recovery-compaction.md`; `docs/plans/0008-sync-phase3.md` (Log).
 - `app/src-tauri/src/sync.rs` (`sync_change_password`, `sync_new_recovery_code`, `sync_recover`, `AppLocal::snapshot`), `app/src/sync/panel.ts` (`subview`, `show*`).
@@ -38,6 +40,15 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-28 (note list + folders): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): polish pass with the user produced the desktop roadmap (STATUS Next up). Plan 0010 done: `index.tsv` cache, last-edited sort, folders in note meta (ADR 0014), search, window title. Phone header fix earlier (`a4552b4`). Commits `129f519`, `5c231df`, `f4e67df`.
+- Verified: `just check` passes (new core, two-device and UI tests); real webview via `wk-eval.mjs` (folder create/move/rename/delete, set_title, cache on disk). Not verified: Windows, Android (deferred by the user until desktop is final).
+- Next step: Next-up roadmap item 2 (canvas editing + shortcuts): write its plan in `docs/plans/0011-…` from `TEMPLATE.md`; start from `app/src/canvas.ts` (`select`, `canvasKey`) and `app/src/main.ts` (keydown handler).
+- Pointers: `app/src/sidebar.ts` (`render`, `moveNote`, `toggleFolder`), `crates/mara-core/src/store.rs` (`list`, `mark_edited`, `set_folder`), `app/src-tauri/src/notes.rs` (folder commands).
+- KB: added `web-ui-gotchas.md` (flex input min-width; redraw kills dblclick).
+- Gotchas: moving the *open* note must go through `NoteDoc.folder` then `await flushed()` before reloading the list. `getCurrentWindow()` throws synchronously outside Tauri, so guard it.
 
 ### 2026-11-28 (Android sync package): Claude Code / claude-opus-5-5
 
