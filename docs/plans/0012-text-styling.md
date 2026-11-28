@@ -57,6 +57,7 @@ rich text (formatting single words) is the next plan, not this one.
 - **Rendering:** `position()` also sets these on the textarea (font-family, size, weight,
   style, decoration, color, text-align, line-height of 1.4 × size) and resizes the box.
 - **Fonts:**
+  - The default text font becomes the bundled Inter (user choice).
   - Bundled fonts are woff2 files in `app/src/fonts/` with their OFL licenses, loaded
     by `@font-face` only when used.
   - Installed fonts come from a `list_fonts` command and show in a searchable list under
@@ -88,25 +89,28 @@ after.
 
 ## Risks and open questions
 
-1. **Fonts, my reading of "1 and 4":** bundled fonts (option 1) **plus** a picker of
-   installed fonts (option 3). Please confirm.
+1. **Fonts:** bundled fonts **plus** a picker of installed fonts. *Confirmed by the user
+   2026-11-28.*
 2. **Listing installed fonts needs Rust code:**
    - **(a)** The `fontdb` crate (pure Rust, MIT/Apache-2.0, maintained with resvg). It's a
      new dependency, so it needs your OK, and it covers Linux, Windows and Android.
    - **(b)** No crate: `fc-list` on Linux, the registry on Windows, `/system/fonts` file
      names on Android. That's three code paths to maintain.
 
-   *Recommended: (a).*
-3. **Which bundled fonts.** I'd keep the app's current system sans as the default, so
-   nothing changes for existing notes and nothing is added for it, and bundle three
-   OFL fonts:
-   - a serif (Literata or Source Serif 4),
-   - a mono (JetBrains Mono),
-   - a handwriting font (Caveat).
+   *Decided: (a), the user approved adding `fontdb` on 2026-11-28.*
+3. **Bundled fonts (user, 2026-11-28): four, so every note looks the same on every
+   device.** All OFL:
+   - **Inter** as the new default sans,
+   - Literata (serif),
+   - JetBrains Mono (mono),
+   - Caveat (handwriting).
 
    Subset to Latin, with regular, bold and italic where the font has them. *Estimate*:
-   300–600 KB in total, measured in step 3. The files are committed to the repo with their
-   licenses; they're small enough for the "no large binaries" rule.
+   400–750 KB in total, measured in step 3 before anything is kept. The files are
+   committed with their licenses.
+   - Consequence: text in existing notes switches from the system UI font to Inter. The
+     look changes slightly; no data changes. App chrome (sidebar, toolbar) keeps the
+     system font.
 4. Ctrl+B/I/U style the whole box, even while you're typing in it with a word highlighted,
    until inline rich text comes.
 5. Notes that use a bundled font look the same everywhere. Notes that use an installed
@@ -115,5 +119,7 @@ after.
 ## Log
 
 - 2026-11-28: drafted with the user's choices (controls in the bottom bar; presets plus
-  custom sizes; bundled plus installed fonts as read from "1 and 4"). Waiting for
-  approval and questions 1–3.
+  custom sizes; bundled plus installed fonts).
+- 2026-11-28: questions settled: bundled plus installed confirmed, `fontdb` approved, and
+  four bundled fonts with Inter as the default. **Waiting for the user's review of this
+  plan** before any code.
