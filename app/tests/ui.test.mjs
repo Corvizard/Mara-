@@ -426,6 +426,14 @@ const touch = (type, points) =>
 const isSidebarHidden = () => phone.evaluate(() => document.body.classList.contains("no-sidebar"));
 
 check("phone: note list starts closed", await isSidebarHidden());
+{
+  // A long title must not push the header buttons (Fit, Page; Sync in mara-sync) off screen.
+  const { edges, width } = await phone.evaluate(() => ({
+    edges: [...document.querySelectorAll("header button")].map((b) => b.getBoundingClientRect().right),
+    width: innerWidth,
+  }));
+  check("phone: header buttons stay on screen", edges.length > 0 && edges.every((r) => r <= width), `${edges} > ${width}`);
+}
 await phone.tap("#toggle-sidebar");
 check("phone: menu button opens the note list", !(await isSidebarHidden()));
 await phone.touchscreen.tap(380, 600); // canvas, outside the list

@@ -168,6 +168,8 @@ header {
 
 #title {
   flex: 1;
+  /* An input's intrinsic width would otherwise push the header buttons off a phone screen. */
+  min-width: 0;
   font: inherit;
   font-size: 18px;
   font-weight: 600;
