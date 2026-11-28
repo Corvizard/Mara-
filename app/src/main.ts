@@ -154,6 +154,20 @@ function appShortcut(e: KeyboardEvent): boolean {
     zoomReset();
     return true;
   }
+  // In a canvas text box with nothing highlighted (just the caret), Ctrl+C and Ctrl+D act
+  // on the box itself and end editing, so Ctrl+V then pastes the box. With text
+  // highlighted they copy the text as usual. Ctrl+X never cuts a whole box this way.
+  const active = document.activeElement;
+  if (
+    (key === "c" || key === "d") &&
+    active instanceof HTMLTextAreaElement &&
+    active.closest(".item") &&
+    active.selectionStart === active.selectionEnd
+  ) {
+    const done = key === "c" ? copySelection() : duplicateSelection();
+    if (done) active.blur();
+    return done;
+  }
   // Canvas only: in a text field these keep their usual meaning.
   if (isTyping()) return false;
   if (key === "a") {

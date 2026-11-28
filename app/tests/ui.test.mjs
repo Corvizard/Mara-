@@ -685,6 +685,24 @@ await settle();
   await settle();
   check("pasting plain text makes a text box", items().some((m) => m.get("text").toString() === "from another app"));
 
+  // Click a text box (it goes into editing) and copy with nothing highlighted: the whole
+  // box is copied, editing ends, and Ctrl+V pastes a copy of the box.
+  {
+    const before = items().length;
+    const id = await page.evaluate(
+      () => [...document.querySelectorAll(".item")].find((el) => el.querySelector("textarea")?.value === "from another app")?.dataset.id,
+    );
+    await page.click(`.item[data-id="${id}"]`);
+    await settle();
+    check("a click puts a text box into editing", await page.evaluate(() => document.activeElement?.tagName === "TEXTAREA"));
+    await page.keyboard.press("End"); // caret only, nothing highlighted
+    await page.keyboard.press("Control+c");
+    check("Ctrl+C with just the caret ends editing", await page.evaluate(() => document.activeElement?.tagName !== "TEXTAREA"));
+    await page.keyboard.press("Control+v");
+    await settle();
+    check("…and Ctrl+V pastes a copy of the whole box", items().length === before + 1, `${items().length} vs ${before + 1}`);
+  }
+
   // Copy an image to another note: its bytes go into that note.
   await page.click("#notes li.note:has-text('Test note')");
   await page.waitForSelector(".item.image");
