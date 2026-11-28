@@ -68,6 +68,15 @@ impl Note {
             .unwrap_or_default()
     }
 
+    /// The note's folder (`meta.folder`, ADR 0014), or an empty string for the top level.
+    pub fn folder(&self) -> String {
+        let meta = self.doc.get_or_insert_map("meta");
+        let txn = self.doc.transact();
+        meta.get(&txn, "folder")
+            .map(|v| v.to_string(&txn))
+            .unwrap_or_default()
+    }
+
     /// Load a note's document from a file (read-only; image bytes are not read).
     pub fn load(path: impl AsRef<Path>) -> Result<Self, Error> {
         let contents = container::read(path.as_ref())?;
@@ -108,6 +117,8 @@ pub enum Error {
     Format(String),
     /// A note ID that is not one this store could have produced.
     InvalidId(String),
+    /// A folder name the store won't accept (message for the user).
+    InvalidFolder(String),
 }
 
 impl fmt::Display for Error {
@@ -116,6 +127,7 @@ impl fmt::Display for Error {
             Error::Io(e) => write!(f, "note file I/O failed: {e}"),
             Error::Format(e) => write!(f, "not a valid note: {e}"),
             Error::InvalidId(id) => write!(f, "invalid note id: {id:?}"),
+            Error::InvalidFolder(e) => f.write_str(e),
         }
     }
 }
@@ -124,7 +136,7 @@ impl std::error::Error for Error {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Error::Io(e) => Some(e),
-            Error::Format(_) | Error::InvalidId(_) => None,
+            Error::Format(_) | Error::InvalidId(_) | Error::InvalidFolder(_) => None,
         }
     }
 }
