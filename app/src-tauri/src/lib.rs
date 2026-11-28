@@ -30,6 +30,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::apply_update,
         notes::add_blob,
         notes::delete_note,
+        notes::list_folders,
+        notes::create_folder,
+        notes::move_note,
+        notes::rename_folder,
+        notes::delete_folder,
     ]
 }
 
@@ -42,6 +47,11 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::apply_update,
         notes::add_blob,
         notes::delete_note,
+        notes::list_folders,
+        notes::create_folder,
+        notes::move_note,
+        notes::rename_folder,
+        notes::delete_folder,
         sync::sync_status,
         sync::sync_connect,
         sync::sync_now,

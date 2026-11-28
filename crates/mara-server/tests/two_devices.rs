@@ -535,3 +535,47 @@ fn encrypted_server_log_is_compacted_and_stays_unreadable() {
         );
     }
 }
+
+const FOLDER: &str = "Zanzibar folder";
+
+/// Folders live in note meta (ADR 0014): a note made in a folder and a later move both
+/// reach the other device, and the folder list follows. Returns the test dir.
+fn folders_sync(name: &str, encrypted: bool) -> PathBuf {
+    let dir = temp(name);
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, encrypted);
+    let mut b = device(&dir, "b", &base, encrypted);
+    let (id, _) = a.local.store.create_in("In a folder", FOLDER).unwrap();
+    a.sync_once().unwrap();
+    b.sync_once().unwrap();
+    let on_b = |b: &Engine<DirLocal>| {
+        let list = b.local.store.list().unwrap();
+        list.into_iter().find(|n| n.id == id).unwrap().folder
+    };
+    assert_eq!(on_b(&b), FOLDER);
+    assert_eq!(b.local.store.folders().unwrap(), [FOLDER]);
+
+    a.local.store.set_folder(&id, "").unwrap();
+    a.sync_once().unwrap();
+    b.sync_once().unwrap();
+    assert_eq!(on_b(&b), "", "the move to the top level synced");
+    a.local.store.set_folder(&id, FOLDER).unwrap(); // leave the name on the server for the scan
+    a.sync_once().unwrap();
+    dir
+}
+
+#[test]
+fn plain_folders_sync() {
+    let dir = folders_sync("folders-plain", false);
+    // Scan sanity: a plain server stores the folder name readably.
+    assert!(contains(&all_bytes(&dir.join("server")), FOLDER.as_bytes()));
+}
+
+#[test]
+fn encrypted_folders_sync_and_stay_hidden() {
+    let dir = folders_sync("folders-encrypted", true);
+    assert!(
+        !contains(&all_bytes(&dir.join("server")), FOLDER.as_bytes()),
+        "the folder name is readable on the encrypted server"
+    );
+}

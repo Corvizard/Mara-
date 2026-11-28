@@ -506,7 +506,9 @@ mod tests {
         assert_eq!(store.list().unwrap()[0].title, "Real title");
         // Doctor the cached title: a list that doesn't reload the file shows it.
         let idx = store.dir().join(INDEX);
-        let text = fs::read_to_string(&idx).unwrap().replace("Real title", "Cached");
+        let text = fs::read_to_string(&idx)
+            .unwrap()
+            .replace("Real title", "Cached");
         fs::write(&idx, text).unwrap();
         assert_eq!(store.list().unwrap()[0].title, "Cached", "index entry used");
         // A change from outside (another device, another app) invalidates the entry.

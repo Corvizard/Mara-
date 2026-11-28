@@ -28,9 +28,29 @@ struct Inner {
 
 impl Inner {
     fn flush(&mut self) -> Result<(), String> {
-        if let Some(open) = self.open.as_mut().filter(|o| o.dirty_since.is_some()) {
+        let Inner { store, open } = self;
+        if let Some(open) = open.as_mut().filter(|o| o.dirty_since.is_some()) {
             open.file.flush().map_err(err)?;
             open.dirty_since = None;
+            // The note list sorts by this; a failed index write only costs speed.
+            let _ = store.mark_edited(&open.id, &open.note);
+        }
+        Ok(())
+    }
+
+    fn open_id(&self) -> Option<&NoteId> {
+        self.open.as_ref().map(|o| &o.id)
+    }
+
+    /// Move every note in `from` that isn't open to `to` ("" = top level). The open note
+    /// is moved by the UI through its live document (ADR 0014).
+    fn move_folder_notes(&mut self, from: &str, to: &str) -> Result<(), String> {
+        self.flush()?;
+        let open = self.open_id().cloned();
+        for n in self.store.list().map_err(err)? {
+            if n.folder == from && Some(&n.id) != open.as_ref() {
+                self.store.set_folder(&n.id, to).map_err(err)?;
+            }
         }
         Ok(())
     }
@@ -105,16 +125,21 @@ fn err(e: impl std::fmt::Display) -> String {
 pub struct NoteSummary {
     id: String,
     title: String,
+    folder: String,
+    /// Last edit, Unix milliseconds.
+    edited: u64,
 }
 
+/// All notes, last edited first.
 #[tauri::command]
 pub fn list_notes(state: tauri::State<'_, State>) -> Result<Vec<NoteSummary>, String> {
     let inner = state.lock();
     let mut list = inner.store.list().map_err(err)?;
-    // The open note's title may not be saved yet; show the live one.
+    // The open note's title and folder may not be saved yet; show the live ones.
     if let Some(open) = &inner.open {
         for n in list.iter_mut().filter(|n| n.id == open.id) {
             n.title = open.note.title();
+            n.folder = open.note.folder();
         }
     }
     Ok(list
@@ -122,14 +147,82 @@ pub fn list_notes(state: tauri::State<'_, State>) -> Result<Vec<NoteSummary>, St
         .map(|n| NoteSummary {
             id: n.id.as_str().to_owned(),
             title: n.title,
+            folder: n.folder,
+            edited: n.edited,
         })
         .collect())
 }
 
 #[tauri::command]
-pub fn create_note(state: tauri::State<'_, State>, title: String) -> Result<String, String> {
-    let (id, _) = state.lock().store.create(&title).map_err(err)?;
+pub fn create_note(
+    state: tauri::State<'_, State>,
+    title: String,
+    folder: Option<String>,
+) -> Result<String, String> {
+    let (id, _) = state
+        .lock()
+        .store
+        .create_in(&title, folder.as_deref().unwrap_or(""))
+        .map_err(err)?;
     Ok(id.as_str().to_owned())
+}
+
+/// Every folder name (with notes or empty), sorted.
+#[tauri::command]
+pub fn list_folders(state: tauri::State<'_, State>) -> Result<Vec<String>, String> {
+    let inner = state.lock();
+    let mut names = inner.store.folders().map_err(err)?;
+    if let Some(open) = &inner.open {
+        let live = open.note.folder();
+        if !live.is_empty() && !names.contains(&live) {
+            names.push(live);
+            names.sort_by_key(|n| (n.to_lowercase(), n.clone()));
+        }
+    }
+    Ok(names)
+}
+
+/// Add an (empty) folder; returns its tidied name.
+#[tauri::command]
+pub fn create_folder(state: tauri::State<'_, State>, name: String) -> Result<String, String> {
+    state.lock().store.add_folder(&name).map_err(err)
+}
+
+/// Move a note that isn't open to `folder` ("" = top level). The UI moves the open note
+/// itself, through its document.
+#[tauri::command]
+pub fn move_note(state: tauri::State<'_, State>, id: String, folder: String) -> Result<(), String> {
+    let id = NoteId::parse(&id).map_err(err)?;
+    let inner = state.lock();
+    if inner.open_id() == Some(&id) {
+        return Err("the open note is moved by the UI".into());
+    }
+    inner.store.set_folder(&id, &folder).map_err(err)
+}
+
+/// Rename a folder: every note in it that isn't open moves to the new name. Returns the
+/// tidied new name; the UI moves the open note.
+#[tauri::command]
+pub fn rename_folder(
+    state: tauri::State<'_, State>,
+    from: String,
+    to: String,
+) -> Result<String, String> {
+    let to = mara_core::folder_name(&to).map_err(err)?;
+    let mut inner = state.lock();
+    inner.move_folder_notes(&from, &to)?;
+    inner.store.forget_folder(&from).map_err(err)?;
+    inner.store.add_folder(&to).map_err(err)?;
+    Ok(to)
+}
+
+/// Delete a folder. Its notes move to the top level; no note is deleted. The UI moves the
+/// open note.
+#[tauri::command]
+pub fn delete_folder(state: tauri::State<'_, State>, name: String) -> Result<(), String> {
+    let mut inner = state.lock();
+    inner.move_folder_notes(&name, "")?;
+    inner.store.forget_folder(&name).map_err(err)
 }
 
 /// Make `id` the open note and return its saved bytes (a Yjs update) for the UI.

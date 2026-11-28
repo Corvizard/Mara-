@@ -17,7 +17,7 @@ mod file;
 mod store;
 pub use container::BlobId;
 pub use file::NoteFile;
-pub use store::{NoteId, NoteInfo, NoteStore};
+pub use store::{NoteId, NoteInfo, NoteStore, folder_name};
 
 /// A single note: one self-contained Yjs document.
 #[derive(Default)]

@@ -266,6 +266,12 @@ impl Local for AppLocal {
             let (before, after) = file
                 .append_remote(note, updates)
                 .map_err(|e| e.to_string())?;
+            if after > before
+                && let Ok(nid) = mara_core::NoteId::parse(id)
+            {
+                // A synced edit is an edit: the note list sorts by it (ADR 0014).
+                let _ = self.dir.store.mark_edited(&nid, note);
+            }
             let generation = container::read(file.path())
                 .map_err(|e| e.to_string())?
                 .generation;

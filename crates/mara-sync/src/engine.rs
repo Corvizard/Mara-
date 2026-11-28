@@ -113,6 +113,10 @@ impl Local for DirLocal {
         let (before, after) = file
             .append_remote(&note, updates)
             .map_err(|e| e.to_string())?;
+        if after > before {
+            // A synced edit is an edit: the note list sorts by it (ADR 0014).
+            let _ = self.store.mark_edited(&note_id(id)?, &note);
+        }
         let generation = container::read(file.path())
             .map_err(|e| e.to_string())?
             .generation;
