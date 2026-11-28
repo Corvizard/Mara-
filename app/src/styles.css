@@ -368,6 +368,56 @@ header {
   stroke-linejoin: round;
 }
 
+/* Selection (plan 0011): a dashed box around a group, and the box being dragged out. */
+#sel-box,
+#marquee {
+  position: absolute;
+  z-index: 2;
+  pointer-events: none;
+  border: calc(1px * var(--inv, 1)) dashed var(--accent);
+  border-radius: calc(4px * var(--inv, 1));
+}
+
+#marquee {
+  border-style: solid;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+#sel-box[hidden],
+#marquee[hidden],
+#hint[hidden] {
+  display: none;
+}
+
+#ink path.selected {
+  filter: drop-shadow(0 0 calc(2px * var(--inv, 1)) var(--accent));
+}
+
+/* A group selection moves as a whole: no per-item handles, no text editing. */
+#surface.multi .item .handle,
+#surface.multi .item .rotate {
+  display: none;
+}
+
+#surface.multi .item textarea {
+  pointer-events: none;
+}
+
+/* The "how to start" line on an empty note. */
+#hint {
+  position: absolute;
+  left: 50%;
+  top: 42%;
+  transform: translate(-50%, -50%);
+  max-width: 80%;
+  text-align: center;
+  color: var(--muted);
+  font-size: 14px;
+  pointer-events: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
 /* ------------------------------------------------------------------ items */
 
 .item {
@@ -619,6 +669,12 @@ header {
 
 #tools button {
   flex: none;
+}
+
+#tools #zoom {
+  min-width: 52px;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
 }
 
 #tools .sep {

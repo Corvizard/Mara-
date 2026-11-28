@@ -1,6 +1,7 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { attachCanvas, canvasKey, deleteSelected, fitView } from "./canvas";
+import { attachCanvas, canvasKey, deleteSelected, fitView, selectAll, zoomBy, zoomReset } from "./canvas";
+import { copySelection, cutSelection, duplicateSelection, initClipboard } from "./clipboard";
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
 import { initImages } from "./images";
@@ -109,6 +110,10 @@ window.addEventListener("keydown", (e) => {
     current.undo.redo();
     return;
   }
+  if (mod && !e.altKey && appShortcut(e)) {
+    e.preventDefault();
+    return;
+  }
   if (canvasKey(e)) return;
   if (mod || e.altKey || isTyping()) return;
   const key = e.key.toLowerCase();
@@ -118,6 +123,55 @@ window.addEventListener("keydown", (e) => {
   if (key === "f") fitView();
 });
 window.addEventListener("keyup", (e) => canvasKey(e));
+
+/** Ctrl/Cmd shortcuts (plan 0011). Returns true when the key was handled. */
+function appShortcut(e: KeyboardEvent): boolean {
+  const key = e.key.toLowerCase();
+  // Anywhere, even while typing.
+  if (key === "n") {
+    void newNoteHere();
+    return true;
+  }
+  if (key === "\\") {
+    document.body.classList.toggle("no-sidebar");
+    return true;
+  }
+  if (key === "f") {
+    document.body.classList.remove("no-sidebar");
+    $<HTMLInputElement>("search").focus();
+    $<HTMLInputElement>("search").select();
+    return true;
+  }
+  if (key === "=" || key === "+") {
+    zoomBy(1.25);
+    return true;
+  }
+  if (key === "-") {
+    zoomBy(1 / 1.25);
+    return true;
+  }
+  if (key === "0") {
+    zoomReset();
+    return true;
+  }
+  // Canvas only: in a text field these keep their usual meaning.
+  if (isTyping()) return false;
+  if (key === "a") {
+    selectAll();
+    return true;
+  }
+  if (key === "c") return copySelection();
+  if (key === "x") return cutSelection();
+  if (key === "d") return duplicateSelection();
+  return false;
+}
+
+/** Ctrl+N: a new note in the open note's folder. */
+async function newNoteHere(): Promise<void> {
+  const id = await createNote(current?.folder ?? "");
+  await refreshSidebar();
+  await openNote(id);
+}
 
 /** What the sync UI (mara-sync build only) needs from the app. */
 export interface AppHooks {
@@ -154,6 +208,8 @@ async function start(): Promise<void> {
   initTools();
   initImages();
   initEditButtons();
+  initClipboard();
+  $("zoom").addEventListener("click", zoomReset);
   initPage(() => current);
   initSidebarDismiss();
   initSidebar({ open: (id) => void openNote(id), afterDelete: (id) => void afterDelete(id), current: () => current });

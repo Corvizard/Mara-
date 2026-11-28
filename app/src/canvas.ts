@@ -1,9 +1,22 @@
 // The canvas (infinite, or a fixed page; plan 0007): pan/zoom, item rendering, select/move/resize, and pointer routing.
 // Mechanics adapted from cavnit's controller canvas.
 import * as Y from "yjs";
-import type { Item, NoteDoc, Page } from "./doc";
+import type { Item, NoteDoc, Page, Stroke } from "./doc";
 import { $, isTyping, narrow, toast, uid } from "./dom";
-import { attachInk, inkDown, inkMove, inkUp } from "./ink";
+import {
+  attachInk,
+  deleteStrokes,
+  inkDown,
+  inkMove,
+  inkUp,
+  markStrokes,
+  previewStrokes,
+  shiftStrokes,
+  strokeAt,
+  strokeBox,
+  strokesById,
+  strokesIn,
+} from "./ink";
 import { autosize, bindText } from "./text";
 import { tools } from "./tools";
 
@@ -18,7 +31,17 @@ const MIN_W = 60;
 const view = { x: 40, y: 40, s: 1 };
 let note: NoteDoc | null = null;
 let page: Page | null = null; // the open note's page size; null = infinite
-let selected: string | null = null;
+/** Selected elements: `i:<item id>` and `s:<stroke id>` (plan 0011). */
+const selection = new Set<string>();
+const itemKey = (id: string): string => `i:${id}`;
+const strokeKey = (id: string): string => `s:${id}`;
+const selBox = $("sel-box");
+const marqueeEl = $("marquee");
+const zoomLabel = $("zoom");
+const hint = $("hint");
+hint.textContent = window.matchMedia("(pointer: coarse)").matches
+  ? "Double-tap to write · choose Draw to sketch · add an image"
+  : "Double-click to write · D to draw · paste or drop an image";
 const els = new Map<string, { el: HTMLDivElement; unbind: () => void }>();
 
 /* ------------------------------------------------------------- viewport --- */
@@ -35,6 +58,18 @@ function applyView(): void {
   }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   surface.style.setProperty("--inv", String(1 / view.s));
+  zoomLabel.textContent = `${Math.round(view.s * 100)}%`;
+}
+
+/** Zoom by `factor` around the middle of the screen (Ctrl+= / Ctrl+-). */
+export function zoomBy(factor: number): void {
+  const r = surface.getBoundingClientRect();
+  zoomAt(r.left + r.width / 2, r.top + r.height / 2, view.s * factor);
+}
+
+/** Back to 100%, keeping the middle of the screen where it is (Ctrl+0, the zoom button). */
+export function zoomReset(): void {
+  zoomBy(1 / view.s);
 }
 
 /** Screen pixels -> canvas coordinates. */
@@ -92,7 +127,10 @@ function inside(b: Box): boolean {
 }
 
 function elBox(id: string, el: HTMLDivElement): Box {
-  const m = note!.items.get(id)!;
+  const m = note?.items.get(id);
+  // Deleted in the same transaction as a stroke change: the strokes observer can run
+  // before render() removes the element.
+  if (!m) return { x: el.offsetLeft, y: el.offsetTop, w: el.offsetWidth, h: el.offsetHeight };
   return boxOf(m.get("x") as number, m.get("y") as number, el.offsetWidth, el.offsetHeight, rotationOf(m));
 }
 
@@ -221,7 +259,8 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   return { el, unbind };
 }
 
-let dragging: string | null = null;
+/** Items being dragged: render() leaves their position to the gesture. */
+const dragging = new Set<string>();
 
 function render(): void {
   if (!note) return;
@@ -235,7 +274,7 @@ function render(): void {
       els.set(id, rec);
       itemsEl.append(rec.el);
     }
-    if (dragging === id) return;
+    if (dragging.has(id)) return;
     const oldWidth = rec.el.style.width;
     position(rec.el, m);
     // Typing resizes its own box (text.ts); here only new or re-widened boxes need it,
@@ -243,28 +282,264 @@ function render(): void {
     const ta = rec.el.querySelector("textarea");
     if (ta && (isNew || rec.el.style.width !== oldWidth)) autosize(ta);
   });
+  let pruned = false;
   for (const [id, rec] of els) {
     if (seen.has(id)) continue;
     rec.unbind();
     rec.el.remove();
     els.delete(id);
-    if (selected === id) select(null); // also disables the delete button
+    pruned = selection.delete(itemKey(id)) || pruned;
   }
   if (page) markOutside();
+  if (pruned || surface.classList.contains("multi")) showSelection();
+  updateHint();
+}
+
+/** Strokes changed (drawn, erased, moved, synced): drop deleted ones from the selection. */
+function onStrokes(): void {
+  if (!note) return;
+  const live = new Set(note.strokes.toArray().map((s) => s?.id));
+  let pruned = false;
+  for (const k of selection) if (k.startsWith("s:") && !live.has(k.slice(2))) pruned = selection.delete(k) || pruned;
+  if (pruned || surface.classList.contains("multi")) showSelection();
+  updateHint();
+}
+
+/** The faint "how to start" text on a note with nothing on it. */
+function updateHint(): void {
+  hint.hidden = !note || note.items.size > 0 || note.strokes.length > 0;
+}
+
+/* ------------------------------------------------------------ selection --- */
+
+/** The selection split into item IDs and stroke IDs. */
+function selectedParts(): { items: string[]; strokes: Set<string> } {
+  const items: string[] = [];
+  const strokes = new Set<string>();
+  for (const k of selection) {
+    if (k.startsWith("i:")) items.push(k.slice(2));
+    else strokes.add(k.slice(2));
+  }
+  return { items, strokes };
+}
+
+/** Replace the selection, or add to it. */
+function setSelection(keys: Iterable<string>, add = false): void {
+  if (!add) selection.clear();
+  for (const k of keys) selection.add(k);
+  showSelection();
 }
 
 function select(id: string | null): void {
-  selected = id;
-  for (const [itemId, rec] of els) rec.el.classList.toggle("selected", itemId === id);
-  $<HTMLButtonElement>("delete-item").disabled = id === null;
+  setSelection(id ? [itemKey(id)] : []);
 }
 
-/** Delete the selected item (Delete key, or the toolbar button on touch screens). */
+/** Show the selection: item outlines, stroke highlights, and a dashed box around a group.
+ *  Resize and rotate handles belong to a single selected item only. */
+function showSelection(): void {
+  const { items, strokes } = selectedParts();
+  const on = new Set(items);
+  for (const [id, rec] of els) rec.el.classList.toggle("selected", on.has(id));
+  markStrokes(strokes);
+  const group = selection.size > 1 || strokes.size > 0;
+  surface.classList.toggle("multi", group);
+  $<HTMLButtonElement>("delete-item").disabled = selection.size === 0;
+  drawSelBox(group ? selectionBounds() : null);
+}
+
+function union(boxes: (Box | null)[]): Box | null {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const b of boxes) {
+    if (!b) continue;
+    x0 = Math.min(x0, b.x);
+    y0 = Math.min(y0, b.y);
+    x1 = Math.max(x1, b.x + b.w);
+    y1 = Math.max(y1, b.y + b.h);
+  }
+  return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+}
+
+function selectionBounds(): Box | null {
+  const { items, strokes } = selectedParts();
+  return union([
+    ...items.map((id) => {
+      const rec = els.get(id);
+      return rec ? elBox(id, rec.el) : null;
+    }),
+    ...[...strokes].map(strokeBox),
+  ]);
+}
+
+/** The dashed box around a group selection, optionally shifted while it is dragged. */
+function drawSelBox(b: Box | null, dx = 0, dy = 0): void {
+  selBox.hidden = !b;
+  if (!b) return;
+  const pad = 4;
+  selBox.style.left = `${b.x + dx - pad}px`;
+  selBox.style.top = `${b.y + dy - pad}px`;
+  selBox.style.width = `${b.w + 2 * pad}px`;
+  selBox.style.height = `${b.h + 2 * pad}px`;
+}
+
+/** (dx, dy) adjusted so box `b` moved by it stays on the page (when it fits). */
+function keepOnPage(b: Box | null, dx: number, dy: number): Point {
+  if (!page || !b) return { x: dx, y: dy };
+  const fit = (at: number, len: number, max: number, d: number): number =>
+    len > max ? d : Math.min(max - len - at, Math.max(-at, d));
+  return { x: fit(b.x, b.w, page.w, dx), y: fit(b.y, b.h, page.h, dy) };
+}
+
+/** Delete everything selected (Delete key, or the toolbar button on touch screens). */
 export function deleteSelected(): void {
-  if (!selected || !note) return;
-  note.items.delete(selected);
-  note.endStep();
-  select(null);
+  if (!selection.size || !note) return;
+  const n = note;
+  const { items, strokes } = selectedParts();
+  n.doc.transact(() => {
+    for (const id of items) n.items.delete(id);
+    deleteStrokes(strokes);
+  });
+  n.endStep();
+  setSelection([]);
+}
+
+/** Select every item and stroke (Ctrl+A). */
+export function selectAll(): void {
+  if (!note) return;
+  const strokes = note.strokes.toArray().filter(Boolean);
+  setSelection([...[...note.items.keys()].map(itemKey), ...strokes.map((s) => strokeKey(s.id))]);
+}
+
+/** Move the selection by (dx, dy) canvas units (arrow keys). The caller ends the undo step. */
+function nudge(dx: number, dy: number): void {
+  if (!note || !selection.size) return;
+  const n = note;
+  const d = keepOnPage(selectionBounds(), dx, dy);
+  if (!d.x && !d.y) return;
+  const { items, strokes } = selectedParts();
+  n.doc.transact(() => {
+    for (const id of items) {
+      const m = n.items.get(id);
+      if (!m) continue;
+      m.set("x", Math.round((m.get("x") as number) + d.x));
+      m.set("y", Math.round((m.get("y") as number) + d.y));
+    }
+    shiftStrokes(strokes, d.x, d.y);
+  });
+  showSelection();
+}
+
+/** Items whose box overlaps `b` (box select). */
+function itemsIn(b: Box): string[] {
+  const out: string[] = [];
+  for (const [id, rec] of els) {
+    const e = elBox(id, rec.el);
+    if (e.x < b.x + b.w && e.x + e.w > b.x && e.y < b.y + b.h && e.y + e.h > b.y) out.push(id);
+  }
+  return out;
+}
+
+/* ---------------------------------------------- clipboard support (plan 0011) --- */
+
+/** What a new element looks like before it gets an ID (paste, duplicate, text paste). */
+export interface NewItem {
+  kind: string;
+  x: number;
+  y: number;
+  w: number;
+  /** Images: their height. Text: the rendered height, used only for placing a group. */
+  h: number;
+  r?: number;
+  text?: string;
+  blob?: string;
+}
+
+export const currentNote = (): NoteDoc | null => note;
+
+/** The selection as data, items in stacking order, for copying. */
+export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: Stroke[] } | null {
+  if (!note || !selection.size) return null;
+  const n = note;
+  const { items, strokes } = selectedParts();
+  const list = items
+    .map((id) => ({ m: n.items.get(id), h: els.get(id)?.el.offsetHeight ?? 34 }))
+    .filter((x): x is { m: Item; h: number } => !!x.m)
+    .sort((a, b) => ((a.m.get("z") as number) ?? 0) - ((b.m.get("z") as number) ?? 0))
+    .map(({ m, h }): NewItem => {
+      const kind = m.get("kind") as string;
+      return {
+        kind,
+        x: m.get("x") as number,
+        y: m.get("y") as number,
+        w: m.get("w") as number,
+        h: kind === "image" ? (m.get("h") as number) : h,
+        r: rotationOf(m),
+        text: kind === "text" ? (m.get("text") as Y.Text).toString() : undefined,
+        blob: kind === "image" ? (m.get("blob") as string) : undefined,
+      };
+    });
+  return { note: n, items: list, strokes: strokesById(strokes) };
+}
+
+/** Bounds of elements that aren't on the canvas yet. */
+export function boundsOf(items: NewItem[], strokes: Stroke[]): Box | null {
+  return union([
+    ...items.map((it) => boxOf(it.x, it.y, it.w, it.h, it.r ?? 0)),
+    ...strokes.map((s) => {
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      for (let i = 0; i + 1 < s.points.length; i += 2) {
+        x0 = Math.min(x0, s.points[i]);
+        y0 = Math.min(y0, s.points[i + 1]);
+        x1 = Math.max(x1, s.points[i]);
+        y1 = Math.max(y1, s.points[i + 1]);
+      }
+      return x0 === Infinity ? null : { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    }),
+  ]);
+}
+
+/** Add positioned items and strokes as one undo step, shifted together to stay on the
+ *  page. They get new IDs, land on top, and become the selection. */
+export function insertElements(items: NewItem[], strokes: Stroke[]): void {
+  if (!note || (!items.length && !strokes.length)) return;
+  const n = note;
+  const d = keepOnPage(boundsOf(items, strokes), 0, 0);
+  const keys: string[] = [];
+  n.doc.transact(() => {
+    for (const it of items) {
+      const id = uid();
+      const m = new Y.Map<unknown>();
+      m.set("kind", it.kind);
+      m.set("x", Math.round(it.x + d.x));
+      m.set("y", Math.round(it.y + d.y));
+      m.set("w", Math.round(it.w));
+      if (it.kind === "image") {
+        m.set("h", Math.round(it.h));
+        m.set("blob", it.blob);
+      }
+      if (it.r) m.set("r", it.r);
+      if (it.kind === "text") m.set("text", new Y.Text(it.text ?? ""));
+      m.set("z", n.nextZ());
+      n.items.set(id, m);
+      keys.push(itemKey(id));
+    }
+    if (strokes.length) {
+      const fresh = strokes.map((s) => ({
+        ...s,
+        id: uid(),
+        points: s.points.map((v, k) => Math.round((v + (k % 2 ? d.y : d.x)) * 10) / 10),
+      }));
+      n.strokes.push(fresh);
+      keys.push(...fresh.map((s) => strokeKey(s.id)));
+    }
+  });
+  n.endStep();
+  setSelection(keys);
 }
 
 function textareaOf(id: string): HTMLTextAreaElement | undefined {
@@ -336,7 +611,7 @@ function inkPoint(e: PointerEvent): Point {
   return tools.tool === "draw" ? clampPoint(p) : p;
 }
 
-function viewCenter(): Point {
+export function viewCenter(): Point {
   const r = surface.getBoundingClientRect();
   return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
 }
@@ -371,13 +646,17 @@ export function attachCanvas(n: NoteDoc): void {
     rec.el.remove();
   }
   els.clear();
-  selected = null;
+  note?.strokes.unobserve(onStrokes);
+  selection.clear();
   note = n;
   n.items.observeDeep(render);
+  n.strokes.observe(onStrokes);
   n.meta.observe(onMeta);
   page = n.page;
   render();
   attachInk(n);
+  showSelection();
+  updateHint();
   Object.assign(view, { x: 40, y: 40, s: 1 });
   applyPage();
   // Phones show little of a canvas made on a desktop: start with everything in view.
@@ -395,7 +674,20 @@ type Gesture =
   /** Rotate handle: angle of the pointer around the item's centre. */
   | { kind: "rotate"; id: string; el: HTMLDivElement; cx: number; cy: number; a0: number; r0: number }
   /** Two fingers that started on an item: the angle between them turns it. */
-  | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number };
+  | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number }
+  /** Several elements (or a stroke) dragged together (plan 0011). */
+  | {
+      kind: "group";
+      start: Point;
+      parts: { id: string; el: HTMLDivElement; ox: number; oy: number }[];
+      strokes: Set<string>;
+      bounds: Box | null;
+      dx: number;
+      dy: number;
+      moved: boolean;
+    }
+  /** Mouse drag on empty canvas: a selection box. `base` stays selected (Shift). */
+  | { kind: "marquee"; start: Point; base: Set<string> };
 
 const pointers = new Map<number, { x: number; y: number }>();
 let gesture: Gesture | null = null;
@@ -417,10 +709,39 @@ function pinchState(): { mid: Point; dist: number; angle: number } {
 function endGesture(cancelled: boolean): void {
   const g = gesture;
   gesture = null;
-  dragging = null;
+  dragging.clear();
   if (!g || !note) return;
   const n = note;
   if (g.kind === "ink") inkUp(cancelled);
+  if (g.kind === "marquee") marqueeEl.hidden = true;
+  if (g.kind === "group") {
+    previewStrokes(g.strokes, 0, 0);
+    const dx = Math.round(g.dx);
+    const dy = Math.round(g.dy);
+    if (g.moved && !cancelled && (dx || dy)) {
+      // One transaction: one saved update and one undo step for the whole group. The
+      // group keeps its stacking order and lands on top.
+      const order = g.parts
+        .map((p) => ({ p, m: n.items.get(p.id) }))
+        .filter((x): x is { p: (typeof g.parts)[number]; m: Item } => !!x.m)
+        .sort((a, b) => ((a.m.get("z") as number) ?? 0) - ((b.m.get("z") as number) ?? 0));
+      n.doc.transact(() => {
+        for (const { m } of order) {
+          m.set("x", (m.get("x") as number) + dx);
+          m.set("y", (m.get("y") as number) + dy);
+          m.set("z", n.nextZ());
+        }
+        shiftStrokes(g.strokes, dx, dy);
+      });
+      n.endStep();
+    } else {
+      for (const p of g.parts) {
+        const m = n.items.get(p.id);
+        if (m) position(p.el, m);
+      }
+    }
+    showSelection();
+  }
   if (g.kind === "move") {
     const m = n.items.get(g.id);
     if (!m) return;
@@ -476,7 +797,7 @@ surface.addEventListener("pointerdown", (e) => {
       const m = note.items.get(first.id);
       if (m) position(first.el, m);
       gesture = { kind: "twist", id: first.id, el: first.el, a0: pinchState().angle, r0: rotationOf(m) };
-      dragging = first.id;
+      dragging.add(first.id);
       return;
     }
     // Otherwise two fingers pan and zoom the canvas.
@@ -506,17 +827,49 @@ surface.addEventListener("pointerdown", (e) => {
   }
 
   const itemEl = target.closest<HTMLDivElement>(".item");
-  if (!itemEl) {
-    select(null);
+  const at = toCanvas(e.clientX, e.clientY);
+  const stroke = itemEl ? null : strokeAt(at, 6 / view.s);
+  const key = itemEl ? itemKey(itemEl.dataset.id!) : stroke ? strokeKey(stroke) : null;
+  if (!key) {
     (document.activeElement as HTMLElement | null)?.blur();
-    return startPan(e);
+    if (e.pointerType === "mouse") {
+      // Mouse: dragging on empty canvas draws a selection box (Shift adds to the
+      // selection). Pan with the wheel, Space+drag or the middle button.
+      e.preventDefault();
+      const base = e.shiftKey ? new Set(selection) : new Set<string>();
+      if (!e.shiftKey) setSelection([]);
+      gesture = { kind: "marquee", start: at, base };
+      return;
+    }
+    setSelection([]);
+    return startPan(e); // touch and pen: one finger pans
   }
   e.preventDefault(); // no focus or text selection while dragging
+  if (e.shiftKey) {
+    // Shift+click adds or removes one element.
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (!selection.delete(key)) selection.add(key);
+    showSelection();
+    return;
+  }
+  // A stroke, or an item that is part of a group selection: move the whole selection.
+  if (!itemEl || (selection.has(key) && selection.size > 1)) {
+    (document.activeElement as HTMLElement | null)?.blur();
+    if (!selection.has(key)) setSelection([key]);
+    const { items, strokes } = selectedParts();
+    const parts = items.flatMap((id) => {
+      const rec = els.get(id);
+      return rec ? [{ id, el: rec.el, ox: rec.el.offsetLeft, oy: rec.el.offsetTop }] : [];
+    });
+    for (const p of parts) dragging.add(p.id);
+    gesture = { kind: "group", start: at, parts, strokes, bounds: selectionBounds(), dx: 0, dy: 0, moved: false };
+    return;
+  }
   const id = itemEl.dataset.id!;
   if (document.activeElement !== textareaOf(id)) (document.activeElement as HTMLElement | null)?.blur();
   select(id);
   const start = toCanvas(e.clientX, e.clientY);
-  dragging = id;
+  dragging.add(id);
   if (target.classList.contains("rotate")) {
     const b = itemEl.getBoundingClientRect();
     const cx = b.left + b.width / 2;
@@ -573,6 +926,31 @@ surface.addEventListener("pointermove", (e) => {
   }
   if (g.kind === "ink") return inkMove(inkPoint(e), view.s);
   const p = toCanvas(e.clientX, e.clientY);
+  if (g.kind === "marquee") {
+    const b = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), w: Math.abs(p.x - g.start.x), h: Math.abs(p.y - g.start.y) };
+    marqueeEl.hidden = false;
+    marqueeEl.style.left = `${b.x}px`;
+    marqueeEl.style.top = `${b.y}px`;
+    marqueeEl.style.width = `${b.w}px`;
+    marqueeEl.style.height = `${b.h}px`;
+    setSelection([...g.base, ...itemsIn(b).map(itemKey), ...strokesIn(b).map(strokeKey)]);
+    return;
+  }
+  if (g.kind === "group") {
+    const raw = { x: p.x - g.start.x, y: p.y - g.start.y };
+    if (!g.moved && Math.hypot(raw.x, raw.y) * view.s < 3) return; // still a click
+    g.moved = true;
+    const d = keepOnPage(g.bounds, raw.x, raw.y);
+    g.dx = d.x;
+    g.dy = d.y;
+    for (const part of g.parts) {
+      part.el.style.left = `${part.ox + d.x}px`;
+      part.el.style.top = `${part.oy + d.y}px`;
+    }
+    previewStrokes(g.strokes, d.x, d.y);
+    drawSelBox(g.bounds, d.x, d.y);
+    return;
+  }
   if (g.kind === "move") {
     const dx = p.x - g.start.x;
     const dy = p.y - g.start.y;
@@ -663,6 +1041,13 @@ surface.addEventListener(
 
 /* ------------------------------------------------------------- keyboard --- */
 
+const ARROWS: Record<string, [number, number]> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+};
+
 export function canvasKey(e: KeyboardEvent): boolean {
   if (e.key === " " && !isTyping()) {
     e.preventDefault(); // or a focused toolbar button would be "clicked" again
@@ -670,13 +1055,22 @@ export function canvasKey(e: KeyboardEvent): boolean {
     surface.classList.toggle("panning", spaceHeld);
     return true;
   }
+  const arrow = ARROWS[e.key];
+  if (arrow && !isTyping() && selection.size && note) {
+    // Arrows nudge the selection (Shift: 10 units). Releasing the key ends the undo
+    // step, so holding an arrow down is one step.
+    e.preventDefault();
+    if (e.type === "keyup") note.endStep();
+    else nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1));
+    return true;
+  }
   if (e.type !== "keydown") return false;
   if (e.key === "Escape") {
     (document.activeElement as HTMLElement | null)?.blur();
-    select(null);
+    setSelection([]);
     return true;
   }
-  if ((e.key === "Delete" || e.key === "Backspace") && !isTyping() && selected && note) {
+  if ((e.key === "Delete" || e.key === "Backspace") && !isTyping() && selection.size && note) {
     deleteSelected();
     return true;
   }

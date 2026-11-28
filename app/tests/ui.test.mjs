@@ -571,6 +571,173 @@ await settle();
   await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
 }
 
+// ---- Canvas editing: selection, group moves, clipboard, zoom, shortcuts (plan 0011). ----
+{
+  const testId = [...notes.keys()][0];
+  await page.click("#new-note");
+  await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 2);
+  await settle();
+  const canvasId = [...notes.keys()].at(-1);
+  const doc = () => notes.get(canvasId);
+  const items = () => [...doc().getMap("items").values()];
+  const strokeArr = () => doc().getArray("strokes").toArray();
+  const cb = await (await page.$("#surface")).boundingBox();
+  const at = (x, y) => ({ x: cb.x + x, y: cb.y + y });
+  const selectedCount = () => page.evaluate(() => document.querySelectorAll(".item.selected, #ink path.selected").length);
+
+  check("an empty note shows the hint", await page.isVisible("#hint"));
+
+  // Two text boxes and a stroke.
+  for (const [x, y, word] of [[200, 150, "alpha"], [520, 150, "beta"]]) {
+    await page.mouse.dblclick(at(x, y).x, at(x, y).y);
+    await page.keyboard.type(word);
+    await page.keyboard.press("Escape");
+    await settle();
+  }
+  await page.keyboard.press("d");
+  await page.mouse.move(at(200, 320).x, at(200, 320).y);
+  await page.mouse.down();
+  await page.mouse.move(at(400, 330).x, at(400, 330).y, { steps: 8 });
+  await page.mouse.up();
+  await settle();
+  await page.keyboard.press("v");
+  check("the hint goes once there is content", !(await page.isVisible("#hint")));
+  check(
+    "setup: two items and a stroke",
+    items().length === 2 && strokeArr().length === 1,
+    JSON.stringify({ texts: items().map((m) => m.get("text")?.toString()), strokes: strokeArr().length }),
+  );
+
+  // Box select: a mouse drag on empty canvas.
+  await page.mouse.move(at(120, 90).x, at(120, 90).y);
+  await page.mouse.down();
+  await page.mouse.move(at(800, 400).x, at(800, 400).y, { steps: 6 });
+  await page.mouse.up();
+  check("dragging a box selects items and strokes", (await selectedCount()) === 3, String(await selectedCount()));
+  check("a group selection shows its box", await page.isVisible("#sel-box"));
+
+  // Moving the group: everything shifts, in one undo step.
+  const before = { xs: items().map((m) => m.get("x")), p0: strokeArr()[0].points[0] };
+  const alpha = await (await page.$(".item:has(textarea)")).boundingBox();
+  await page.mouse.move(alpha.x + 20, alpha.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(alpha.x + 70, alpha.y + 40, { steps: 6 });
+  await page.mouse.up();
+  await settle();
+  check(
+    "dragging moves the whole selection",
+    items().every((m, i) => m.get("x") === before.xs[i] + 50) && strokeArr()[0].points[0] === before.p0 + 50,
+    JSON.stringify({ xs: items().map((m) => m.get("x")), before }),
+  );
+  await page.keyboard.press("Control+z");
+  await settle();
+  check(
+    "one undo puts the whole group back",
+    items().every((m, i) => m.get("x") === before.xs[i]) && strokeArr()[0].points[0] === before.p0,
+  );
+
+  // Shift+click removes one element; clicking a stroke selects it.
+  await page.keyboard.press("Control+a");
+  check("Ctrl+A selects everything", (await selectedCount()) === 3);
+  await page.click(".item:has(textarea) >> nth=0", { modifiers: ["Shift"] });
+  check("Shift+click removes an element from the selection", (await selectedCount()) === 2);
+  await page.keyboard.press("Escape");
+  await page.mouse.click(at(300, 325).x, at(300, 325).y);
+  check("clicking a stroke selects it", (await page.$$("#ink path.selected")).length === 1 && (await selectedCount()) === 1);
+
+  // Arrow keys nudge; each press is its own undo step.
+  const x0 = strokeArr()[0].points[0];
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("Shift+ArrowRight");
+  await settle();
+  check("arrows nudge (Shift: 10)", strokeArr()[0].points[0] === x0 + 12, `${strokeArr()[0].points[0]} vs ${x0}`);
+  await page.keyboard.press("Control+z");
+  await settle();
+  check("undo takes back one nudge", strokeArr()[0].points[0] === x0 + 2);
+
+  // Copy and paste in the same note: offset copies of everything.
+  await page.keyboard.press("Control+a");
+  await page.keyboard.press("Control+c");
+  await page.keyboard.press("Control+v");
+  await settle();
+  check("paste copies items and strokes", items().length === 4 && strokeArr().length === 2, `${items().length}/${strokeArr().length}`);
+  check("the pasted copy is the new selection", (await selectedCount()) === 3);
+  const texts = items().map((m) => m.get("text").toString()).sort();
+  check("pasted text boxes keep their text", JSON.stringify(texts) === JSON.stringify(["alpha", "alpha", "beta", "beta"]));
+  await page.keyboard.press("Control+d");
+  await settle();
+  check("Ctrl+D duplicates the selection", items().length === 6 && strokeArr().length === 3);
+  await page.keyboard.press("Delete");
+  await settle();
+  check("Delete removes a group selection", items().length === 4 && strokeArr().length === 2);
+  await page.keyboard.press("Control+z");
+  await settle();
+  check("undo brings the group back", items().length === 6 && strokeArr().length === 3);
+
+  // Plain text from another app becomes a text box.
+  await page.keyboard.press("Escape");
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/plain", "from another app");
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+  });
+  await settle();
+  check("pasting plain text makes a text box", items().some((m) => m.get("text").toString() === "from another app"));
+
+  // Copy an image to another note: its bytes go into that note.
+  await page.click("#notes li.note:has-text('Test note')");
+  await page.waitForSelector(".item.image");
+  await page.click(".item.image");
+  await page.keyboard.press("Control+c");
+  await page.click("#notes li.note:has-text('Untitled')");
+  await page.waitForFunction(() => document.querySelectorAll(".item").length >= 7);
+  await page.keyboard.press("Control+v");
+  await settle();
+  await settle();
+  const pastedImage = items().find((m) => m.get("kind") === "image");
+  check(
+    "an image pasted into another note is stored in that note",
+    !!pastedImage && blobs.has(`${canvasId}/${pastedImage.get("blob")}`),
+    JSON.stringify([...blobs.keys()]),
+  );
+  check("the pasted image shows", (await page.$$(".item.image img")).length === 1);
+  void testId;
+
+  // Zoom keys and the zoom readout.
+  await page.keyboard.press("Control+=");
+  check("Ctrl+= zooms in", (await page.textContent("#zoom")) === "125%", await page.textContent("#zoom"));
+  await page.keyboard.press("Control+-");
+  await page.keyboard.press("Control+-");
+  check("Ctrl+- zooms out", (await page.textContent("#zoom")) === "80%", await page.textContent("#zoom"));
+  await page.click("#zoom");
+  check("clicking the readout resets to 100%", (await page.textContent("#zoom")) === "100%");
+
+  // Note shortcuts.
+  await page.keyboard.press("Control+\\");
+  check("Ctrl+\\ hides the note list", await page.evaluate(() => document.body.classList.contains("no-sidebar")));
+  await page.keyboard.press("Control+f");
+  check(
+    "Ctrl+F shows the list and focuses search",
+    await page.evaluate(() => !document.body.classList.contains("no-sidebar") && document.activeElement?.id === "search"),
+  );
+  await page.keyboard.press("Escape");
+  const count = notes.size;
+  await page.keyboard.press("Control+n");
+  await settle();
+  check("Ctrl+N makes and opens a new note", notes.size === count + 1 && (await page.inputValue("#title")) === "");
+
+  // Leave one note for the phone section.
+  for (let i = 0; i < 2; i++) {
+    const li = page.locator("#notes li.note:has-text('Untitled') >> nth=0");
+    await li.hover();
+    await li.locator(".delete").click();
+    await li.locator(".delete").click();
+    await settle();
+  }
+  await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
+}
+
 // ---- Phone: narrow screen, real multi-finger touch (Chromium DevTools protocol). ----
 const phone = await openPage({ viewport: { width: 400, height: 800 }, hasTouch: true, isMobile: true });
 await phone.goto("http://localhost:4317/");

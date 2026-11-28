@@ -46,7 +46,8 @@ function send(method, params) {
 
 const body = /\breturn\b/.test(expr) ? expr : `return (${expr})`;
 // WebKit's Runtime.evaluate has no awaitPromise: evaluate, then await the promise object.
-const evaluated = await send("Runtime.evaluate", { expression: `(async () => { ${body} })()` });
+// emulateUserGesture: the code may do what needs a user action (clipboard, focus).
+const evaluated = await send("Runtime.evaluate", { expression: `(async () => { ${body} })()`, emulateUserGesture: true });
 const promise = evaluated.result?.result?.objectId;
 const awaited = promise ? await send("Runtime.awaitPromise", { promiseObjectId: promise, returnByValue: true }) : evaluated;
 const res = awaited.result;

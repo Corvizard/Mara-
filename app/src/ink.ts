@@ -12,6 +12,8 @@ const live = $<SVGPathElement>("ink-live");
 let note: NoteDoc | null = null;
 let current: Stroke | null = null;
 let erasing: Set<string> | null = null;
+/** Selected strokes (plan 0011): highlighted, and moved together with selected items. */
+let chosen = new Set<string>();
 
 const round = (n: number): number => Math.round(n * 10) / 10;
 const strokeColor = (c: string): string => (c === "fg" ? "var(--fg)" : c);
@@ -38,6 +40,7 @@ function render(): void {
     p.setAttribute("d", pointsToPath(s.points));
     style(p, s);
     p.dataset.id = s.id;
+    if (chosen.has(s.id)) p.classList.add("selected");
     frag.appendChild(p);
   }
   svg.insertBefore(frag, live); // the in-progress stroke stays on top
@@ -123,4 +126,95 @@ function distToSegSq(px: number, py: number, x1: number, y1: number, x2: number,
   const len = dx * dx + dy * dy;
   const t = len ? Math.max(0, Math.min(1, ((px - x1) * dx + (py - y1) * dy) / len)) : 0;
   return (px - (x1 + t * dx)) ** 2 + (py - (y1 + t * dy)) ** 2;
+}
+
+/* ------------------------------------------------------ selection (plan 0011) --- */
+
+type Box = { x: number; y: number; w: number; h: number };
+
+const pathOf = (id: string): SVGPathElement | null => svg.querySelector<SVGPathElement>(`path[data-id="${CSS.escape(id)}"]`);
+
+/** Highlight these strokes (and only these). */
+export function markStrokes(ids: Set<string>): void {
+  chosen = new Set(ids);
+  for (const p of svg.querySelectorAll<SVGPathElement>("path[data-id]")) p.classList.toggle("selected", chosen.has(p.dataset.id!));
+}
+
+/** The topmost stroke within `radius` canvas units of `p` (plus half its width), or null. */
+export function strokeAt(p: Point, radius: number): string | null {
+  const list = note?.strokes.toArray() ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    if (s?.points && nearStroke(p, s.points, radius + s.width / 2)) return s.id;
+  }
+  return null;
+}
+
+/** Strokes with at least one point inside the box. */
+export function strokesIn(b: Box): string[] {
+  const out: string[] = [];
+  for (const s of note?.strokes.toArray() ?? []) {
+    const pts = s?.points ?? [];
+    for (let i = 0; i + 1 < pts.length; i += 2) {
+      if (pts[i] >= b.x && pts[i] <= b.x + b.w && pts[i + 1] >= b.y && pts[i + 1] <= b.y + b.h) {
+        out.push(s.id);
+        break;
+      }
+    }
+  }
+  return out;
+}
+
+/** Bounds of a stroke, including its width; null if it doesn't exist. */
+export function strokeBox(id: string): Box | null {
+  const s = note?.strokes.toArray().find((x) => x?.id === id);
+  if (!s?.points?.length) return null;
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (let i = 0; i + 1 < s.points.length; i += 2) {
+    x0 = Math.min(x0, s.points[i]);
+    y0 = Math.min(y0, s.points[i + 1]);
+    x1 = Math.max(x1, s.points[i]);
+    y1 = Math.max(y1, s.points[i + 1]);
+  }
+  const h = s.width / 2;
+  return { x: x0 - h, y: y0 - h, w: x1 - x0 + 2 * h, h: y1 - y0 + 2 * h };
+}
+
+/** Show strokes shifted by (dx, dy) while they are dragged (nothing is saved). */
+export function previewStrokes(ids: Iterable<string>, dx: number, dy: number): void {
+  for (const id of ids) {
+    const p = pathOf(id);
+    if (p) p.setAttribute("transform", dx || dy ? `translate(${dx} ${dy})` : "");
+  }
+}
+
+/** Shift strokes by (dx, dy) in the document. Call inside the caller's transaction, so a
+ *  group move is one update and one undo step. */
+export function shiftStrokes(ids: Set<string>, dx: number, dy: number): void {
+  if (!note || !ids.size) return;
+  const arr = note.strokes;
+  const list = arr.toArray();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    if (!s || !ids.has(s.id)) continue;
+    const points = s.points.map((v, k) => round(v + (k % 2 ? dy : dx)));
+    arr.delete(i, 1);
+    arr.insert(i, [{ ...s, points }]);
+  }
+}
+
+/** Delete strokes. Call inside the caller's transaction. */
+export function deleteStrokes(ids: Set<string>): void {
+  if (!note || !ids.size) return;
+  const arr = note.strokes;
+  const list = arr.toArray();
+  for (let i = list.length - 1; i >= 0; i--) if (list[i] && ids.has(list[i].id)) arr.delete(i, 1);
+}
+
+/** A copy of the strokes with these IDs, in drawing order. */
+export function strokesById(ids: Set<string>): Stroke[] {
+  return (note?.strokes.toArray() ?? []).filter((s) => s && ids.has(s.id)).map((s) => ({ ...s, points: [...s.points] }));
 }
