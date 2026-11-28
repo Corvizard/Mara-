@@ -6,6 +6,7 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
+- Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
@@ -13,7 +14,7 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
-  2. Canvas editing + shortcuts (`docs/plans/0011-canvas-editing.md`, draft): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
+  2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. Text styling, whole box: font, size, color, alignment, bold/italic/underline. Then **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging: installable Linux and Windows builds, CI release job (mara and mara-sync).
   5. Windows check (needs the user's Windows machine).
@@ -40,6 +41,15 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-28 (canvas editing): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): plan 0011 done. Selection of items and strokes, group moves, nudge, clipboard (`app/src/clipboard.ts`), zoom keys and readout, Ctrl+N, Ctrl+\ and Ctrl+F, empty hint. Commits `0e05bf4`, `18acd30` (caret-copy fix after the user's test).
+- Verified: `just check` passes. Real WebKitGTK: copy reaches the system clipboard (`wl-paste`), duplicate and zoom work. **The user tested pasting: all pastes work.**
+- Next step: roadmap item 3 (text styling, whole box): write `docs/plans/0012-text-styling.md` from `TEMPLATE.md`; start at `app/src/text.ts` and `app/src/canvas.ts` `makeEl`.
+- Pointers: `app/src/canvas.ts` "selection" and "clipboard support" sections, `app/src/clipboard.ts`, `app/src/ink.ts` "selection" section.
+- KB: nothing new (clipboard via `execCommand` in the key handler is noted in the plan Log; WebKit-specific confirmation only).
+- Gotchas: strokes move by delete+insert in the Y.Array, so two devices moving the *same* stroke at once can leave two copies. Observers for items and strokes can run in either order after one transaction.
 
 ### 2026-11-28 (note list + folders): Claude Code / claude-opus-5-5
 

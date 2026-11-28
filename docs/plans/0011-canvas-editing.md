@@ -1,6 +1,6 @@
 # Plan: canvas editing and shortcuts
 
-- status: draft
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-28
 
 ## Goal
@@ -85,16 +85,16 @@ Roadmap item 2 (STATUS "Next up"), with the user's choices of 2026-11-28:
 
 ## Steps
 
-- [ ] 1. `selection.ts` + `canvas.ts`: a selection set, Shift+click, box select (empty drag
+- [x] 1. `selection.ts` + `canvas.ts`: a selection set, Shift+click, box select (empty drag
       selects; pan moves to Space/middle-drag/scroll), select all, a group outline,
       handles only for a single item, delete of a selection.
-- [ ] 2. `ink.ts`: stroke hit test, stroke highlight, move preview and commit; strokes join
+- [x] 2. `ink.ts`: stroke hit test, stroke highlight, move preview and commit; strokes join
       group moves and nudges.
-- [ ] 3. Clipboard: copy, cut, paste (Mara snapshot, plain text in and out, images across
+- [x] 3. Clipboard: copy, cut, paste (Mara snapshot, plain text in and out, images across
       notes) and Ctrl+D.
-- [ ] 4. `main.ts`: zoom keys and the toolbar %, Ctrl+N, Ctrl+\, Ctrl+F; empty-canvas
+- [x] 4. `main.ts`: zoom keys and the toolbar %, Ctrl+N, Ctrl+\, Ctrl+F; empty-canvas
       hint.
-- [ ] 5. UI tests for each of the above (box select, Shift+click, group move as one undo,
+- [x] 5. UI tests for each of the above (box select, Shift+click, group move as one undo,
       stroke select/move, copy/paste across notes with an image, plain-text paste,
       duplicate, nudge undo, zoom keys and %, shortcuts, hint). Real webview check
       (clipboard events in WebKitGTK). Docs: ARCHITECTURE, STATUS.
@@ -121,3 +121,17 @@ try by the user (`just run`).
 
 - 2026-11-28: drafted with the user's choices (drag selects; drawings selectable; Mara and
   plain-text clipboard). Waiting for approval (`planning.plan_needs_approval`).
+- 2026-11-28: done.
+  - Deviation: the selection stays in `canvas.ts`, because it can't be separated from its
+    gestures and element map; the clipboard is in `clipboard.ts`. Copying runs from the
+    keydown with `execCommand("copy")`, since WebKit may not fire `copy` without a text
+    selection.
+  - Real WebKitGTK (`wk-eval.mjs`, now sending `emulateUserGesture`): Ctrl+C put
+    "alpha\n\nbeta" on the system clipboard (`wl-paste`); Ctrl+D, zoom keys and readout,
+    and the group box all worked.
+  - **User test:** all pastes work (in the same note, and text from another app). The
+    user found that clicking a text box enters editing, so Ctrl+C copied highlighted text
+    only. Fix: with just the caret in a box, Ctrl+C/Ctrl+D act on the whole box and end
+    editing. Ctrl+X is excluded, so a whole box is never cut by surprise. UI test added.
+  - Bug found by the tests: `elBox` crashed when the strokes observer ran before
+    `render()` removed an item deleted in the same transaction. Fixed.
