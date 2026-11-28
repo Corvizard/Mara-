@@ -73,6 +73,34 @@ debug key). Install by opening the file on the phone and allowing "install unkno
 The x86_64 emulator image runs arm64 APKs through translation, so the same file can be
 smoke-tested there first.
 
+## Two packages: mara and mara-sync (plan 0009)
+
+| Package | App | Generated project | Phone APK | Emulator APK |
+|---------|-----|-------------------|-----------|--------------|
+| `org.mara.app` | Mara (local only) | `app/src-tauri/gen/android` | `just apk-test` | `cd app && npx tauri android build --debug --apk --target x86_64` |
+| `org.mara.sync` | Mara Sync | `app/src-tauri/gen/android-sync` | `just apk-sync` → `target/mara-sync-test-arm64.apk` | `just apk-sync-emu` |
+
+- Tauri builds only from `gen/android`, and the CLI refuses a project made for another
+  identifier. `scripts/android-variant.sh` therefore swaps `gen/android-sync` in by rename
+  for mara-sync builds, and a trap always swaps it back. `TAURI_ANDROID_PROJECT_PATH` is
+  *not* read by `tauri android init` (tested 2026-11-28).
+- `just android-prepare` creates both projects if missing and patches them (they're
+  git-ignored, so never edit them by hand):
+  - **mara:** a release-only manifest removes `INTERNET`, so Android enforces the local
+    build's "no network" promise (ADR 0007). Debug builds keep it for the dev server.
+  - **mara-sync:** release builds allow `http://`, so phones can reach a home server
+    (user decision, 2026-11-27).
+- If a build is killed hard (SIGKILL), `gen/android-mara-parked` stays behind. The script
+  refuses to run and prints the two `mv` commands that restore it.
+- Both apps install side by side, each with its own sandbox: notes don't move between them
+  on a phone, except through sync.
+- **Driving the webview on the emulator:** debug builds expose DevTools. Run `adb forward
+  tcp:9333 localabstract:webview_devtools_remote_<pid>` (pid from `adb shell pidof
+  org.mara.sync`), then send raw CDP (`Runtime.evaluate` with `awaitPromise`) to the page
+  target from `http://127.0.0.1:9333/json`. Playwright's `connectOverCDP` fails on Android
+  WebView ("Browser context management is not supported"). The emulator reaches the
+  host's `127.0.0.1` as `10.0.2.2`.
+
 ## Testing with real touch input (no hands needed)
 
 ```bash
@@ -96,7 +124,7 @@ Close the on-screen keyboard (Escape) before tapping elsewhere, or taps land on 
 
 - Notes dir on Android: `app.path().data_dir()` is the app's private data dir, so
   `…/mara/notes` lives inside each app's sandbox. mara and mara-sync are separate apps
-  there, so the "notes carry over" property of ADR 0007 needs an export/import or a shared
-  storage location on Android. To be decided when Android work starts.
+  there, so the "notes carry over" property of ADR 0007 holds only through sync on Android.
+  Export/import is not built yet.
 - Touch: pinch-zoom and pan are implemented with pointer events (`canvas.ts`); text boxes
   are created by double-tap. Needs tuning on a real device.

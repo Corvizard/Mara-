@@ -34,7 +34,7 @@ and `docs/` are the memory. Humans: this is also the fastest way to get oriented
 - Setup: `just setup` · Build: `just build` (mara + mara-sync) / `just build-server` · Test: `just test` (Rust) / `just test-ui` (Playwright, UI) · Lint: `just lint` · Run: `just run` / `just run-sync` · Boundary: `just boundary` · All: `just check`
 - Layout: `crates/mara-core` (format + save/load), `crates/mara-sync`, `crates/mara-server`, `app/` (Tauri 2; `src-tauri/` Rust, `src/` plain TS + Vite)
 - Notes data: `~/.local/share/mara/notes/` on Linux (all builds share it); Android: app sandbox `mara/notes` (`adb exec-out run-as org.mara.app …`)
-- Android: `cd app && npx tauri android build --debug --apk --target x86_64`; emulator AVD `duels_alpha`; see `docs/dev/ANDROID.md`
+- Android: two packages, `org.mara.app` (`just apk-test`) and `org.mara.sync` (`just apk-sync`, emulator `just apk-sync-emu`); mara emulator build `cd app && npx tauri android build --debug --apk --target x86_64`; emulator AVD `duels_alpha`; see `docs/dev/ANDROID.md`
 - Sync dev: `just server` (local mara-server on :8787; `mara-server add-user NAME --data mara-data` reads the password on stdin), `just run-sync`; `MARA_DATA_DIR=<dir>` (debug builds) runs a second instance with its own data. Self-hosting: `docs/SELF_HOSTING.md`
 - GitHub CLI: `gh` in `~/.local/bin` (signed in); `gh run list` shows CI
 - Toolchain: Rust stable 1.100 (Arch `/usr/bin/cargo`; rustup also at `~/.cargo/bin`, not on PATH), Node 24 + npm, Tauri 2.12

@@ -75,6 +75,9 @@ In **Mara Sync**: the **Sync** button (top right) → server address
 **Connect**. Do the same on each device. Notes you already have are uploaded; notes from
 other devices appear.
 
+On Android, install **Mara Sync** (`org.mara.sync`; a separate app from the local-only
+Mara) and connect the same way. It accepts `http://` for a server on your home network.
+
 On an encrypted account, make a recovery code (**Sync → Recovery code**) and write it down.
 After a password change, the other devices stop syncing until you Disconnect and connect
 them again with the new password.

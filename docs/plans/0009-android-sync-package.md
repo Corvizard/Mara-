@@ -1,6 +1,6 @@
 # Plan: mara-sync Android package (`org.mara.sync`)
 
-- status: draft
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-27
 
 ## Goal
@@ -72,21 +72,21 @@ Both packages build from the one codebase with `just` recipes.
 
 ## Steps
 
-- [ ] 1. Probe `TAURI_ANDROID_PROJECT_PATH`; record the result in the Log.
-- [ ] 2. `justfile` (+ `scripts/android-variant.sh` if needed): `android-init-sync`,
+- [x] 1. Probe `TAURI_ANDROID_PROJECT_PATH`; record the result in the Log.
+- [x] 2. `justfile` (+ `scripts/android-variant.sh` if needed): `android-init-sync`,
       `apk-sync`, and a debug x86_64 variant for the emulator.
-- [ ] 3. mara-sync: release cleartext on (in `android-init-sync`).
-- [ ] 4. Emulator check (AVD `duels_alpha`, debug x86_64):
+- [x] 3. mara-sync: release cleartext on (in `android-init-sync`).
+- [x] 4. Emulator check (AVD `duels_alpha`, debug x86_64):
       - both apps installed side by side;
       - mara-sync connects to a `mara-server` on the host (`http://10.0.2.2:8787`),
         encrypted;
       - a note made on the desktop appears on the phone, and an edit on the phone comes
         back;
       - no plaintext in the server's data folder.
-- [ ] 5. mara: remove `INTERNET` from release builds (recipe step plus `apk-test`). Check
+- [x] 5. mara: remove `INTERNET` from release builds (recipe step plus `apk-test`). Check
       with `aapt dump permissions` on the release APK, and that the app still starts and
       saves on the emulator. Separate commit (build: mara).
-- [ ] 6. Build the arm64 test APKs. Docs: ANDROID.md (two packages, recipes), ADR 0007
+- [x] 6. Build the arm64 test APKs. Docs: ANDROID.md (two packages, recipes), ADR 0007
       consequence note, SELF_HOSTING §5 (phone), STATUS.
 
 ## Verification
@@ -110,3 +110,20 @@ Both packages build from the one codebase with `just` recipes.
 
 - 2026-11-27: drafted with the user's choices (http:// allowed in mara-sync; INTERNET
   removed from release mara). Waiting for approval (`planning.plan_needs_approval`).
+- 2026-11-28: approved ("go"). Step 1: `TAURI_ANDROID_PROJECT_PATH` is **not** read by
+  `tauri android init`, which wrote into `gen/android` (mara's project was moved aside
+  first, so nothing was lost). Hence `scripts/android-variant.sh` (swap by rename plus
+  trap). The mara INTERNET removal is in the same script and commit as mara-sync (one
+  prepare step), not a separate commit as planned. Emulator (debug x86_64 mara-sync, driven
+  over adb-forwarded DevTools with raw CDP):
+  - connected to `http://10.0.2.2:8787`, encrypted;
+  - phone note → desktop, and a desktop edit appeared live in the note open on the phone;
+  - no note text in the server's file names or contents.
+  Release arm64 APKs on the emulator (translation):
+  - mara has no INTERNET (aapt and dumpsys); a typed note survived a force-stop and
+    relaunch; no network errors in logcat;
+  - mara-sync (`usesCleartextTraffic` true) synced the desktop's next edit over http by
+    itself on launch.
+  **Bug found and fixed** (`a4552b4`): the title input pushed the header buttons off a
+  phone screen (Sync at 477 px of 412; mara's Page at 417 of 400). `min-width: 0`; a phone UI
+  check now fails without it. Phone test of both APKs pending.

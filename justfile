@@ -45,11 +45,27 @@ run *args:
 
 # Android test APK for a phone: release build (small, fast), arm64, signed with this
 # machine's Android *debug* key (fine for testing, not for publishing) -> target/mara-test-arm64.apk
-apk-test:
+apk-test: android-prepare
     cd app && npx tauri android build --apk --target aarch64
     ~/Android/Sdk/build-tools/36.0.0/zipalign -f -p 4 app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-aligned.apk
     ~/Android/Sdk/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out target/mara-test-arm64.apk target/mara-aligned.apk
     @echo "APK: target/mara-test-arm64.apk"
+
+# Create/patch both generated Android projects: mara (gen/android) and mara-sync (gen/android-sync)
+android-prepare:
+    scripts/android-variant.sh prepare
+
+# mara-sync test APK for a phone (org.mara.sync; installs next to mara)
+apk-sync:
+    scripts/android-variant.sh sync npx tauri android build --apk --target aarch64 --features sync --config src-tauri/tauri.sync.conf.json
+    ~/Android/Sdk/build-tools/36.0.0/zipalign -f -p 4 app/src-tauri/gen/android-sync/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-sync-aligned.apk
+    ~/Android/Sdk/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out target/mara-sync-test-arm64.apk target/mara-sync-aligned.apk
+    @echo "APK: target/mara-sync-test-arm64.apk"
+
+# mara-sync debug APK for the x86_64 emulator
+apk-sync-emu:
+    scripts/android-variant.sh sync npx tauri android build --debug --apk --target x86_64 --features sync --config src-tauri/tauri.sync.conf.json
+    @echo "APK: app/src-tauri/gen/android-sync/app/build/outputs/apk/universal/debug/app-universal-debug.apk"
 
 # Local sync server for development (data in ./mara-data, git-ignored)
 server:

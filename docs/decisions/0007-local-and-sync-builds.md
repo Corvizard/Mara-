@@ -37,7 +37,10 @@ the sync build. Notes carry over without conversion.
 - **Android: two packages** (user decision, 2026-11-20): `org.mara.app` (mara) and
   `org.mara.sync` (mara-sync) ship as separate apps. Tauri generates one Android project per
   app ID (`app/src-tauri/gen/android`), so the mara-sync Android build needs its own
-  generated project; the build step is still to do. Each Android app has its own private
-  storage, so moving notes from one to the other needs export/import (or sync itself).
+  generated project. Each Android app has its own private storage, so moving notes from
+  one to the other needs export/import (or sync itself). Done 2026-11-28 (plan 0009):
+  `gen/android-sync`, `just apk-sync`. The release mara APK drops `INTERNET`, so on Android
+  the OS itself enforces "no networking". Release mara-sync allows `http://` for home
+  servers.
 - `yrs` stays in `mara`: the Yjs document *is* the on-disk format. File compatibility between
   all builds outweighs trimming it from the local build (user decision, 2026-11-20).
