@@ -14,23 +14,70 @@ const notes = new Map(); // id -> Y.Doc
 const blobs = new Map(); // "<note>/<blob>" -> Buffer (like the container's blob records)
 let openId = null;
 let counter = 0;
+// Folders (ADR 0014): a note's folder is meta.folder; empty folders are kept apart.
+const edited = new Map(); // id -> logical edit time (the list sorts by it, newest first)
+let clock = 0;
+const markEdited = (id) => edited.set(id, ++clock);
+const folderOf = (id) => notes.get(id).getMap("meta").get("folder") ?? "";
+const setFolder = (id, f) => {
+  if (f) notes.get(id).getMap("meta").set("folder", f);
+  else notes.get(id).getMap("meta").delete("folder");
+  markEdited(id);
+};
+const emptyFolders = new Set();
+const folderName = (name) => {
+  const n = name.trim();
+  if (!n || n.includes("/")) throw new Error("bad folder name");
+  return n;
+};
 function rust(cmd, args, headers) {
   switch (cmd) {
     case "list_notes":
-      return [...notes].reverse().map(([id, d]) => ({ id, title: d.getMap("meta").get("title") ?? "" }));
+      return [...notes]
+        .map(([id, d]) => ({ id, title: d.getMap("meta").get("title") ?? "", folder: folderOf(id), edited: edited.get(id) ?? 0 }))
+        .sort((a, b) => b.edited - a.edited);
     case "create_note": {
       const id = `n${++counter}`;
       const d = new Y.Doc();
       d.getMap("meta").set("title", args.title);
+      if (args.folder) d.getMap("meta").set("folder", folderName(args.folder));
       notes.set(id, d);
+      markEdited(id);
       return id;
     }
+    case "list_folders":
+      return [...new Set([...emptyFolders, ...[...notes.keys()].map(folderOf).filter(Boolean)])].sort((a, b) =>
+        a.toLowerCase().localeCompare(b.toLowerCase()),
+      );
+    case "create_folder": {
+      const n = folderName(args.name);
+      emptyFolders.add(n);
+      return n;
+    }
+    case "move_note":
+      if (args.id === openId) throw new Error("the open note is moved by the UI");
+      setFolder(args.id, args.folder);
+      return null;
+    case "rename_folder": {
+      const to = folderName(args.to);
+      for (const id of notes.keys()) if (id !== openId && folderOf(id) === args.from) setFolder(id, to);
+      emptyFolders.delete(args.from);
+      emptyFolders.add(to);
+      return to;
+    }
+    case "delete_folder":
+      for (const id of notes.keys()) if (id !== openId && folderOf(id) === args.name) setFolder(id, "");
+      emptyFolders.delete(args.name);
+      return null;
+    case "plugin:window|set_title":
+      return null;
     case "open_note":
       openId = args.id;
       return { bytes: [...Y.encodeStateAsUpdate(notes.get(args.id))] };
     case "apply_update":
       if (headers["note-id"] !== openId) throw new Error("note is not open");
       Y.applyUpdate(notes.get(openId), Uint8Array.from(args));
+      markEdited(openId);
       return null;
     case "add_blob": {
       if (headers["note-id"] !== openId) throw new Error("note is not open");
@@ -309,7 +356,11 @@ check("title survives reopen", (await page.inputValue("#title")) === "Test note"
 await page.click("#new-note");
 await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 2);
 await settle();
-check("new note opens empty", (await page.$$(".item")).length === 0 && (await page.inputValue("#title")) === "");
+{
+  const items = (await page.$$(".item")).length;
+  const title = await page.inputValue("#title");
+  check("new note opens empty", items === 0 && title === "", JSON.stringify({ items, title }));
+}
 await page.click("#notes li:has-text('Test note')");
 await page.waitForSelector(".item");
 check("switching back shows the first note", (await page.inputValue(".item textarea")) === "hello world!");
@@ -413,6 +464,110 @@ await settle();
   await li.hover();
   await li.locator(".delete").click();
   await li.locator(".delete").click();
+  await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
+}
+
+// ---- Note list: folders, search, sort, window title (plan 0010). ----
+{
+  const rows = () =>
+    page.$$eval("#notes li:not([hidden])", (ls) =>
+      ls.map((l) => (l.classList.contains("folder") ? "F:" : "") + (l.querySelector(".name")?.textContent ?? l.textContent)),
+    );
+  const same = async (want) => JSON.stringify(await rows()) === JSON.stringify(want);
+  const testId = [...notes.keys()][0];
+
+  await page.click("#new-folder");
+  await page.fill("#notes .folder-name", "Work");
+  await page.press("#notes .folder-name", "Enter");
+  await page.waitForSelector("#notes li.folder[data-folder='Work']");
+  check("an empty new folder is listed", (await rows())[0] === "F:Work");
+
+  // "+" on a folder makes a note in it and opens it.
+  const work = page.locator("#notes li.folder[data-folder='Work']");
+  await work.hover();
+  await work.locator(".add").click();
+  await settle();
+  await page.fill("#title", "Plan");
+  await settle();
+  const planId = [...notes.keys()].at(-1);
+  check("a note made in a folder lives there", folderOf(planId) === "Work");
+  check("the window title follows the note", (await page.title()) === "Plan — Mara", await page.title());
+  check("folders list their notes, then top-level notes", await same(["F:Work", "Plan", "Test note"]), JSON.stringify(await rows()));
+
+  // Search narrows by title and by folder name.
+  await page.fill("#search", "test");
+  check("search filters by title", await same(["Test note"]), JSON.stringify(await rows()));
+  await page.fill("#search", "work");
+  check("search matches folder names", await same(["F:Work", "Plan"]), JSON.stringify(await rows()));
+  await page.fill("#search", "zzz");
+  check("search says when nothing matches", (await rows())[0] === "No matching notes");
+  await page.fill("#search", "");
+
+  // "Move to…" moves a closed note (Rust) and the open note (its document).
+  const testRow = page.locator("#notes li.note:has-text('Test note')");
+  await testRow.hover();
+  await testRow.locator(".move").click();
+  await page.click("#notes .move-menu button:has-text('Work')");
+  await settle();
+  check("the menu moves a closed note", folderOf(testId) === "Work");
+  const planRow = page.locator("#notes li.note:has-text('Plan')");
+  await planRow.hover();
+  await planRow.locator(".move").click();
+  await page.click("#notes .move-menu button:has-text('Top level')");
+  await settle();
+  check("the menu moves the open note through its document", folderOf(planId) === "");
+
+  // Drag a note onto a folder.
+  await page.locator("#notes li.note:has-text('Plan')").dragTo(page.locator("#notes li.folder[data-folder='Work']"));
+  await settle();
+  check(
+    "dragging onto a folder moves the note",
+    folderOf(planId) === "Work",
+    JSON.stringify({ plan: folderOf(planId), test: folderOf(testId), rows: await rows() }),
+  );
+
+  // Collapsing hides a folder's notes.
+  await page.click("#notes li.folder[data-folder='Work'] .twisty");
+  check("a collapsed folder hides its notes", await same(["F:Work"]), JSON.stringify(await rows()));
+  await page.click("#notes li.folder[data-folder='Work'] .twisty");
+
+  // Renaming moves every note, the open one included.
+  await page.dblclick("#notes li.folder[data-folder='Work'] .name");
+  await page.fill("#notes .folder-name", "Home");
+  await page.press("#notes .folder-name", "Enter");
+  await page.waitForSelector("#notes li.folder[data-folder='Home']");
+  await settle();
+  check("renaming a folder moves all its notes", folderOf(planId) === "Home" && folderOf(testId) === "Home");
+
+  // An edit moves a note to the top of its list.
+  await page.click("#notes li.note:has-text('Test note')");
+  await page.waitForSelector(".item");
+  await page.fill("#title", "Test note!");
+  await settle();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.click("#new-folder"); // any refresh of the list: cancel the new folder at once
+  await page.press("#notes .folder-name", "Escape");
+  await settle();
+  check("the last edited note comes first", await same(["F:Home", "Test note!", "Plan"]), JSON.stringify(await rows()));
+  await page.fill("#title", "Test note");
+  await settle();
+
+  // Deleting a folder keeps its notes (they move to the top level).
+  const home = page.locator("#notes li.folder[data-folder='Home']");
+  await home.hover();
+  await home.locator(".delete").click();
+  await home.locator(".delete").click();
+  await settle();
+  check(
+    "deleting a folder keeps its notes",
+    notes.size === 2 && folderOf(planId) === "" && folderOf(testId) === "" && !(await page.$("#notes li.folder")),
+  );
+
+  // Leave one note for the phone section.
+  const plan = page.locator("#notes li.note:has-text('Plan')");
+  await plan.hover();
+  await plan.locator(".delete").click();
+  await plan.locator(".delete").click();
   await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
 }
 

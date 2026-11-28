@@ -15,7 +15,7 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 
 | Component | Path | Responsibility |
 |-----------|------|----------------|
-| Rust core (`mara`) | `crates/mara-core` (`lib.rs` Note, `container.rs` file format, `file.rs` NoteFile, `store.rs` NoteStore) | Note format (Yjs doc + blobs in an append-only container, ADR 0009), saving and loading, notes directory |
+| Rust core (`mara`) | `crates/mara-core` (`lib.rs` Note, `container.rs` file format, `file.rs` NoteFile, `store.rs` NoteStore) | Note format (Yjs doc + blobs in an append-only container, ADR 0009), saving and loading, notes directory with the note-list cache `index.tsv` and folders (ADR 0014) |
 | App shell (Rust) | `app/src-tauri/src/` (`notes.rs`: commands, autosave, `mara://` image handler) | Holds the open note's yrs copy and file; appends edits; serves images. Feature `sync` + `tauri.sync.conf.json` make it `mara-sync` |
 | Canvas UI | `app/src/` (`doc.ts`, `canvas.ts`, `text.ts`, `ink.ts`, `images.ts`, `page.ts`, `sidebar.ts`, `tools.ts`, `main.ts`) | Live Yjs doc, rendering, input, optional page size (ADR 0012); plain TS, no framework |
 | Sync client (`mara-sync`, feature `sync`) | `crates/mara-sync` (`keys`, `proto`, `client`, `engine`), `app/src-tauri/src/sync.rs`, `app/src/sync/` | Login keys and master key (`keys`), plain/encrypted wire form (`codec`), HTTP client, pull/push engine in server IDs (ADR 0010, 0011), sync thread + settings UI; absent from `mara` (ADR 0007, `just boundary`) |
@@ -37,7 +37,7 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 ## Invariants and gotchas
 
 - On encrypted targets the host sees only ciphertext, including names and structure (ADR 0003); encryption is optional per target, keys come from the login password (ADR 0006).
-- Notes live in `<data dir>/mara/notes/<id>.mara` for every build (not per-app-ID dirs). IDs are lowercase alphanumerics only (path-safe).
+- Notes live in `<data dir>/mara/notes/<id>.mara` for every build (not per-app-ID dirs). IDs are lowercase alphanumerics only (path-safe). Folders are `meta.folder` inside each note, not directories; `index.tsv` (rebuildable cache, validated by file size and mtime) and `folders.txt` (empty folders, local) sit beside the notes (ADR 0014).
 - Undo is per action: finished actions call `NoteDoc.endStep()`; only typing groups (Yjs captures 500 ms).
 - Note files: `"MARA"` + records (Yjs updates, SHA-256-addressed blobs); torn tails ignored; compaction on open (ADR 0009).
 - Each note file is self-contained: one Yjs update, written atomically (temp file + rename) by `mara_core::Note::save`.

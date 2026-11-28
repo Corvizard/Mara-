@@ -67,24 +67,57 @@ body.no-sidebar #sidebar {
   display: none;
 }
 
-#new-note {
-  margin: 10px;
+#side-actions {
+  display: flex;
+  gap: 4px;
+  margin: 10px 10px 6px;
+}
+
+#new-note,
+#new-folder {
   padding: 8px;
   border-radius: 6px;
   text-align: left;
   color: var(--muted);
 }
 
-#new-note:hover {
+#new-note {
+  flex: 1;
+}
+
+#new-note:hover,
+#new-folder:hover {
   color: var(--fg);
   background: var(--bg);
 }
 
+#search {
+  margin: 0 10px 8px;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+}
+
+#search:focus {
+  border-color: var(--accent);
+}
+
 #notes {
+  flex: 1;
   list-style: none;
   margin: 0;
-  padding: 0 6px;
+  padding: 0 6px 12px;
   overflow-y: auto;
+}
+
+#notes.drop-target {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  border-radius: 6px;
 }
 
 #notes li {
@@ -93,6 +126,10 @@ body.no-sidebar #sidebar {
   padding: 6px 8px;
   border-radius: 6px;
   cursor: pointer;
+}
+
+#notes li[hidden] {
+  display: none;
 }
 
 #notes li:hover {
@@ -111,22 +148,102 @@ body.no-sidebar #sidebar {
   text-overflow: ellipsis;
 }
 
-#notes .delete {
+#notes .delete,
+#notes .move,
+#notes .add {
   visibility: hidden;
   color: var(--muted);
   padding: 0 4px;
 }
 
 #notes li:hover .delete,
+#notes li:hover .move,
+#notes li:hover .add,
 #notes .delete.armed {
   visibility: visible;
 }
 
-/* Touch screens have no hover: show delete on the open note. */
+#notes .move:hover,
+#notes .add:hover {
+  color: var(--fg);
+}
+
+/* Touch screens have no hover: show the buttons on the open note and on folders. */
 @media (hover: none) {
-  #notes li.active .delete {
+  #notes li.active .delete,
+  #notes li.active .move,
+  #notes li.folder .add {
     visibility: visible;
   }
+}
+
+#notes li.in-folder {
+  padding-left: 26px;
+}
+
+#notes li.folder {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+#notes li.folder .twisty {
+  width: 14px;
+  flex: none;
+}
+
+#notes li.folder .count {
+  margin: 0 4px;
+  font-weight: 400;
+  font-size: 12px;
+}
+
+#notes li.folder.drop-target {
+  background: var(--bg);
+  box-shadow: inset 0 0 0 2px var(--accent);
+}
+
+#notes li.folder.editing {
+  padding: 2px 4px;
+}
+
+#notes .folder-name {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 6px;
+  font: inherit;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--accent);
+  border-radius: 4px;
+  outline: none;
+}
+
+#notes li.move-menu {
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 4px 18px;
+  padding: 6px;
+  cursor: default;
+  background: var(--bg);
+  border: 1px solid var(--line);
+}
+
+#notes li.move-menu button {
+  padding: 3px 8px;
+  border-radius: 4px;
+  font-size: 12px;
+  border: 1px solid var(--line);
+}
+
+#notes li.move-menu button:disabled {
+  opacity: 0.45;
+}
+
+#notes li.empty {
+  color: var(--muted);
+  font-size: 13px;
+  cursor: default;
 }
 
 #notes .delete.armed {

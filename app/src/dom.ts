@@ -15,3 +15,13 @@ export const isTyping = (): boolean => {
   const el = document.activeElement;
   return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
 };
+
+let toastTimer = 0;
+/** A short message at the bottom of the canvas (errors the user should see). */
+export function toast(message: string): void {
+  const t = $("toast");
+  t.textContent = message;
+  t.classList.add("show");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => t.classList.remove("show"), 4000);
+}

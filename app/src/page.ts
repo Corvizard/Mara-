@@ -1,7 +1,7 @@
 // The "Page" panel: give the open note a fixed page size, or make it infinite (plan 0007).
-import { fitView, outsideCount, toast } from "./canvas";
+import { fitView, outsideCount } from "./canvas";
 import type { NoteDoc, Page } from "./doc";
-import { $ } from "./dom";
+import { $, toast } from "./dom";
 
 const panel = $("page-panel");
 const wIn = $<HTMLInputElement>("page-w");

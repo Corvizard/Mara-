@@ -58,6 +58,16 @@ export class NoteDoc {
     this.meta.set("title", value);
   }
 
+  /** The note's folder, "" for the top level (ADR 0014). Like the title, not undoable. */
+  get folder(): string {
+    return (this.meta.get("folder") as string | undefined) ?? "";
+  }
+
+  set folder(value: string) {
+    if (value) this.meta.set("folder", value);
+    else this.meta.delete("folder");
+  }
+
   /** Fixed page size in canvas units (top-left at 0, 0), or null for the infinite canvas.
    *  Kept in `meta`, so it isn't undoable (plan 0007). */
   get page(): Page | null {

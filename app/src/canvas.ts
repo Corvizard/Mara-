@@ -2,7 +2,7 @@
 // Mechanics adapted from cavnit's controller canvas.
 import * as Y from "yjs";
 import type { Item, NoteDoc, Page } from "./doc";
-import { $, isTyping, narrow, uid } from "./dom";
+import { $, isTyping, narrow, toast, uid } from "./dom";
 import { attachInk, inkDown, inkMove, inkUp } from "./ink";
 import { autosize, bindText } from "./text";
 import { tools } from "./tools";
@@ -339,15 +339,6 @@ function inkPoint(e: PointerEvent): Point {
 function viewCenter(): Point {
   const r = surface.getBoundingClientRect();
   return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
-}
-
-let toastTimer = 0;
-export function toast(message: string): void {
-  const t = $("toast");
-  t.textContent = message;
-  t.classList.add("show");
-  clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => t.classList.remove("show"), 4000);
 }
 
 function createText(p: Point): void {

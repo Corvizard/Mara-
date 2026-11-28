@@ -9,7 +9,11 @@
   </head>
   <body>
     <aside id="sidebar">
-      <button id="new-note" type="button">+ New note</button>
+      <div id="side-actions">
+        <button id="new-note" type="button">+ New note</button>
+        <button id="new-folder" type="button" title="New folder">+ Folder</button>
+      </div>
+      <input id="search" type="search" placeholder="Search notes" spellcheck="false" />
       <ul id="notes"></ul>
     </aside>
     <div id="main">

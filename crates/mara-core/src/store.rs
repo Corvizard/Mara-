@@ -378,7 +378,9 @@ impl NoteStore {
 
     fn write_empty_folders(&self, names: &[String]) -> Result<(), Error> {
         let mut text = names.join("\n");
-        text.push('\n');
+        if !text.is_empty() {
+            text.push('\n');
+        }
         write_atomic(&self.dir.join(FOLDERS), text.as_bytes())
     }
 

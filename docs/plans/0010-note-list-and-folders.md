@@ -1,6 +1,6 @@
 # Plan: note list and folders
 
-- status: draft
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-28
 
 ## Goal
@@ -84,21 +84,21 @@ file's mtime. Writes are atomic. If the cache is deleted, the next list rebuilds
 
 ## Steps
 
-- [ ] 1. ADR 0014 (folders in note meta; index cache). `mara-core`: `NoteInfo` gains
+- [x] 1. ADR 0014 (folders in note meta; index cache). `mara-core`: `NoteInfo` gains
       `folder`, `edited`. `store.rs`: `index.json` cache with validation, `list` sorted by
       `edited`, `mark_edited`, `set_folder`, folder list including empty ones. Unit
       tests: cache hit without loading, invalidation on outside change, rebuild after
       deletion, sorting, compaction doesn't count as an edit.
-- [ ] 2. `notes.rs` + `engine.rs`: record `edited` on local and remote appends; commands
+- [x] 2. `notes.rs` + `engine.rs`: record `edited` on local and remote appends; commands
       `move_note`, `list_folders`, `create_folder`, `rename_folder`, `delete_folder`;
       `list_notes` returns `folder` and `edited`.
-- [ ] 3. Sidebar UI: search, folder rows, move (drag and menu), rename and delete;
+- [x] 3. Sidebar UI: search, folder rows, move (drag and menu), rename and delete;
       `index.html`, `styles.css`. Window title, plus the `core:window:allow-set-title`
       capability.
-- [ ] 4. Tests: UI tests (search, create and collapse a folder, move by drag and menu,
+- [x] 4. Tests: UI tests (search, create and collapse a folder, move by drag and menu,
       delete a folder keeps its notes, sort after an edit). A mara-sync two-device test:
       a folder move syncs, and on an encrypted server no folder name is visible.
-- [ ] 5. Real webview check (`scripts/dev/wk-eval.mjs`). Docs: ARCHITECTURE, plan 0004
+- [x] 5. Real webview check (`scripts/dev/wk-eval.mjs`). Docs: ARCHITECTURE, plan 0004
       note (superseded row), STATUS.
 
 ## Verification
@@ -122,3 +122,23 @@ before and after. Expectation (*hypothesis*): it drops from loading every file t
 ## Log
 
 - 2026-11-28: drafted. Waiting for approval (`planning.plan_needs_approval`).
+- 2026-11-28: approved ("go"), recommended answers: one folder level; empty folders local-only until they hold a note; search by title and folder name only.
+- 2026-11-28: done.
+  - Deviation: the cache is `index.tsv`, not JSON, because `mara-core` has no serde and a
+    tab-separated file needs no new dependency. `create(title)` stays; `create_in(title,
+    folder)` was added.
+  - Timing (`store.rs` `bench_list`, release, 200 notes with 300 edits each): **44 ms →
+    0.36 ms** per list. Correction: `Note::load` never read image bytes, so the old cost was
+    replaying histories, not loading images.
+  - Bugs found by the new tests and fixed:
+    - (a) `getCurrentWindow()` throws synchronously outside Tauri, which aborted opening a
+      note. Now guarded.
+    - (b) After moving the open note, the list reloaded before Rust had the change: a stale
+      folder, and drops treated as no-ops. Now awaits `NoteDoc.flushed()`.
+    - (c) Collapsing redrew the list, so a double-click never reached the folder name and
+      rename failed. Now toggles in place.
+  - Real webview (`scripts/dev/wk-eval.mjs`): create folder, + note in folder, menu move
+    (closed and open note), rename (double-click), delete (notes kept), the `set_title`
+    permission, and `index.tsv` on disk all checked.
+  - Two-device tests: folder moves sync; the name is visible on a plain server and hidden
+    on an encrypted one.

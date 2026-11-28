@@ -45,6 +45,8 @@ snapshot just start from it.
 | Blob ID | SHA-256 of bytes | HMAC-SHA-256 of bytes with a key derived from the master key (plain hashes would reveal identical files) |
 | Note IDs on server | the note's ID | random opaque ID |
 | Folder tree | mirrored as real directories (`<user>/<folders>/<note>`) | **hidden**: a per-user encrypted **index note** (itself a Yjs doc) maps opaque IDs to titles and folders; the server sees a flat list |
+
+_Superseded 2026-11-28 by ADR 0014: a note's folder is `meta.folder` inside the note, so both target kinds store notes flat and no index note exists._
 | Server can read notes | yes (self-hoster's choice) | no |
 
 Both kinds use the same protocol; on encrypted targets the server never learns what it stores.

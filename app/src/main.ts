@@ -1,4 +1,5 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { attachCanvas, canvasKey, deleteSelected, fitView } from "./canvas";
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
@@ -12,6 +13,23 @@ const LAST = "mara.lastNote";
 
 let current: NoteDoc | null = null;
 let opening: Promise<void> = Promise.resolve();
+
+const APP_NAME = import.meta.env.VITE_MARA_SYNC ? "Mara Sync" : "Mara";
+
+/** The window (and taskbar) shows the open note: "Groceries — Mara". */
+function showTitle(title: string): void {
+  const text = `${title || "Untitled"} — ${APP_NAME}`;
+  document.title = text;
+  // Never let the window title stop a note from opening: outside Tauri (tests) the window
+  // API throws synchronously, and inside it the call can be refused.
+  try {
+    getCurrentWindow()
+      .setTitle(text)
+      .catch(() => {});
+  } catch {
+    /* no Tauri window */
+  }
+}
 
 function remember(id: string): void {
   try {
@@ -42,10 +60,14 @@ function openNote(id: string): Promise<void> {
     current = note;
     attachCanvas(note);
     titleInput.value = note.title;
-    // The title can change without typing here (another device, in mara-sync).
-    note.meta.observe(() => {
+    showTitle(note.title);
+    // The title and folder can change without typing here (another device, in mara-sync;
+    // a folder move from the note list).
+    note.meta.observe((e) => {
       if (document.activeElement !== titleInput) titleInput.value = note.title;
       setSidebarTitle(note.id, note.title);
+      showTitle(note.title);
+      if (e.keysChanged.has("folder")) void note.flushed().then(refreshSidebar);
     });
     setActive(id);
     remember(id);
@@ -58,6 +80,7 @@ titleInput.addEventListener("input", () => {
   if (!current) return;
   current.title = titleInput.value;
   setSidebarTitle(current.id, titleInput.value);
+  showTitle(titleInput.value);
 });
 titleInput.addEventListener("keydown", (e) => {
   if (e.key === "Enter") titleInput.blur();
@@ -133,7 +156,7 @@ async function start(): Promise<void> {
   initEditButtons();
   initPage(() => current);
   initSidebarDismiss();
-  initSidebar((id) => void openNote(id), (id) => void afterDelete(id));
+  initSidebar({ open: (id) => void openNote(id), afterDelete: (id) => void afterDelete(id), current: () => current });
   let notes = await refreshSidebar();
   if (!notes.length) {
     await createNote();
