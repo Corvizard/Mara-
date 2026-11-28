@@ -1,20 +1,21 @@
 # Status
 
-_Last updated: 2026-11-27 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
+- Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
-- Broken / known issues: mara-sync Android package not built yet (decided: two packages, ADR 0007). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
+- Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
-  1. User's phone test of APK v3 (`target/mara-test-arm64.apk`, 2026-11-26: page size, fit, plus the still-untested twist and two-finger pan on real hardware).
-  2. mara-sync Android package (second generated project).
-  3. Folders (brings the encrypted index note).
+  1. User's phone test of both APKs (built 2026-11-28): page size, fit, twist and two-finger pan on real hardware; mara-sync connecting to a home server over http.
+  2. Folders (brings the encrypted index note).
 
 ## Start here
 
+- `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
 - `docs/decisions/0013-password-recovery-compaction.md`; `docs/plans/0008-sync-phase3.md` (Log).
 - `app/src-tauri/src/sync.rs` (`sync_change_password`, `sync_new_recovery_code`, `sync_recover`, `AppLocal::snapshot`), `app/src/sync/panel.ts` (`subview`, `show*`).
 - `docs/decisions/0012-page-size.md`; `app/src/canvas.ts` "page" section (`clampItem`, `fitView`, `applyPage`), `app/src/page.ts`.
@@ -25,12 +26,21 @@ _Last updated: 2026-11-27 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- Phone feedback on test APK v3 (built 2026-11-26, not yet sent).
+- Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-28 (Android sync package): Claude Code / claude-opus-5-5
+
+- Did (builds: mara-sync, mara): plan 0009 done. `org.mara.sync` package through `scripts/android-variant.sh` (second generated project swapped in by rename) and `just apk-sync` / `apk-sync-emu`. Release mara drops INTERNET; release mara-sync allows http. Phone header fix `a4552b4` (the title pushed the buttons off screen, in both builds). Commits `a4552b4`, `ece2537`.
+- Verified: `just check` passes. Emulator: both packages installed; encrypted sync over `http://10.0.2.2` both ways with a desktop instance; no plaintext on the server; release mara runs and saves without INTERNET; release mara-sync synced over http on launch. Not verified: real phone hardware.
+- Next step: Next-up item 1 (send both APKs); then plan Folders (Next-up item 2; start from `docs/PROJECT.md` goals).
+- Pointers: `scripts/android-variant.sh` (`prepare`, `sync`), `justfile` (`android-prepare`, `apk-sync`), `docs/dev/ANDROID.md` "Two packages".
+- KB: added `tauri-2-apps.md` "Two Android packages (identifiers) from one Tauri app" and "Drive an Android WebView (debug build) from the host".
+- Gotchas: `TAURI_ANDROID_PROJECT_PATH` is not read by `tauri android init`. Playwright `connectOverCDP` fails on Android WebView (use raw CDP). A hard-killed swap leaves `gen/android-mara-parked`; the script prints the fix.
 
 ### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
 
