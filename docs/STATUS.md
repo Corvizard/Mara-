@@ -15,7 +15,7 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
-  3. Text styling, whole box: font, size, color, alignment, bold/italic/underline. Then **inline rich text** as its own plan (dependency + ADR).
+  3. Text styling, whole box (`docs/plans/0012-text-styling.md`, draft): font, size, color, alignment, bold/italic/underline. Then **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging: installable Linux and Windows builds, CI release job (mara and mara-sync).
   5. Windows check (needs the user's Windows machine).
   6. Text on a path (luxury): a bend handle that arcs a text box (to a circle); draw-a-path later.
