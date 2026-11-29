@@ -442,6 +442,30 @@ header {
   display: none;
 }
 
+/* Rotate handle of a group selection (plan 0015), like a single item's. */
+#sel-rotate {
+  position: absolute;
+  left: 50%;
+  top: calc(-26px * var(--inv, 1));
+  width: calc(12px * var(--inv, 1));
+  height: calc(12px * var(--inv, 1));
+  margin-left: calc(-6px * var(--inv, 1));
+  border-radius: 50%;
+  border: calc(2px * var(--inv, 1)) solid var(--accent);
+  background: var(--bg);
+  cursor: grab;
+  pointer-events: auto;
+}
+
+@media (pointer: coarse) {
+  #sel-rotate {
+    top: calc(-34px * var(--inv, 1));
+    width: calc(22px * var(--inv, 1));
+    height: calc(22px * var(--inv, 1));
+    margin-left: calc(-11px * var(--inv, 1));
+  }
+}
+
 #ink path.selected {
   filter: drop-shadow(0 0 calc(2px * var(--inv, 1)) var(--accent));
 }

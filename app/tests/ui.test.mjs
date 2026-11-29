@@ -1012,6 +1012,66 @@ await settle();
     const [r2, , b2] = await pixel(cx, cy);
     check("…also after the image is moved (raised)", r2 > 200 && b2 < 80, JSON.stringify([r2, b2]));
 
+    // Rotate a selection (plan 0015): Ctrl+A, then a quarter turn on the selection's handle.
+    {
+      const stroke = () => cur().getArray("strokes").get(0);
+      const img = () => itemsOf(cur()).find((m) => m.get("kind") === "image");
+      const p0 = [...stroke().points];
+      const at0 = [img().get("x"), img().get("y"), img().get("w"), img().get("h")];
+      await page.mouse.click(sb.x + 40, sb.y + 40); // focus the canvas, nothing selected
+      await page.keyboard.press("Control+a");
+      await page.waitForSelector("#sel-rotate", { state: "visible" });
+      const turnBy = async (quarters) => {
+        const bb = await (await page.$("#sel-box")).boundingBox();
+        const hb = await (await page.$("#sel-rotate")).boundingBox();
+        const cx = bb.x + bb.width / 2;
+        const cy = bb.y + bb.height / 2;
+        const hx = hb.x + hb.width / 2;
+        const hy = hb.y + hb.height / 2;
+        const r = Math.hypot(hx - cx, hy - cy);
+        const a0 = Math.atan2(hy - cy, hx - cx);
+        await page.mouse.move(hx, hy);
+        await page.mouse.down();
+        for (let i = 1; i <= 9; i++) {
+          const a = a0 + (i / 9) * quarters * (Math.PI / 2);
+          await page.mouse.move(cx + r * Math.cos(a), cy + r * Math.sin(a));
+        }
+        await page.mouse.up();
+        await settle();
+      };
+      await turnBy(1);
+      const p1 = stroke().points;
+      // The stroke was horizontal: a quarter turn makes it vertical (same x, spread in y).
+      const xs = p1.filter((_, k) => k % 2 === 0);
+      const ys = p1.filter((_, k) => k % 2 === 1);
+      check(
+        "the selection's rotate handle turns a drawing a quarter",
+        Math.max(...xs) - Math.min(...xs) < 2 && Math.max(...ys) - Math.min(...ys) > 100,
+        JSON.stringify(p1.slice(0, 6)),
+      );
+      const [x0, y0, w0, h0] = at0;
+      // The offset from the image's centre to the drawing's centre turns by 90° too.
+      const mid = (pts) => [
+        (Math.min(...pts.filter((_, k) => k % 2 === 0)) + Math.max(...pts.filter((_, k) => k % 2 === 0))) / 2,
+        (Math.min(...pts.filter((_, k) => k % 2 === 1)) + Math.max(...pts.filter((_, k) => k % 2 === 1))) / 2,
+      ];
+      const v0 = [mid(p0)[0] - (x0 + w0 / 2), mid(p0)[1] - (y0 + h0 / 2)];
+      const v1 = [mid(p1)[0] - (img().get("x") + w0 / 2), mid(p1)[1] - (img().get("y") + h0 / 2)];
+      check("…and the image with it", img().get("r") === 90, String(img().get("r")));
+      check(
+        "…around one centre (the image keeps its place relative to the drawing)",
+        Math.abs(v1[0] + v0[1]) < 3 && Math.abs(v1[1] - v0[0]) < 3,
+        JSON.stringify({ v0, v1 }),
+      );
+      await page.click("#undo");
+      await settle();
+      check(
+        "one undo turns the whole selection back",
+        JSON.stringify(stroke().points) === JSON.stringify(p0) && !img().get("r") && img().get("x") === x0 && img().get("y") === y0,
+      );
+      await page.keyboard.press("Escape");
+    }
+
     // In text mode the picker colours the selected text.
     await page.mouse.dblclick(sb.x + 120, sb.y + sb.height - 200);
     await page.keyboard.type("custom");
@@ -1096,6 +1156,33 @@ check("phone: tapping outside closes the note list", await isSidebarHidden());
 await settle();
 check("phone: two-finger twist on an item rotates it (90°)", textItem().get("r") === 90, String(textItem().get("r")));
 check("phone: twisting doesn't move the item", (await phone.getAttribute(".item:not(.image)", "style")).includes("rotate(90deg)"));
+
+// Two fingers starting on a drawing twist it (plan 0015).
+{
+  const strokes = firstNote().getArray("strokes");
+  const p0 = JSON.stringify(strokes.get(0)?.points);
+  const [ax, ay] = await phone.evaluate(() => {
+    const p = document.querySelector("#ink path:not(#ink-live)");
+    const pt = p.getPointAtLength(p.getTotalLength() / 2);
+    const m = p.getScreenCTM();
+    return [pt.x * m.a + m.e, pt.y * m.d + m.f];
+  });
+  const at = (a) => [ax + 100 * Math.cos(a), ay + 100 * Math.sin(a)];
+  await touch("touchStart", [[ax, ay]]);
+  await touch("touchStart", [[ax, ay], at(Math.PI / 2)]);
+  for (let i = 1; i <= 9; i++) await touch("touchMove", [[ax, ay], at(Math.PI / 2 + (i / 9) * (Math.PI / 2))]);
+  await touch("touchEnd", []);
+  await settle();
+  const p1 = strokes.get(0)?.points ?? [];
+  check(
+    "phone: two-finger twist on a drawing turns it",
+    strokes.length === 1 && JSON.stringify(p1) !== p0 && p1.length === JSON.parse(p0).length,
+    `${p0} → ${JSON.stringify(p1)}`,
+  );
+  await phone.click("#undo");
+  await settle();
+  check("phone: …and undo turns it back", JSON.stringify(strokes.get(0)?.points) === p0);
+}
 
 // Two fingers on empty canvas pan (no zoom when their distance stays the same).
 const viewOf = async () => {

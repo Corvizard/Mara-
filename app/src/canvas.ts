@@ -10,7 +10,9 @@ import {
   inkMove,
   inkUp,
   markStrokes,
+  previewRotateStrokes,
   previewStrokes,
+  rotateStrokes,
   shiftStrokes,
   strokeAt,
   strokeBox,
@@ -262,7 +264,9 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   const rotate = document.createElement("div");
   rotate.className = "rotate";
   rotate.title = "Rotate (Shift: 15° steps)";
+  handle.title = "Resize";
   if (m.get("kind") === "image") {
+    handle.title = "Resize (Shift: stretch freely)";
     el.classList.add("image");
     const img = document.createElement("img");
     img.draggable = false;
@@ -778,6 +782,18 @@ type Gesture =
   | { kind: "rotate"; id: string; el: HTMLDivElement; cx: number; cy: number; a0: number; r0: number }
   /** Bend handle (plan 0014): dragging up or down along the item's own axis bends it. */
   | { kind: "bend"; id: string; el: HTMLDivElement; start: Point; b0: number; rad: number; k: number }
+  /** A group selection turned by its rotate handle, or by two fingers (plan 0015). */
+  | {
+      kind: "turn";
+      parts: { id: string; el: HTMLDivElement; cx: number; cy: number; w: number; h: number; r0: number }[];
+      strokes: Set<string>;
+      /** Centre of the selection, in canvas and in screen coordinates. */
+      pivot: Point;
+      scr: Point;
+      a0: number;
+      twist: boolean;
+      deg: number;
+    }
   /** Two fingers that started on an item: the angle between them turns it. */
   | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number }
   /** Several elements (or a stroke) dragged together (plan 0011). */
@@ -809,6 +825,50 @@ function pinchState(): { mid: Point; dist: number; angle: number } {
     dist: Math.hypot(a.x - b.x, a.y - b.y) || 1,
     angle: Math.atan2(b.y - a.y, b.x - a.x),
   };
+}
+
+/** Start turning the selection: from the pointer's angle around its centre (handle), or
+ *  from the two fingers' angle (twist). */
+function startTurn(at: Point | null): Gesture | null {
+  const b = selectionBounds();
+  if (!b || !note) return null;
+  const n = note;
+  const { items, strokes } = selectedParts();
+  const parts = items.flatMap((id) => {
+    const rec = els.get(id);
+    const m = n.items.get(id);
+    if (!rec || !m) return [];
+    const w = rec.el.offsetWidth;
+    const h = rec.el.offsetHeight;
+    return [{ id, el: rec.el, cx: (m.get("x") as number) + w / 2, cy: (m.get("y") as number) + h / 2, w, h, r0: rotationOf(m) }];
+  });
+  for (const p of parts) dragging.add(p.id);
+  const r = selBox.getBoundingClientRect();
+  const scr = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
+  const a0 = at ? Math.atan2(at.y - scr.y, at.x - scr.x) : pinchState().angle;
+  return { kind: "turn", parts, strokes, pivot: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, scr, a0, twist: !at, deg: 0 };
+}
+
+/** Where a point at (x, y) lands when turned `deg` degrees around `c`. */
+function turned(x: number, y: number, c: Point, deg: number): Point {
+  const a = (deg * Math.PI) / 180;
+  const dx = x - c.x;
+  const dy = y - c.y;
+  return { x: c.x + dx * Math.cos(a) - dy * Math.sin(a), y: c.y + dx * Math.sin(a) + dy * Math.cos(a) };
+}
+
+/** Show the selection turned (nothing saved until the gesture ends). */
+function previewTurn(g: Extract<Gesture, { kind: "turn" }>, deg: number): void {
+  g.deg = deg;
+  for (const p of g.parts) {
+    const c = turned(p.cx, p.cy, g.pivot, deg);
+    p.el.style.left = `${c.x - p.w / 2}px`;
+    p.el.style.top = `${c.y - p.h / 2}px`;
+    const r = p.r0 + deg;
+    p.el.style.transform = r % 360 ? `rotate(${r}deg)` : "";
+  }
+  previewRotateStrokes(g.strokes, deg, g.pivot);
+  selBox.style.transform = deg ? `rotate(${deg}deg)` : "";
 }
 
 function endGesture(cancelled: boolean): void {
@@ -862,6 +922,27 @@ function endGesture(cancelled: boolean): void {
       position(g.el, m);
       if (!g.moved) textareaOf(g.id)?.focus(); // a click (no drag) edits the text
     }
+  }
+  if (g.kind === "turn") {
+    previewRotateStrokes(g.strokes, 0, g.pivot);
+    selBox.style.transform = "";
+    if (!cancelled && g.deg) {
+      // One transaction: one saved update and one undo step for everything turned.
+      n.doc.transact(() => {
+        for (const p of g.parts) {
+          const m = n.items.get(p.id);
+          if (!m) continue;
+          const c = turned(p.cx, p.cy, g.pivot, g.deg);
+          m.set("x", Math.round(c.x - p.w / 2));
+          m.set("y", Math.round(c.y - p.h / 2));
+          m.set("r", snapAngle(p.r0 + g.deg));
+        }
+        rotateStrokes(g.strokes, g.deg, g.pivot);
+      });
+      n.endStep();
+    }
+    render(); // back to the stored positions if nothing changed
+    showSelection();
   }
   if (g.kind === "rotate" || g.kind === "twist") {
     const m = n.items.get(g.id);
@@ -919,6 +1000,12 @@ surface.addEventListener("pointerdown", (e) => {
       dragging.add(first.id);
       return;
     }
+    if (first?.kind === "group" && !first.moved) {
+      // Two fingers on a selected group (or drawing) turn it.
+      previewStrokes(first.strokes, 0, 0);
+      gesture = startTurn(null);
+      return;
+    }
     // Otherwise two fingers pan and zoom the canvas.
     endGesture(true);
     const { mid, dist } = pinchState();
@@ -945,6 +1032,11 @@ surface.addEventListener("pointerdown", (e) => {
     return;
   }
 
+  if (target.id === "sel-rotate") {
+    e.preventDefault();
+    gesture = startTurn({ x: e.clientX, y: e.clientY });
+    return;
+  }
   const itemEl = target.closest<HTMLDivElement>(".item");
   const at = toCanvas(e.clientX, e.clientY);
   const stroke = itemEl ? null : strokeAt(at, 6 / view.s);
@@ -1041,6 +1133,12 @@ surface.addEventListener("pointermove", (e) => {
     g.el.style.transform = `rotate(${r}deg)`;
     return;
   }
+  if (g.kind === "turn") {
+    if (g.twist && pointers.size < 2) return;
+    const a = g.twist ? pinchState().angle : Math.atan2(e.clientY - g.scr.y, e.clientX - g.scr.x);
+    previewTurn(g, snapAngle(deg(a - g.a0), !g.twist && e.shiftKey ? 15 : 0));
+    return;
+  }
   if (g.kind === "rotate") {
     const a = Math.atan2(e.clientY - g.cy, e.clientX - g.cx);
     const r = snapAngle(g.r0 + deg(a - g.a0), e.shiftKey ? 15 : 0);
@@ -1132,7 +1230,7 @@ function pointerEnd(e: PointerEvent): void {
     if (pointers.size === 0) gesture = null;
     return;
   }
-  if (gesture?.kind === "twist") {
+  if (gesture?.kind === "twist" || (gesture?.kind === "turn" && gesture.twist)) {
     // First finger up ends the twist; the other is ignored until it lifts too.
     if (pointers.size === 1) endGesture(e.type === "pointercancel");
     return;

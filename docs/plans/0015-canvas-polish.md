@@ -1,6 +1,6 @@
 # Plan: canvas polish for 1.0 (colour picker, rotate drawings, resize hint, layering test)
 
-- status: approved
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -50,8 +50,8 @@ KB: no match (colour picker, rotate group).
 ## Steps
 
 - [x] 1. Colour picker (`index.html`, `tools.ts`, `textbar.ts`, CSS) + tests.
-- [ ] 2. Rotate a selection (`canvas.ts`, `ink.ts`) + tests (strokes, mixed, undo, snap).
-- [ ] 3. Resize hint; layering test; docs (ARCHITECTURE invariant: items below ink).
+- [x] 2. Rotate a selection (`canvas.ts`, `ink.ts`) + tests (strokes, mixed, undo, snap).
+- [x] 3. Resize hint; layering test; docs (ARCHITECTURE invariant: items below ink).
 
 ## Verification
 
@@ -66,3 +66,12 @@ and a rotated selection; Android emulator: picker opens, twist rotates a selecti
 ## Log
 
 - 2026-11-29: drafted from the user's requests; approved by the user the same day.
+- 2026-11-29: steps 1–3 done. Colour picker (custom swatch + last 4, per device); the
+  three alignment buttons became one cycling button so the text toolbar still fits at
+  1200 px with 4 custom colours (it overflowed by 51 px). Rotate a selection: handle on
+  the dashed box and two-finger twist; strokes' points and items' x/y/r rewritten in one
+  transaction. Resize tooltip. Layering test (pixel under a stroke over an image).
+  Verified: `just check` (14 new UI checks incl. phone twist); real WebKitGTK via
+  `wk-eval.mjs`: picker colour reaches the stroke, selection handle turns a stroke a
+  quarter. Not verified: the native GTK colour dialog opening on a real click (no input
+  tool here; the user can try it), Android picker.

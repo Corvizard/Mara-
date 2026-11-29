@@ -206,6 +206,37 @@ export function shiftStrokes(ids: Set<string>, dx: number, dy: number): void {
   }
 }
 
+/** Show strokes turned `deg` degrees around `c` while a selection is rotated (nothing saved). */
+export function previewRotateStrokes(ids: Iterable<string>, deg: number, c: Point): void {
+  for (const id of ids) {
+    const p = pathOf(id);
+    if (p) p.setAttribute("transform", deg ? `rotate(${deg} ${c.x} ${c.y})` : "");
+  }
+}
+
+/** Turn strokes `deg` degrees around `c` in the document (plan 0015). Call inside the
+ *  caller's transaction. */
+export function rotateStrokes(ids: Set<string>, deg: number, c: Point): void {
+  if (!note || !ids.size || !deg) return;
+  const a = (deg * Math.PI) / 180;
+  const cos = Math.cos(a);
+  const sin = Math.sin(a);
+  const arr = note.strokes;
+  const list = arr.toArray();
+  for (let i = list.length - 1; i >= 0; i--) {
+    const s = list[i];
+    if (!s || !ids.has(s.id)) continue;
+    const points: number[] = [];
+    for (let k = 0; k + 1 < s.points.length; k += 2) {
+      const x = s.points[k] - c.x;
+      const y = s.points[k + 1] - c.y;
+      points.push(round(c.x + x * cos - y * sin), round(c.y + x * sin + y * cos));
+    }
+    arr.delete(i, 1);
+    arr.insert(i, [{ ...s, points }]);
+  }
+}
+
 /** Delete strokes. Call inside the caller's transaction. */
 export function deleteStrokes(ids: Set<string>): void {
   if (!note || !ids.size) return;

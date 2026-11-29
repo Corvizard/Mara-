@@ -40,6 +40,9 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 
 - On encrypted targets the host sees only ciphertext, including names and structure (ADR 0003); encryption is optional per target, keys come from the login password (ADR 0006).
 - Notes live in `<data dir>/mara/notes/<id>.mara` for every build (not per-app-ID dirs). IDs are lowercase alphanumerics only (path-safe). Folders are `meta.folder` inside each note, not directories; `index.tsv` (rebuildable cache, validated by file size and mtime) and `folders.txt` (empty folders, local) sit beside the notes (ADR 0014).
+- Drawings are always above items (images, text): `#items` is its own stacking context
+  (`z-index: 0`) placed before `#ink` in `#world`, so an item's `z` orders items only. A
+  UI test checks it (plan 0015).
 - Text styles are optional item keys; defaults are never stored, so a missing key means the default (ADR 0015).
 - Undo is per action: finished actions call `NoteDoc.endStep()`; only typing groups (Yjs captures 500 ms).
 - Note files: `"MARA"` + records (Yjs updates, SHA-256-addressed blobs); torn tails ignored; compaction on open (ADR 0009).
