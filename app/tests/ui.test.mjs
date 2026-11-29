@@ -69,6 +69,8 @@ function rust(cmd, args, headers) {
       for (const id of notes.keys()) if (id !== openId && folderOf(id) === args.name) setFolder(id, "");
       emptyFolders.delete(args.name);
       return null;
+    case "list_fonts":
+      return ["DejaVu Sans", "Noto Serif", "Some Display"];
     case "plugin:window|set_title":
       return null;
     case "open_note":
@@ -839,7 +841,55 @@ await settle();
     await page.keyboard.type("later");
     await settle();
     check("styling an empty new box keeps it for typing", byText("later")?.get("size") === 24);
+
+    // Installed fonts: a searchable list, and a missing font is named, not lost.
+    await page.selectOption("#font", { label: "More fonts…" });
+    check("More fonts… opens the installed-font list", await page.isVisible("#font-panel"));
+    await page.waitForFunction(() => document.querySelectorAll("#font-list button").length === 3);
+    await page.keyboard.type("serif");
+    check("the list filters as you type", (await page.$$("#font-list button")).length === 1);
+    await page.keyboard.press("Enter");
+    await settle();
+    check("Enter picks the first match", byText("later")?.get("font") === "sys:Noto Serif" && !(await page.isVisible("#font-panel")));
+    check("…and typing carries on in the box", await typing());
+    check(
+      "the picked font shows in the menu",
+      (await page.evaluate(() => document.querySelector("#font").selectedOptions[0].textContent)) === "Noto Serif",
+    );
     await page.keyboard.press("Escape");
+
+    // A note made on a device with a font this one lacks.
+    {
+      const d = new Y.Doc();
+      d.getMap("meta").set("title", "Fonts");
+      const m = new Y.Map();
+      d.getMap("items").set("g1", m);
+      for (const [k, v] of [["kind", "text"], ["x", 100], ["y", 100], ["w", 200], ["z", 1], ["font", "sys:Gone Font"]]) m.set(k, v);
+      m.set("text", new Y.Text("gone"));
+      notes.set("nfonts", d);
+      markEdited("nfonts");
+      await page.click("#new-folder"); // any refresh of the list: cancel the new folder at once
+      await page.press("#notes .folder-name", "Escape");
+      await page.click("#notes li.note:has-text('Fonts')");
+      await page.waitForSelector(".item");
+      await page.click(".item");
+      await settle();
+      check(
+        "a font missing on this device is marked, and kept",
+        (await page.evaluate(() => document.querySelector("#font").selectedOptions[0].textContent)) === "Gone Font (not on this device)" &&
+          d.getMap("items").get("g1").get("font") === "sys:Gone Font",
+      );
+      check(
+        "…and the text falls back to the default font",
+        (await page.evaluate(() => getComputedStyle(document.querySelector(".item textarea")).fontFamily)).includes("Mara Inter"),
+      );
+      await page.keyboard.press("Escape");
+      const li = page.locator("#notes li.note:has-text('Fonts')");
+      await li.hover();
+      await li.locator(".delete").click();
+      await li.locator(".delete").click();
+      await settle();
+    }
   }
 
   // Leave one note for the phone section.

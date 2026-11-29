@@ -1,12 +1,13 @@
 # Status
 
-_Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
+- Works (text styling, plan 0012; ADR 0015): font (four bundled, Inter default; plus installed fonts via "More fonts…"), size presets and custom 8–200, colour (swatches), alignment, B/I/U and Ctrl+B/I/U, on every selected text box; the toolbar swaps to text controls while only text is selected.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
@@ -15,7 +16,7 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
-  3. Text styling, whole box (`docs/plans/0012-text-styling.md`, draft): font, size, color, alignment, bold/italic/underline. Then **inline rich text** as its own plan (dependency + ADR).
+  3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging: installable Linux and Windows builds, CI release job (mara and mara-sync).
   5. Windows check (needs the user's Windows machine).
   6. Text on a path (luxury): a bend handle that arcs a text box (to a circle); draw-a-path later.
@@ -23,6 +24,8 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Next: item 4, release packaging (write `docs/plans/0013-…` from `TEMPLATE.md`; start at `justfile` `build` and `.github/workflows/`).
+- `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
 - `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
 - `docs/decisions/0013-password-recovery-compaction.md`; `docs/plans/0008-sync-phase3.md` (Log).
@@ -41,6 +44,15 @@ _Last updated: 2026-11-28 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-29 (text styling): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): plan 0012 done (the user said "continue unattended", goal version 1.0; taken as plan approval). Style keys on text items (defaults never stored), toolbar text mode, installed-font picker, four bundled OFL fonts, ADR 0015.
+- Verified: `just check` passes (new UI tests: each control, multi-box, undo, copies, empty-box styling, picker, missing font). Real WebKitGTK via `wk-eval.mjs`: fonts load from the app, `list_fonts` 340 families / 183 ms, screenshot checked. Size: +74 KB binary (fontdb) + 365 KB fonts. Not verified: Android (`/system/fonts` path untested), Windows.
+- Next step: roadmap item 4 (release packaging): plan in `docs/plans/`; or inline rich text if the user prefers.
+- Pointers: `app/src/canvas.ts` "text styling (plan 0012)" section and `render()`; `app/src/textbar.ts` `refresh`, `openPicker`; `app/tests/ui.test.mjs` "Text styling" block.
+- KB: no match before; added `fonts-listing.md` (fontdb has no Android branch; webview cannot list fonts).
+- Gotchas: Enter in the font search must `preventDefault`, or it types a newline into the box that gets focus back. Toolbar buttons keep focus off themselves (`pointerdown` preventDefault); a blur into `#text-tools`/`#font-panel` doesn't drop an empty new box.
 
 ### 2026-11-28 (canvas editing): Claude Code / claude-opus-5-5
 

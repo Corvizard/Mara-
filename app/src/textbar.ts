@@ -2,6 +2,7 @@
 // ink controls give way to font, size, bold/italic/underline and alignment, and the
 // swatches colour the text. Controls show the first selected box's style; a change
 // applies to every selected box as one undo step.
+import { invoke } from "@tauri-apps/api/core";
 import { onSelectionChange, selectedTexts, styleSelection } from "./canvas";
 import { $ } from "./dom";
 import { BUNDLED, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, styleOf, type TextStyle } from "./textstyle";
@@ -10,6 +11,24 @@ const bar = $("tools");
 const fontSel = $<HTMLSelectElement>("font");
 const preset = $<HTMLSelectElement>("size-preset");
 const sizeIn = $<HTMLInputElement>("size");
+const panel = $("font-panel");
+const search = $<HTMLInputElement>("font-search");
+const fontList = $("font-list");
+const MORE = "\u0000more";
+
+/** Installed font families (Rust `list_fonts`), fetched once when first needed. */
+let installed: string[] | null = null;
+let loading: Promise<void> | null = null;
+
+function loadInstalled(): Promise<void> {
+  loading ??= invoke<string[]>("list_fonts")
+    .catch(() => [])
+    .then((names) => {
+      installed = names;
+      refresh();
+    });
+  return loading;
+}
 
 /** True while the bar shows text controls. */
 export const textMode = (): boolean => bar.classList.contains("text-mode");
@@ -30,7 +49,13 @@ function apply(change: TextStyle): void {
 
 function fontOptions(current: string | undefined): void {
   const opts: [string, string][] = Object.entries(BUNDLED).map(([id, f]) => [id, f.label]);
-  if (current?.startsWith("sys:")) opts.push([current, current.slice(4)]);
+  if (current?.startsWith("sys:")) {
+    const name = current.slice(4);
+    if (!installed) void loadInstalled();
+    const missing = installed && !installed.includes(name);
+    opts.push([current, missing ? `${name} (not on this device)` : name]);
+  }
+  opts.push([MORE, "More fonts…"]);
   const want = opts.map(([v, l]) => `${v}\u0000${l}`).join("\u0001");
   if (fontSel.dataset.opts !== want) {
     fontSel.replaceChildren(
@@ -38,6 +63,7 @@ function fontOptions(current: string | undefined): void {
         const o = document.createElement("option");
         o.value = v;
         o.textContent = l;
+        if (BUNDLED[v]) o.style.fontFamily = BUNDLED[v].family;
         return o;
       }),
     );
@@ -46,11 +72,59 @@ function fontOptions(current: string | undefined): void {
   fontSel.value = current ?? "sans";
 }
 
+/* ------------------------------------------------- installed-font picker --- */
+
+function showMatches(): void {
+  const q = search.value.trim().toLowerCase();
+  const names = (installed ?? []).filter((n) => n.toLowerCase().includes(q)).slice(0, 200);
+  fontList.replaceChildren(
+    ...names.map((n, k) => {
+      const li = document.createElement("li");
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = n;
+      b.dataset.family = n;
+      b.classList.toggle("active", k === 0);
+      li.append(b);
+      return li;
+    }),
+  );
+  if (!names.length) {
+    const li = document.createElement("li");
+    li.className = "empty";
+    li.textContent = installed ? "No matching fonts" : "Loading…";
+    fontList.append(li);
+  }
+}
+
+async function openPicker(): Promise<void> {
+  panel.hidden = false;
+  search.value = "";
+  showMatches();
+  search.focus();
+  await loadInstalled();
+  if (!panel.hidden) showMatches();
+}
+
+function closePicker(): void {
+  if (panel.hidden) return;
+  panel.hidden = true;
+  if (editing?.isConnected) editing.focus();
+}
+
+function pick(family: string): void {
+  panel.hidden = true;
+  apply({ font: `sys:${family}` });
+}
+
 /** Show the selection's style, or switch back to ink controls. */
 function refresh(): void {
   const list = selectedTexts();
   bar.classList.toggle("text-mode", !!list);
-  if (!list) return;
+  if (!list) {
+    panel.hidden = true;
+    return;
+  }
   const s = styleOf(list[0]);
   fontOptions(s.font);
   const size = s.size ?? DEFAULT_SIZE;
@@ -78,6 +152,12 @@ export function toggleStyle(k: "b" | "i" | "u"): boolean {
 
 export function initTextBar(): void {
   onSelectionChange(refresh);
+  // A text control or the picker taking focus from the box being typed in.
+  document.addEventListener("focusout", (e) => {
+    const t = e.target;
+    const to = e.relatedTarget as Element | null;
+    if (t instanceof HTMLTextAreaElement && t.closest(".item") && to?.closest("#text-tools, #font-panel")) editing = t;
+  });
   // Buttons don't take focus, so typing in a box carries on after a click.
   bar.addEventListener("pointerdown", (e) => {
     rememberEditing();
@@ -91,7 +171,29 @@ export function initTextBar(): void {
     if (b.dataset.style) toggleStyle(b.dataset.style as "b" | "i" | "u");
     if (b.dataset.align) apply({ align: b.dataset.align as TextStyle["align"] });
   });
-  fontSel.addEventListener("change", () => apply({ font: fontSel.value }));
+  fontSel.addEventListener("change", () => {
+    if (fontSel.value !== MORE) return apply({ font: fontSel.value });
+    refresh(); // back to the current font while the picker is open
+    void openPicker();
+  });
+  search.addEventListener("input", showMatches);
+  search.addEventListener("keydown", (e) => {
+    e.stopPropagation();
+    if (e.key === "Escape") closePicker();
+    if (e.key === "Enter") {
+      e.preventDefault(); // or the Enter lands in the box that gets focus back
+      const first = fontList.querySelector<HTMLButtonElement>("button[data-family]");
+      if (first) pick(first.dataset.family!);
+    }
+  });
+  fontList.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus for pick()
+  fontList.addEventListener("click", (e) => {
+    const b = (e.target as Element).closest<HTMLButtonElement>("button[data-family]");
+    if (b) pick(b.dataset.family!);
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!panel.hidden && !(e.target as Element).closest("#font-panel, #font")) panel.hidden = true;
+  });
   preset.addEventListener("change", () => {
     if (preset.value) apply({ size: Number(preset.value) });
   });

@@ -3,6 +3,7 @@
 //! The UI holds the live Yjs doc and streams each update here; Rust keeps a `yrs` copy of
 //! the open note and saves it after a short pause in editing (ADR 0008).
 
+mod fonts;
 mod notes;
 #[cfg(feature = "sync")]
 mod sync;
@@ -35,6 +36,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::move_note,
         notes::rename_folder,
         notes::delete_folder,
+        fonts::list_fonts,
     ]
 }
 
@@ -52,6 +54,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::move_note,
         notes::rename_folder,
         notes::delete_folder,
+        fonts::list_fonts,
         sync::sync_status,
         sync::sync_connect,
         sync::sync_now,

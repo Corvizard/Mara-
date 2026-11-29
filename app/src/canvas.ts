@@ -255,7 +255,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   ta.addEventListener("blur", (e) => {
     if (!note?.items.has(id)) return;
     // Focus moving to the text controls (plan 0012) isn't leaving: they hand it back.
-    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch")) return;
+    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch, #font-panel")) return;
     if (!ta.value.trim()) note.items.delete(id);
     note.endStep();
   });
@@ -308,6 +308,15 @@ function render(): void {
   else if (restyledSelected) selectionListener();
   updateHint();
 }
+
+// A font that finishes loading changes text metrics: refit the boxes (and group box).
+document.fonts?.addEventListener("loadingdone", () => {
+  for (const rec of els.values()) {
+    const ta = rec.el.querySelector("textarea");
+    if (ta) autosize(ta);
+  }
+  if (surface.classList.contains("multi")) showSelection();
+});
 
 /** Strokes changed (drawn, erased, moved, synced): drop deleted ones from the selection. */
 function onStrokes(): void {

@@ -1,3 +1,56 @@
+/* Bundled text fonts (plan 0012): Latin subsets, variable weight, OFL (licenses in
+   public/licenses/, shipped with the app).
+   The browser fetches a face only when some text uses it. */
+@font-face {
+  font-family: "Mara Inter";
+  src: url("./fonts/inter-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Inter";
+  src: url("./fonts/inter-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Literata";
+  src: url("./fonts/literata-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Literata";
+  src: url("./fonts/literata-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara JetBrains Mono";
+  src: url("./fonts/jetbrains-mono-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara JetBrains Mono";
+  src: url("./fonts/jetbrains-mono-italic.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: italic;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Mara Caveat";
+  src: url("./fonts/caveat-normal.woff2") format("woff2");
+  font-weight: 400 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   color-scheme: light dark;
   font-family: system-ui, sans-serif;
@@ -441,6 +494,7 @@ header {
   background: none;
   color: inherit;
   font: inherit;
+  font-family: "Mara Inter", system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.4;
   user-select: text;
@@ -541,6 +595,67 @@ header {
 
 #toast.show {
   opacity: 1;
+}
+
+/* ------------------------------------------------- installed fonts (plan 0012) */
+
+#font-panel {
+  position: absolute;
+  z-index: 20;
+  left: 50%;
+  bottom: 64px;
+  transform: translateX(-50%);
+  width: min(320px, calc(100% - 16px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+#font-panel[hidden] {
+  display: none;
+}
+
+#font-search {
+  font: inherit;
+  padding: 6px 8px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#font-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: min(320px, 45vh);
+  overflow-y: auto;
+}
+
+#font-list button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 6px 8px;
+  border-radius: 6px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#font-list button:hover,
+#font-list button.active {
+  background: var(--bg);
+}
+
+#font-list .empty {
+  padding: 6px 8px;
+  color: var(--muted);
 }
 
 /* ------------------------------------------------------------ page panel */
@@ -689,8 +804,16 @@ header {
   display: flex;
 }
 
-#tools.text-mode .ink-only {
+/* Room for the text controls: drawing widths, Image and the zoom readout step aside
+   (Ctrl+= / Ctrl+- still zoom). */
+#tools.text-mode .ink-only,
+#tools.text-mode #add-image,
+#tools.text-mode #zoom {
   display: none;
+}
+
+#text-tools button {
+  padding: 6px 7px;
 }
 
 #tools select,
@@ -706,7 +829,7 @@ header {
 }
 
 #tools #font {
-  max-width: 140px;
+  max-width: 120px;
 }
 
 #tools #size {

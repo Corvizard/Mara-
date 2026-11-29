@@ -1,6 +1,6 @@
 # Plan: text styling (whole box)
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-28
 
 ## Goal
@@ -76,9 +76,9 @@ rich text (formatting single words) is the next plan, not this one.
       style (`NewItem`), and the defaults.
 - [x] 2. Toolbar swap: font menu, size presets and custom size, B/I/U, alignment, color;
       apply to the selection; Ctrl+B/I/U.
-- [ ] 3. Bundled fonts: files, licenses, `@font-face`, measured size. Installed fonts:
+- [x] 3. Bundled fonts: files, licenses, `@font-face`, measured size. Installed fonts:
       `list_fonts` (per question 2), a searchable picker, the missing-font fallback.
-- [ ] 4. UI tests (each control, multi-box apply, undo, copy keeps the style, old notes
+- [x] 4. UI tests (each control, multi-box apply, undo, copy keeps the style, old notes
       unchanged); real-webview check of fonts; docs (ARCHITECTURE, STATUS, licenses).
 
 ## Verification
@@ -128,3 +128,10 @@ after.
   values), `app/src/textbar.ts` (controls), `canvas.ts` "text styling" section. Toolbar
   buttons don't take focus, and a blur into the text controls doesn't drop an empty new
   box, so you can pick a size first and then type.
+- 2026-11-29: steps 3–4 done (ADR 0015). Fonts from Fontsource (Latin, variable weight):
+  365 KB in total; licenses moved to `app/public/licenses/` so they ship with the app.
+  `fontdb` adds 74 KB to the release binary (plain `cargo build --release`, before vs
+  after). `fontdb` has **no Android branch**, so `fonts.rs` loads `/system/fonts` itself
+  (not yet run on a phone). Real WebKitGTK (`wk-eval.mjs`): all four bundled fonts load,
+  `list_fonts` returns 340 families in 183 ms, an installed font renders, focus stays in
+  the box. Text mode hides Image and the zoom readout so the bar fits (895 px).

@@ -20,6 +20,7 @@ sync = ["dep:mara-sync", "dep:serde_json"]
 tauri-build = { version = "2.7.6", features = [] }
 
 [dependencies]
+fontdb = { version = "0.24.0", default-features = false, features = ["std", "fs"] }
 mara-core = { path = "../../crates/mara-core" }
 mara-sync = { workspace = true, optional = true }
 serde = { version = "1", features = ["derive"] }
