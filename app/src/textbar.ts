@@ -16,12 +16,17 @@ const search = $<HTMLInputElement>("font-search");
 const fontList = $("font-list");
 const MORE = "\u0000more";
 
+/** Android WebView renders system fonts only under generic names (`cursive`,
+ *  `serif`...), not their own family names, so installed fonts can't be offered there
+ *  (checked on the emulator, ADR 0015). */
+const INSTALLED_FONTS = !/Android/i.test(navigator.userAgent);
+
 /** Installed font families (Rust `list_fonts`), fetched once when first needed. */
 let installed: string[] | null = null;
 let loading: Promise<void> | null = null;
 
 function loadInstalled(): Promise<void> {
-  loading ??= invoke<string[]>("list_fonts")
+  loading ??= (INSTALLED_FONTS ? invoke<string[]>("list_fonts") : Promise.resolve([]))
     .catch(() => [])
     .then((names) => {
       installed = names;
@@ -55,7 +60,7 @@ function fontOptions(current: string | undefined): void {
     const missing = installed && !installed.includes(name);
     opts.push([current, missing ? `${name} (not on this device)` : name]);
   }
-  opts.push([MORE, "More fonts…"]);
+  if (INSTALLED_FONTS) opts.push([MORE, "More fonts…"]);
   const want = opts.map(([v, l]) => `${v}\u0000${l}`).join("\u0001");
   if (fontSel.dataset.opts !== want) {
     fontSel.replaceChildren(

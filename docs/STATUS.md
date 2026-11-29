@@ -57,10 +57,10 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 ### 2026-11-29 (text styling): Claude Code / claude-opus-5-5
 
 - Did (builds: mara, mara-sync): plan 0012 done (the user said "continue unattended", goal version 1.0; taken as plan approval). Style keys on text items (defaults never stored), toolbar text mode, installed-font picker, four bundled OFL fonts, ADR 0015.
-- Verified: `just check` passes (new UI tests: each control, multi-box, undo, copies, empty-box styling, picker, missing font). Real WebKitGTK via `wk-eval.mjs`: fonts load from the app, `list_fonts` 340 families / 183 ms, screenshot checked. Size: +74 KB binary (fontdb) + 365 KB fonts. Not verified: Android (`/system/fonts` path untested), Windows.
+- Verified: `just check` passes (new UI tests: each control, multi-box, undo, copies, empty-box styling, picker, missing font). Real WebKitGTK via `wk-eval.mjs`: fonts load from the app, `list_fonts` 340 families / 183 ms, screenshot checked. Size: +74 KB binary (fontdb) + 365 KB fonts. Android emulator later: bundled fonts render; installed fonts turned off there (WebView cannot use them by name; ADR 0015). Not verified: Windows.
 - Next step: roadmap item 4 (release packaging): plan in `docs/plans/`; or inline rich text if the user prefers.
 - Pointers: `app/src/canvas.ts` "text styling (plan 0012)" section and `render()`; `app/src/textbar.ts` `refresh`, `openPicker`; `app/tests/ui.test.mjs` "Text styling" block.
-- KB: no match before; added `fonts-listing.md` (fontdb has no Android branch; webview cannot list fonts).
+- KB: no match before; added `fonts-listing.md` (fontdb has no Android branch; Android WebView cannot use system fonts by name).
 - Gotchas: Enter in the font search must `preventDefault`, or it types a newline into the box that gets focus back. Toolbar buttons keep focus off themselves (`pointerdown` preventDefault); a blur into `#text-tools`/`#font-panel` doesn't drop an empty new box.
 
 ### 2026-11-28 (canvas editing): Claude Code / claude-opus-5-5

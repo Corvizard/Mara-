@@ -35,9 +35,13 @@ also want the fonts installed on their machine. The webview can't list installed
   changes.
 - Notes using installed fonts look right only where that font exists; bundled fonts look
   the same everywhere.
-- `fontdb` 0.24 has no Android branch in `load_system_fonts`; `fonts.rs` loads
-  `/system/fonts` itself there. Built without fontdb's `fontconfig` feature: on this
-  machine it found 340 families vs fontconfig's 343, without the extra crate.
+- **No installed fonts on Android** (2026-11-29, emulator): Android WebView renders system
+  fonts only under generic names (`cursive`, `serif`...), not by their family names; a
+  picked "Dancing Script" showed in the default sans while `document.fonts.check` said
+  true. The UI hides "More fonts…" there and treats installed fonts as missing. (`fontdb`
+  0.24 also has no Android branch; loading `/system/fonts` found 182 families, unusable.)
+- Built without fontdb's `fontconfig` feature: on this machine it found 340 families vs
+  fontconfig's 343, without the extra crate.
 - Styles sync, encrypted where the target is, like any other item key (ADR 0003).
 
 ## Alternatives considered

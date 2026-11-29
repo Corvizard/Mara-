@@ -130,8 +130,14 @@ after.
   box, so you can pick a size first and then type.
 - 2026-11-29: steps 3–4 done (ADR 0015). Fonts from Fontsource (Latin, variable weight):
   365 KB in total; licenses moved to `app/public/licenses/` so they ship with the app.
+  [Later 2026-11-29: the Android path was removed; see the last Log entry.]
   `fontdb` adds 74 KB to the release binary (plain `cargo build --release`, before vs
   after). `fontdb` has **no Android branch**, so `fonts.rs` loads `/system/fonts` itself
   (not yet run on a phone). Real WebKitGTK (`wk-eval.mjs`): all four bundled fonts load,
   `list_fonts` returns 340 families in 183 ms, an installed font renders, focus stays in
   the box. Text mode hides Image and the zoom readout so the bar fits (895 px).
+- 2026-11-29 (emulator check, `org.mara.sync` debug): bundled fonts render. `list_fonts`
+  with `/system/fonts` found 182 families in 286 ms, but a picked installed font
+  ("Dancing Script") rendered in the default sans: Android WebView doesn't expose system
+  fonts by family name. Installed fonts are now off on Android (UI hides "More fonts…";
+  Rust Android branch removed); ADR 0015 updated.

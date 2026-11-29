@@ -12,10 +12,9 @@ pub async fn list_fonts() -> Vec<String> {
 
 fn scan() -> Vec<String> {
     let mut db = fontdb::Database::new();
+    // Finds nothing on Android, which is fine: the UI doesn't offer installed fonts there
+    // (WebView can't use them by family name; ADR 0015).
     db.load_system_fonts();
-    // fontdb has no Android branch; the system fonts live here.
-    #[cfg(target_os = "android")]
-    db.load_fonts_dir("/system/fonts");
     let mut names: Vec<String> = db
         .faces()
         .filter_map(|f| f.families.first().map(|(name, _)| name.trim().to_string()))
