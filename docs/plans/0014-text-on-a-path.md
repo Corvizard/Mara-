@@ -1,6 +1,6 @@
 # Plan: text on a path (bend handle)
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -39,7 +39,7 @@ Drawing a free path for text to follow comes later.
 
 - [x] 1. `bend` key; SVG rendering of a bent box; bounds for selection/fit/clamp.
 - [x] 2. Bend handle and gesture (snap, one undo step); straight while editing.
-- [ ] 3. UI tests (render, handle, undo, copy, old notes unchanged); real-webview and
+- [x] 3. UI tests (render, handle, undo, copy, old notes unchanged); real-webview and
       Android check of `<textPath>` with bundled and installed fonts; docs.
 
 ## Verification
@@ -71,3 +71,6 @@ real webview (`wk-eval.mjs`) and on the Android emulator.
   Verified: `just check` (11 new UI checks); real WebKitGTK app (`wk-eval.mjs`, isolated
   data): 90°, 180°, 360°, −90°, −180° render with Inter; a click edits straight at width
   `w`, leaving shows the arc. Left: Android check, then done.
+- 2026-11-29: step 3 done. Android emulator (`org.mara.sync` debug, raw CDP): 90°, 180°,
+  360°, −180° render on the arc with Inter, same sizes as WebKitGTK; test boxes undone
+  after. Not checked: drawing along a free path (later, if wanted).

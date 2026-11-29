@@ -8,23 +8,26 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
 - Works (text styling, plan 0012; ADR 0015): font (four bundled, Inter default; plus installed fonts via "More fonts…"), size presets and custom 8–200, colour (swatches), alignment, B/I/U and Ctrl+B/I/U, on every selected text box; the toolbar swaps to text controls while only text is selected.
+- Works (text on an arc, plan 0014; ADR 0017): a bend handle (diamond on a selected text box's top edge) arcs the text up to a full circle either way; straight while typing.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
+- Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). **Never run**: needs the user's push.
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
-  4. Release packaging (`docs/plans/0013-release-packaging.md`, steps 1–2 done; steps 3–5 wait on 5 questions): installable Linux and Windows builds, CI release job (mara and mara-sync).
+  4. Release packaging (`docs/plans/0013-release-packaging.md`, steps 1–5 done; step 6 = first CI run, needs the user's push + release key).
   5. Windows check (needs the user's Windows machine).
-  6. Text on a path (luxury; `docs/plans/0014-text-on-a-path.md`, draft, 3 questions): a bend handle that arcs a text box (to a circle); draw-a-path later.
+  6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Waiting on the user: `docs/plans/0013-release-packaging.md` (steps 1–3 done; 5 questions; push a `v*` tag to run `.github/workflows/release.yml`) and `docs/plans/0014-text-on-a-path.md` (draft, 3 questions).
+- Version 1.0 is the user's goal (2026-11-29). All coding items are done; left are user actions: `docs/plans/0013-release-packaging.md` step 6 (push `main` + a test tag such as `v0.2.0`; `just android-release-key` + 4 secrets, `docs/dev/WORKFLOW.md` "Release builds"), confirm ADR 0016/0017 (proposed), Windows check (roadmap 5). Then `just version 1.0.0`, tag `v1.0.0`.
+- `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
 - `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
@@ -38,12 +41,22 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
+- Push permission (first run of `.github/workflows/release.yml`), the Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
 - Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
 
 ## Session log
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-29 (after the power cut): Claude Code / claude-opus-5-5
+
+- Did: the user said "continue unattended" again; taken as approval of plans 0013 and 0014 with the recommended answers (ADRs 0016, 0017 marked *proposed*). 0013 steps 4–5: `scripts/sign-apk.sh`, `just android-release-key`, Android job in `release.yml` (runs only with secrets). Plan 0014 done: bend handle, `app/src/arc.ts` (builds: mara, mara-sync).
+- Verified: `just check` passes (11 new UI checks); arcs checked in the real WebKitGTK app and on the Android emulator (screenshots); sign script tested with the debug key and a throwaway key. Not verified: any CI run, Windows.
+- Next step: user actions in "Start here" bullet 1; after the first CI run, fix what it finds (`gh run list`).
+- Pointers: `docs/plans/0013-release-packaging.md` step 6; `docs/plans/0014-text-on-a-path.md` Log; `docs/decisions/0017-text-on-an-arc.md`.
+- KB: none matched release signing; added `tauri-2-apps.md` entry on post-build APK signing in CI.
+- Gotchas: the box width as arc width looked wrong in the real app (text length now sets the arc); bend drag must use screen pixels (zoom); full-screen `spectacle` captures other windows, so crop to the app.
 
 ### 2026-11-29 (release packaging): Claude Code / claude-opus-5-5
 
