@@ -1,0 +1,82 @@
+# Plan: URL attachments (web links and linked local files)
+
+- status: draft
+- owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
+
+## Goal
+
+The user (2026-11-29, for 1.0): attach URLs to a note, including local files. Online, a
+URL shows its content (video, image, page); when it can't be reached, the URL itself shows.
+Attachments are references the device resolves, so the sync server never carries videos.
+Two devices must cope with a local file that lives in different places (or nowhere).
+
+## Context and constraints
+
+- Builds: **mara** and **mara-sync** (shared UI and app shell). Rust: a file-serving route
+  in the app shell; nothing in `mara-sync`/`mara-server`.
+- ADR 0007: `mara` has no network code. Here Rust still has none; the **webview** loads
+  URLs the user put in their notes. That is a change of policy: new ADR 0018 amends 0007.
+  The `mara` Android release has no INTERNET permission, so web URLs show as text there
+  (the offline fallback), unchanged.
+- CSP (`tauri.conf.json`) allows only app-local images now; it must allow `https:` media
+  and the YouTube/Vimeo embed frames.
+- Pasted/dropped images keep being copied into the note (blobs), as now.
+
+## Approach
+
+- **New item kind `link`**: `{ url }` plus, for local files, `{ rel, name, size }`.
+- **Web URLs (`https:`/`http:`)**, shown by kind:
+  - image (`.png .jpg .gif .webp .avif .svg`) → image;
+  - video file (`.mp4 .webm .ogg .mov`) → `<video controls>`;
+  - YouTube / Vimeo page → their embed player (`youtube-nocookie.com`);
+  - anything else → a card with the URL (and favicon-free, no fetch); click opens the
+    system browser.
+  - Not loadable (offline, 404) → the card with the URL. Nothing loads until the note is
+    open.
+- **Local files**, desktop: each device has its own **media folder** (setting, default
+  `~/Mara media` or similar). A file inside it is stored as its path *relative* to the
+  folder, plus name and size; another device resolves it under its own media folder. A
+  file outside the folder is stored by name and size and remembered per device (local,
+  not synced). Missing → card with the name and **Locate…**; the located path is
+  remembered on that device only. Absolute paths are never synced (meaningless elsewhere,
+  and they reveal folder names).
+- Local files are served by the app's `mara://` handler (with HTTP Range, so videos
+  seek), only for paths an attachment in the open note resolves to.
+- **Adding**: paste a URL (or drag a link) onto the canvas → a link item; a toolbar button
+  "Link" asks for a URL or a file.
+- **Android**: web URLs as above (mara-sync; `mara` shows text). Local files: not in 1.0
+  (Android hands out content URIs, not paths); they show as cards with the name.
+
+## Dependencies (need the user's OK)
+
+- `tauri-plugin-opener` (open a URL in the system browser).
+- `tauri-plugin-dialog` (pick a file or the media folder and get its *path*; a web file
+  input only gives the bytes).
+
+## Steps
+
+- [ ] 1. ADR 0018 (webview may load user-added URLs; media folder; no absolute paths
+      synced); CSP; dependencies.
+- [ ] 2. `link` item for web URLs: rendering by kind, card fallback, open in browser,
+      paste/drag a URL, toolbar button. UI tests.
+- [ ] 3. Local files: media-folder setting, relative paths, per-device locate, `mara://`
+      route with Range; Rust tests for the route and path checks.
+- [ ] 4. Checks: real WebKitGTK (YouTube, mp4, local video seek, offline fallback),
+      Windows via the release build, Android emulator; docs.
+
+## Verification
+
+`just check` (new UI + Rust tests); real-webview checks listed in step 4; two-instance
+sync check that a relative media file resolves on both and a missing one shows Locate….
+
+## Risks and open questions
+
+1. **Web content in plain Mara**: OK that `mara` (the local build) loads the URLs you add?
+   (Recommended: yes; only your own links, and Rust stays network-free.)
+2. The two dependencies above.
+3. Media folder default: `~/Mara media` (created on first use)? Or ask on first link?
+   (Recommended: ask on first local link, with that default filled in.)
+
+## Log
+
+- 2026-11-29: drafted from the user's answer; waiting for approval.

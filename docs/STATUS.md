@@ -22,6 +22,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
+  7. User requests 2026-11-29, **into 1.0** (user's choice): `docs/plans/0015-canvas-polish.md` (colour picker, rotate selected drawings, resize hint, layering test) and `docs/plans/0016-url-attachments.md` (web links + linked local files, media folder); both drafts awaiting approval.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
