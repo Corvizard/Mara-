@@ -19,7 +19,50 @@ export function setTool(tool: Tool): void {
   mark("tool", tool);
 }
 
+/* Custom colours (plan 0015): the system picker; the last few picks become swatches. They
+   are a per-device convenience, so localStorage is enough. */
+const RECENT_KEY = "mara.recentColors";
+const MAX_RECENT = 4;
+
+function loadRecent(): string[] {
+  try {
+    const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(v) ? v.filter((c) => /^#[0-9a-f]{6}$/.test(c)).slice(0, MAX_RECENT) : [];
+  } catch {
+    return [];
+  }
+}
+
+function showRecent(list: string[]): void {
+  $("recent-colors").replaceChildren(
+    ...list.map((c) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "swatch";
+      b.dataset.color = c;
+      b.title = c;
+      b.style.background = c;
+      return b;
+    }),
+  );
+}
+
+/** A colour from the picker: remember it and use it like a swatch (ink, or text in text mode). */
+function pickCustom(c: string): void {
+  const list = [c, ...loadRecent().filter((x) => x !== c)].slice(0, MAX_RECENT);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {
+    // storage unavailable: the swatch still works for this session
+  }
+  showRecent(list);
+  $("recent-colors").querySelector<HTMLButtonElement>(`[data-color="${c}"]`)?.click();
+}
+
 export function initTools(): void {
+  showRecent(loadRecent());
+  const picker = $<HTMLInputElement>("color-pick");
+  picker.addEventListener("change", () => pickCustom(picker.value.toLowerCase()));
   bar.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest("button");
     if (!b) return;

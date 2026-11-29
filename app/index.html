@@ -58,15 +58,15 @@
           <button data-style="b" type="button" title="Bold (Ctrl+B)"><b>B</b></button>
           <button data-style="i" type="button" title="Italic (Ctrl+I)"><i>I</i></button>
           <button data-style="u" type="button" title="Underline (Ctrl+U)"><u>U</u></button>
-          <button data-align="left" type="button" title="Align left" aria-label="Align left"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M2 8h8"/><path d="M2 12h10"/></svg></button>
-          <button data-align="center" type="button" title="Center" aria-label="Center"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M4 8h8"/><path d="M3 12h10"/></svg></button>
-          <button data-align="right" type="button" title="Align right" aria-label="Align right"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M6 8h8"/><path d="M4 12h10"/></svg></button>
+          <button id="align" data-align="left" type="button" title="Alignment: left (click for centre)" aria-label="Alignment"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M2 8h8"/><path d="M2 12h10"/></svg></button>
           <span class="sep"></span>
         </span>
         <button data-color="fg" type="button" class="swatch" title="Ink"></button>
         <button data-color="#e5484d" type="button" class="swatch" title="Red"></button>
         <button data-color="#3e63dd" type="button" class="swatch" title="Blue"></button>
         <button data-color="#30a46c" type="button" class="swatch" title="Green"></button>
+        <span id="recent-colors"></span>
+        <label class="swatch custom" title="Custom colour"><input id="color-pick" type="color" value="#ff8800" /></label>
         <span class="sep ink-only"></span>
         <button data-width="2" type="button" class="width ink-only" title="Thin">·</button>
         <button data-width="4" type="button" class="width ink-only" title="Medium">•</button>

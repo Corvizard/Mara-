@@ -49,7 +49,7 @@ KB: no match (colour picker, rotate group).
 
 ## Steps
 
-- [ ] 1. Colour picker (`index.html`, `tools.ts`, `textbar.ts`, CSS) + tests.
+- [x] 1. Colour picker (`index.html`, `tools.ts`, `textbar.ts`, CSS) + tests.
 - [ ] 2. Rotate a selection (`canvas.ts`, `ink.ts`) + tests (strokes, mixed, undo, snap).
 - [ ] 3. Resize hint; layering test; docs (ARCHITECTURE invariant: items below ink).
 

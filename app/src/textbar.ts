@@ -38,6 +38,27 @@ function loadInstalled(): Promise<void> {
 /** True while the bar shows text controls. */
 export const textMode = (): boolean => bar.classList.contains("text-mode");
 
+/* One alignment button (room in the toolbar, plan 0015): it shows the current alignment
+   and a click moves to the next. Icon lines: [x, length] at y = 4, 8, 12. */
+type Align = NonNullable<TextStyle["align"]>;
+const NEXT_ALIGN: Record<Align, Align> = { left: "center", center: "right", right: "left" };
+const ALIGN_NAME: Record<Align, string> = { left: "left", center: "centre", right: "right" };
+const ALIGN_LINES: Record<Align, [number, number][]> = {
+  left: [[2, 12], [2, 8], [2, 10]],
+  center: [[2, 12], [4, 8], [3, 10]],
+  right: [[2, 12], [6, 8], [4, 10]],
+};
+
+function showAlign(a: Align): void {
+  const b = $<HTMLButtonElement>("align");
+  if (b.dataset.align === a && b.dataset.drawn) return;
+  b.dataset.align = a;
+  b.dataset.drawn = "1";
+  b.title = `Alignment: ${ALIGN_NAME[a]} (click for ${ALIGN_NAME[NEXT_ALIGN[a]]})`;
+  const paths = b.querySelectorAll("path");
+  ALIGN_LINES[a].forEach(([x, len], i) => paths[i].setAttribute("d", `M${x} ${4 + 4 * i}h${len}`));
+}
+
 /** The text box being typed in, if any: a change hands focus back to it. */
 let editing: HTMLTextAreaElement | null = null;
 
@@ -138,9 +159,7 @@ function refresh(): void {
   for (const k of ["b", "i", "u"] as const) {
     bar.querySelector(`[data-style="${k}"]`)!.classList.toggle("active", !!s[k]);
   }
-  for (const b of bar.querySelectorAll<HTMLButtonElement>("[data-align]")) {
-    b.classList.toggle("active", b.dataset.align === (s.align ?? "left"));
-  }
+  showAlign(s.align ?? "left");
   for (const b of bar.querySelectorAll<HTMLButtonElement>("[data-color]")) {
     b.classList.toggle("active", b.dataset.color === (s.color ?? "fg"));
   }
@@ -174,7 +193,7 @@ export function initTextBar(): void {
     const b = (e.target as Element).closest<HTMLButtonElement>("#text-tools button");
     if (!b) return;
     if (b.dataset.style) toggleStyle(b.dataset.style as "b" | "i" | "u");
-    if (b.dataset.align) apply({ align: b.dataset.align as TextStyle["align"] });
+    if (b.dataset.align) apply({ align: NEXT_ALIGN[b.dataset.align as Align] });
   });
   fontSel.addEventListener("change", () => {
     if (fontSel.value !== MORE) return apply({ font: fontSel.value });

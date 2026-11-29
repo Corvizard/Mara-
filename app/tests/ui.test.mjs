@@ -839,7 +839,7 @@ await settle();
     await page.click('#tools .swatch[data-color="#e5484d"]');
     await settle();
     check("a swatch colours the text, not the ink", byText("styled")?.get("color") === "#e5484d" && !(await page.isVisible("#tools .width")));
-    await page.click('#tools [data-align="center"]');
+    await page.click("#align"); // left → centre
     await settle();
     check("alignment applies", byText("styled")?.get("align") === "center");
     await page.fill("#size", "50");
@@ -956,6 +956,83 @@ await settle();
       await li.locator(".delete").click();
       await settle();
     }
+  }
+
+  // ---- Custom colours, layering (plan 0015), in a new note. ----
+  {
+    await page.click("#new-note");
+    await settle();
+    const cur = () => notes.get([...notes.keys()].at(-1));
+    const pick = (c) =>
+      page.$eval("#color-pick", (el, c) => {
+        el.value = c;
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }, c);
+    const pixel = (x, y) =>
+      page.screenshot({ clip: { x, y, width: 1, height: 1 } }).then((buf) =>
+        page.evaluate(async (b64) => {
+          const img = new Image();
+          img.src = `data:image/png;base64,${b64}`;
+          await img.decode();
+          const c = new OffscreenCanvas(1, 1).getContext("2d");
+          c.drawImage(img, 0, 0);
+          return [...c.getImageData(0, 0, 1, 1).data.slice(0, 3)];
+        }, buf.toString("base64")),
+      );
+
+    await page.setInputFiles("#image-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+    await page.waitForSelector(".item.image img");
+    await page.waitForFunction(() => document.querySelector(".item.image img").naturalWidth > 0);
+    await page.keyboard.press("Escape");
+    await pick("#ff0000");
+    check(
+      "a picked colour becomes the ink colour and a swatch",
+      (await page.getAttribute("#surface", "data-tool")) === "draw" &&
+        (await page.$("#recent-colors .swatch.active[data-color='#ff0000']")) !== null,
+    );
+    const ib = await (await page.$(".item.image")).boundingBox();
+    const cx = Math.round(ib.x + ib.width / 2);
+    const cy = Math.round(ib.y + ib.height / 2);
+    await page.mouse.move(cx - 60, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + 60, cy, { steps: 8 });
+    await page.mouse.up();
+    await settle();
+    check("the stroke has the picked colour", cur().getArray("strokes").get(0)?.color === "#ff0000");
+    const [r1, , b1] = await pixel(cx, cy);
+    check("a drawing shows above an image", r1 > 200 && b1 < 80, JSON.stringify([r1, b1]));
+    // Moving the image raises it among items, but never above drawings.
+    await page.keyboard.press("v");
+    await page.mouse.move(ib.x + 10, ib.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(ib.x + 30, ib.y + 20, { steps: 4 });
+    await page.mouse.up();
+    await page.keyboard.press("Escape");
+    await settle();
+    const [r2, , b2] = await pixel(cx, cy);
+    check("…also after the image is moved (raised)", r2 > 200 && b2 < 80, JSON.stringify([r2, b2]));
+
+    // In text mode the picker colours the selected text.
+    await page.mouse.dblclick(sb.x + 120, sb.y + sb.height - 200);
+    await page.keyboard.type("custom");
+    await pick("#123456");
+    await settle();
+    const t = itemsOf(cur()).find((m) => m.get("kind") === "text");
+    check("a picked colour colours the text being typed", t?.get("color") === "#123456", JSON.stringify(t?.toJSON()));
+    for (const c of ["#111111", "#222222", "#333333"]) await pick(c);
+    const recent = await page.$$eval("#recent-colors .swatch", (bs) => bs.map((b) => b.dataset.color));
+    check("the last 4 picked colours are kept", JSON.stringify(recent) === '["#333333","#222222","#111111","#123456"]', JSON.stringify(recent));
+    check(
+      "the text toolbar still fits with 4 custom colours",
+      await page.$eval("#tools", (el) => el.scrollWidth <= el.clientWidth + 1),
+      String(await page.$eval("#tools", (el) => `${el.scrollWidth} > ${el.clientWidth}`)),
+    );
+    await page.keyboard.press("Escape");
+    const li = page.locator("#notes li.note >> nth=0");
+    await li.hover();
+    await li.locator(".delete").click();
+    await li.locator(".delete").click();
+    await settle();
   }
 
   // Leave one note for the phone section.
