@@ -19,6 +19,14 @@ build:
 build-server:
     cargo build --release -p mara-server
 
+# Set the release version everywhere it lives: the workspace Cargo.toml (apps, server; the
+# Tauri apps read it from there) and app/package.json. Example: just version 1.0.0
+version v:
+    sed -i 's/^version = ".*"/version = "{{v}}"/' Cargo.toml
+    cd app && npm version --no-git-tag-version --allow-same-version {{v}} >/dev/null
+    cargo update -q --workspace
+    @grep -m1 '^version' Cargo.toml
+
 # Run all tests (both feature sets)
 test:
     cargo test --workspace

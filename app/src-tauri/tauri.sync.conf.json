@@ -16,5 +16,9 @@
   "build": {
     "beforeDevCommand": "npm run dev:sync",
     "beforeBuildCommand": "npm run build:sync"
+  },
+  "bundle": {
+    "shortDescription": "Mara canvas notes with optional end-to-end encrypted sync",
+    "longDescription": "Mara Sync is Mara with sync to a self-hosted mara-server, optionally end-to-end encrypted. It shares its notes folder with Mara."
   }
 }

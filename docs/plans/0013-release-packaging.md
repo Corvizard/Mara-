@@ -61,8 +61,8 @@ reviews and publishes.
 
 ## Steps
 
-- [ ] 1. Version: one source; `just version`; remove `version` from `tauri.conf.json`.
-- [ ] 2. Bundle metadata: names, description, publisher, license, Linux categories,
+- [x] 1. Version: one source; `just version`; remove `version` from `tauri.conf.json`.
+- [x] 2. Bundle metadata: names, description, publisher, license, Linux categories,
       Windows NSIS per-user; `just build` produces AppImage/deb/rpm locally. Measure sizes.
 - [ ] 3. `release.yml`: Linux, Windows, server jobs, draft release with checksums. Test on
       a `v0.x` tag in a fork-safe way (draft only; the user decides on publishing).
@@ -80,7 +80,10 @@ user's Windows machine (item 5).
 ## Risks and open questions
 
 1. **Linux formats:** AppImage + `.deb` + `.rpm` (free with Tauri) now, Flatpak later?
-   *Recommended.*
+   *Measured (step 2):* `.deb`/`.rpm` 2.85 MB (mara), 3.9 MB (mara-sync); **AppImage
+   ~102 MB**, because it bundles WebKitGTK and GStreamer. It is the only one that runs on
+   any distro without installing. *Recommended: ship all three, label the AppImage as
+   the large "runs anywhere" option.*
 2. **Windows signing:** ship unsigned (SmartScreen "unknown publisher" warning), or buy a
    code-signing certificate / use a signing service? *Recommended: unsigned for 1.0,
    revisit if users hit it.*
@@ -95,3 +98,11 @@ user's Windows machine (item 5).
 ## Log
 
 - 2026-11-29: drafted after plan 0012; waiting for the user's answers and approval.
+- 2026-11-29: steps 1–2 done ahead of approval (local, reversible, independent of the
+  questions; the user's goal is 1.0 and they asked to continue unattended). Version now
+  only in the workspace `Cargo.toml`; `just version`. Bundle metadata, targets
+  `appimage, deb, rpm, nsis`, NSIS per-user. `just build` checked: both `.deb`s install
+  side by side (packages `mara` and `mara-sync`, no shared files); the Mara Sync
+  AppImage launches (isolated `XDG_DATA_HOME`). Gotcha: the second build clears
+  `bundle/appimage/`, so CI must collect each app's files before the next build.
+  Steps 3–5 wait for the answers.

@@ -42,6 +42,17 @@ Vite dev server. Plan 0008's Log shows a full two-device run.
   one its own `git worktree`.
 - Never rewrite published history.
 
+## Release builds (plan 0013)
+
+- The version lives once, in the workspace `Cargo.toml` (the Tauri apps read it there);
+  `just version X.Y.Z` sets it and `app/package.json` together.
+- `just build` makes `.deb`, `.rpm` and AppImage for both apps in
+  `target/release/bundle/`. The second (mara-sync) build **clears `appimage/`**, so copy
+  the mara AppImage out first if you need it. The AppImage is ~100 MB (it carries
+  WebKitGTK); the `.deb` is ~3 MB.
+- Smoke-test a release build without touching your notes: release builds ignore
+  `MARA_DATA_DIR`, so run it with `XDG_DATA_HOME=<scratch dir>`.
+
 ## CI
 
 - `.github/workflows/ci.yml` runs `just check`. Keep CI and local `just check` identical, so
