@@ -1,6 +1,6 @@
 # Plan: URL attachments (web links and linked local files)
 
-- status: draft
+- status: approved (dependencies pending)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -33,8 +33,8 @@ Two devices must cope with a local file that lives in different places (or nowhe
     system browser.
   - Not loadable (offline, 404) → the card with the URL. Nothing loads until the note is
     open.
-- **Local files**, desktop: each device has its own **media folder** (setting, default
-  `~/Mara media` or similar). A file inside it is stored as its path *relative* to the
+- **Local files**, desktop: each device has its own **media folder** (fixed default
+  `~/Mara media`, created when needed, changeable in settings; user 2026-11-29). A file inside it is stored as its path *relative* to the
   folder, plus name and size; another device resolves it under its own media folder. A
   file outside the folder is stored by name and size and remembered per device (local,
   not synced). Missing → card with the name and **Locate…**; the located path is
@@ -79,4 +79,10 @@ sync check that a relative media file resolves on both and a missing one shows L
 
 ## Log
 
-- 2026-11-29: drafted from the user's answer; waiting for approval.
+- 2026-11-29: drafted from the user's answer. User answers: web URLs load in plain Mara
+  too (yes); media folder: fixed default. Dependencies: the user asked about licensing
+  first. Survey: Tauri and both plugins are MIT OR Apache-2.0; all ~480 crates are
+  permissive or MPL-2.0 (file-level); npm deps MIT; fonts OFL. The AppImage bundles LGPL
+  WebKitGTK/GStreamer (notice + source-offer duty when distributing). Mara itself is
+  AGPL-3.0 (ADR 0002): sellable; the user, as sole copyright holder, can dual-license.
+  Waiting for the dependency OK.

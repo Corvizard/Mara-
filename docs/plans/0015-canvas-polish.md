@@ -1,6 +1,6 @@
 # Plan: canvas polish for 1.0 (colour picker, rotate drawings, resize hint, layering test)
 
-- status: draft
+- status: approved
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -65,4 +65,4 @@ and a rotated selection; Android emulator: picker opens, twist rotates a selecti
 
 ## Log
 
-- 2026-11-29: drafted from the user's requests; waiting for approval.
+- 2026-11-29: drafted from the user's requests; approved by the user the same day.
