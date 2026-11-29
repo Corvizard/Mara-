@@ -95,3 +95,8 @@ sync check that a relative media file resolves on both and a missing one shows L
   bypass the canvas's pointer capture. Verified: 14 new UI checks with routed requests
   (image, failing video → card, YouTube thumbnail → player, page card, popover, offline →
   card → online → image, duplicate). Left: open in browser (opener), step 3 (dialog).
+- 2026-11-29: CSP checked in a **release** build (dev builds don't enforce it: an
+  `example.com` frame loaded there without a violation). Release (`tauri build
+  --no-bundle`, isolated `XDG_DATA_HOME`, inspector on): a Wikimedia PNG and a YouTube
+  thumbnail load, the youtube-nocookie player isn't blocked, and an `example.com` frame is
+  refused (`frame-src`).
