@@ -55,5 +55,5 @@ Vite dev server. Plan 0008's Log shows a full two-device run.
 
 ## CI
 
-- `.github/workflows/ci.yml` runs `just check`. Keep CI and local `just check` identical, so
+- `.github/workflows/ci.yml` runs `just check`; `release.yml` builds release files on a `v*` tag into a draft release (plan 0013). Keep CI and local `just check` identical, so
   "passes locally" means "passes in CI".

@@ -106,3 +106,7 @@ user's Windows machine (item 5).
   AppImage launches (isolated `XDG_DATA_HOME`). Gotcha: the second build clears
   `bundle/appimage/`, so CI must collect each app's files before the next build.
   Steps 3–5 wait for the answers.
+- 2026-11-29: step 3 written, **not run**: `.github/workflows/release.yml` (tag `v*` or
+  manual run; Linux on ubuntu-22.04, Windows NSIS unsigned, server tarball; draft
+  release with `SHA256SUMS.txt` only on tags). YAML parses; running it needs a push,
+  which is the user's call. First run is also the first Windows *compile* of the apps.
