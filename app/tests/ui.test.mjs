@@ -1115,6 +1115,92 @@ await settle();
     await settle();
   }
 
+  // ---- Web links (plan 0016), in a new note. Web requests are answered by the test. ----
+  {
+    await page.click("#new-note");
+    await settle();
+    const cur = () => notes.get([...notes.keys()].at(-1));
+    const links = () => itemsOf(cur()).filter((m) => m.get("kind") === "link");
+    const problems0 = problems.length; // this block makes some loads fail on purpose
+    await page.route("https://example.test/cat.png", (r) => r.fulfill({ body: png, contentType: "image/png" }));
+    await page.route("https://example.test/clip.mp4", (r) => r.abort());
+    await page.route("https://i.ytimg.com/**", (r) => r.fulfill({ body: png, contentType: "image/png" }));
+    await page.route("https://www.youtube-nocookie.com/**", (r) => r.fulfill({ body: "<p>player</p>", contentType: "text/html" }));
+    const pasteText = (t) =>
+      page.evaluate((t) => {
+        const dt = new DataTransfer();
+        dt.setData("text/plain", t);
+        window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: dt, bubbles: true }));
+      }, t);
+    const last = () => page.locator(".item.link").last();
+
+    await page.mouse.click(sb.x + 40, sb.y + 40);
+    await pasteText("https://example.test/cat.png");
+    await settle();
+    await page.waitForFunction(() => document.querySelector(".item.link img")?.naturalWidth > 0);
+    check("a pasted image URL becomes a link showing the image", links().length === 1 && links()[0].get("url") === "https://example.test/cat.png");
+
+    await pasteText("https://example.test/clip.mp4");
+    await page.waitForFunction(() => document.querySelectorAll(".link-card").length === 1);
+    check("a video that can't load shows its URL instead", (await last().textContent()).includes("example.test/clip.mp4"));
+
+    await pasteText("  https://www.youtube.com/watch?v=dQw4w9WgXcQ  ");
+    await settle();
+    check("a YouTube link shows its thumbnail and a play button", (await last().locator(".link-play").count()) === 1);
+    await last().click({ position: { x: 4, y: 4 } }); // select it
+    await last().locator(".link-play").click();
+    await page.waitForSelector(".item.link iframe");
+    check(
+      "play loads the privacy-enhanced player",
+      (await page.getAttribute(".item.link iframe", "src")) === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1",
+    );
+
+    await page.keyboard.press("Escape");
+    await pasteText("see https://example.test/cat.png");
+    await settle();
+    check("text with a URL in it stays text", itemsOf(cur()).some((m) => m.get("kind") === "text" && m.get("text").toString().startsWith("see ")));
+    await pasteText("https://example.test/notes/page");
+    await settle();
+    check("a page link shows a card with its URL", (await last().locator(".link-card strong").textContent()) === "example.test");
+
+    // The toolbar's Link button: a popover, not a window.
+    await page.keyboard.press("Escape");
+    await page.click("#add-link");
+    check("the Link button opens a popover", await page.isVisible("#link-panel"));
+    await page.fill("#link-url", "not a link");
+    await page.press("#link-url", "Enter");
+    check("…which refuses something that isn't a URL", await page.isVisible("#link-panel"));
+    const n0 = links().length;
+    await page.fill("#link-url", "https://example.test/cat.png");
+    await page.press("#link-url", "Enter");
+    await settle();
+    check("…and adds a link", links().length === n0 + 1 && !(await page.isVisible("#link-panel")));
+
+    // Offline: the card; back online: the image.
+    await page.context().setOffline(true);
+    await pasteText("https://example.test/cat.png#offline");
+    await settle();
+    check("offline, a link shows its URL", (await last().locator(".link-card").count()) === 1);
+    await page.context().setOffline(false);
+    await page.waitForFunction(() => [...document.querySelectorAll(".item.link")].at(-1).querySelector("img")?.naturalWidth > 0);
+    check("back online, it loads", true);
+
+    await page.keyboard.press("Control+d");
+    await settle();
+    check("a duplicated link keeps its URL", links().filter((m) => m.get("url") === "https://example.test/cat.png#offline").length === 2);
+
+    await page.keyboard.press("Escape");
+    await page.unrouteAll();
+    for (let i = problems.length - 1; i >= problems0; i--) {
+      if (problems[i].includes("Failed to load resource")) problems.splice(i, 1);
+    }
+    const li = page.locator("#notes li.note >> nth=0");
+    await li.hover();
+    await li.locator(".delete").click();
+    await li.locator(".delete").click();
+    await settle();
+  }
+
   // Leave one note for the phone section.
   for (let i = 0; i < 2; i++) {
     const li = page.locator("#notes li.note:has-text('Untitled') >> nth=0");

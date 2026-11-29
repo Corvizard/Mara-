@@ -1,5 +1,6 @@
-// Ways to add images besides dropping them on the canvas: paste and the toolbar button.
-import { addImages } from "./canvas";
+// Ways to add images and links besides dropping them on the canvas: paste and the
+// toolbar buttons. The Link button opens a small popover above it (no dialog window).
+import { addImages, addLink } from "./canvas";
 import { $ } from "./dom";
 
 export function initImages(): void {
@@ -9,6 +10,36 @@ export function initImages(): void {
     const files = [...(input.files ?? [])];
     input.value = ""; // so picking the same file again still fires
     if (files.length) void addImages(files);
+  });
+
+  const button = $("add-link");
+  const panel = $<HTMLFormElement>("link-panel");
+  const field = $<HTMLInputElement>("link-url");
+  const close = (): void => {
+    panel.hidden = true;
+    field.value = "";
+  };
+  button.addEventListener("click", () => {
+    if (!panel.hidden) return close();
+    panel.hidden = false;
+    const b = button.getBoundingClientRect();
+    panel.style.left = `${Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8, b.left))}px`;
+    panel.style.bottom = `${innerHeight - b.top + 10}px`;
+    field.focus();
+  });
+  panel.addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (addLink(field.value)) close();
+    else field.setCustomValidity("Paste a web address starting with https://");
+    field.reportValidity();
+  });
+  field.addEventListener("input", () => field.setCustomValidity(""));
+  field.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // typing here isn't a canvas shortcut
+    if (e.key === "Escape") close();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (!panel.hidden && !(e.target as Element).closest("#link-panel, #add-link")) close();
   });
 
   // Ctrl+V with image data on the clipboard. Plain text pastes go to the text box as usual.

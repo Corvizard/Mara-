@@ -1,6 +1,6 @@
 # Plan: URL attachments (web links and linked local files)
 
-- status: approved (dependencies pending)
+- status: in-progress (dependencies pending)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -86,3 +86,12 @@ sync check that a relative media file resolves on both and a missing one shows L
   WebKitGTK/GStreamer (notice + source-offer duty when distributing). Mara itself is
   AGPL-3.0 (ADR 0002): sellable; the user, as sole copyright holder, can dual-license.
   Waiting for the dependency OK.
+- 2026-11-29: while the dependency OK is pending, did the parts that don't need it. Step 1:
+  ADR 0018, CSP (`https:`/`http:` images and media; frames only youtube-nocookie and
+  Vimeo). Step 2 except "open in the browser": `app/src/links.ts` (kind by URL, card
+  fallback, retry on `online`), `link` items in `canvas.ts` (resize like images, copy and
+  duplicate, drop a `text/uri-list`), paste of a lone URL (`clipboard.ts`), toolbar Link
+  popover (`images.ts`). A selected link's own controls (play, video controls, URL text)
+  bypass the canvas's pointer capture. Verified: 14 new UI checks with routed requests
+  (image, failing video → card, YouTube thumbnail → player, page card, popover, offline →
+  card → online → image, duplicate). Left: open in browser (opener), step 3 (dialog).

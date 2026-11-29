@@ -22,6 +22,7 @@ import {
 import { autosize, bindText } from "./text";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
+import { defaultSize, parseLink, showLink } from "./links";
 import { tools } from "./tools";
 
 type Point = { x: number; y: number };
@@ -216,7 +217,7 @@ function position(el: HTMLDivElement, m: Item): void {
   el.style.left = `${m.get("x")}px`;
   el.style.top = `${m.get("y")}px`;
   el.style.width = `${m.get("w")}px`;
-  if (m.get("kind") === "image") el.style.height = `${m.get("h")}px`;
+  if (m.get("kind") !== "text") el.style.height = `${m.get("h")}px`;
   el.style.zIndex = String(m.get("z") ?? 0);
   const r = (m.get("r") as number | undefined) ?? 0;
   el.style.transform = r ? `rotate(${r}deg)` : "";
@@ -265,6 +266,17 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   rotate.className = "rotate";
   rotate.title = "Rotate (Shift: 15° steps)";
   handle.title = "Resize";
+  if (m.get("kind") === "link") {
+    // Web link (plan 0016): resizes like an image; its content takes clicks only while
+    // the item is selected, so an unselected link drags like anything else.
+    handle.title = "Resize (Shift: stretch freely)";
+    el.classList.add("link");
+    const body = document.createElement("div");
+    body.className = "link-body";
+    showLink(body, m.get("url") as string);
+    el.append(body, handle, rotate);
+    return { el, unbind: () => {} };
+  }
   if (m.get("kind") === "image") {
     handle.title = "Resize (Shift: stretch freely)";
     el.classList.add("image");
@@ -558,6 +570,8 @@ export interface NewItem {
   /** Text: its style keys (plan 0012). */
   style?: TextStyle;
   blob?: string;
+  /** Links (plan 0016): the URL. */
+  url?: string;
 }
 
 export const currentNote = (): NoteDoc | null => note;
@@ -578,11 +592,12 @@ export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: S
         x: m.get("x") as number,
         y: m.get("y") as number,
         w: m.get("w") as number,
-        h: kind === "image" ? (m.get("h") as number) : h,
+        h: kind === "text" ? h : (m.get("h") as number),
         r: rotationOf(m),
         text: kind === "text" ? (m.get("text") as Y.Text).toString() : undefined,
         style: kind === "text" ? styleOf(m) : undefined,
         blob: kind === "image" ? (m.get("blob") as string) : undefined,
+        url: kind === "link" ? (m.get("url") as string) : undefined,
       };
     });
   return { note: n, items: list, strokes: strokesById(strokes) };
@@ -627,6 +642,10 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
         m.set("h", Math.round(it.h));
         m.set("blob", it.blob);
       }
+      if (it.kind === "link") {
+        m.set("h", Math.round(it.h));
+        m.set("url", it.url);
+      }
       if (it.r) m.set("r", it.r);
       if (it.kind === "text") m.set("text", new Y.Text(it.text ?? ""));
       m.set("z", n.nextZ());
@@ -648,6 +667,26 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
   n.endStep();
   setSelection(keys);
 }
+
+/** Add a web link (plan 0016) centred at `at` (default: the middle of the view). Returns
+ *  false if `text` isn't a single http(s) URL. */
+export function addLink(text: string, at?: Point): boolean {
+  const url = parseLink(text);
+  if (!url || !note) return false;
+  const p = at ?? viewCenter();
+  const { w, h } = defaultSize(url);
+  insertElements([{ kind: "link", url, x: p.x - w / 2, y: p.y - h / 2, w, h }], []);
+  return true;
+}
+
+// Back online: links that fell back to their card try again.
+addEventListener("online", () => {
+  for (const [id, rec] of els) {
+    const body = rec.el.querySelector<HTMLElement>(".link-body[data-fallback]");
+    const url = note?.items.get(id)?.get("url");
+    if (body && typeof url === "string") showLink(body, url);
+  }
+});
 
 function textareaOf(id: string): HTMLTextAreaElement | undefined {
   return els.get(id)?.el.querySelector("textarea") ?? undefined;
@@ -1017,6 +1056,8 @@ surface.addEventListener("pointerdown", (e) => {
   const target = e.target as HTMLElement;
   // Inside the text being edited: let the browser handle caret and selection.
   if (target instanceof HTMLTextAreaElement && document.activeElement === target) return;
+  // A selected link's own controls (play, video controls, its URL text) work as usual.
+  if (target.closest(".item.link.selected :is(button, video, .link-card span)") && !surface.classList.contains("multi")) return;
 
   surface.setPointerCapture(e.pointerId);
   if (e.button === 1 || spaceHeld) {
@@ -1107,7 +1148,7 @@ surface.addEventListener("pointerdown", (e) => {
         start,
         ow: itemEl.offsetWidth,
         oh: itemEl.offsetHeight,
-        image: itemEl.classList.contains("image"),
+        image: itemEl.classList.contains("image") || itemEl.classList.contains("link"),
         rad: (rotationOf(note.items.get(id)) * Math.PI) / 180,
       }
     : { kind: "move", id, el: itemEl, start, ox: itemEl.offsetLeft, oy: itemEl.offsetTop, moved: false };
@@ -1247,14 +1288,20 @@ surface.addEventListener("dblclick", (e) => {
 
 // Files dropped on the canvas (Tauri's own drop handler is off: dragDropEnabled=false).
 surface.addEventListener("dragover", (e) => {
-  if (e.dataTransfer?.types.includes("Files")) {
+  const dt = e.dataTransfer;
+  if (dt && (dt.types.includes("Files") || dt.types.includes("text/uri-list"))) {
     e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
+    dt.dropEffect = "copy";
   }
 });
 surface.addEventListener("drop", (e) => {
   const files = [...(e.dataTransfer?.files ?? [])];
-  if (!files.length) return;
+  if (!files.length) {
+    // A link dragged from a browser (plan 0016).
+    const url = e.dataTransfer?.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
+    if (url && addLink(url, toCanvas(e.clientX, e.clientY))) e.preventDefault();
+    return;
+  }
   e.preventDefault();
   void addImages(files, toCanvas(e.clientX, e.clientY));
 });

@@ -5,6 +5,7 @@
 // the copy's text pastes the full copy; any other text becomes a new text box. Matching
 // on plain text avoids custom clipboard types, which webviews handle unevenly.
 import {
+  addLink,
   boundsOf,
   currentNote,
   deleteSelected,
@@ -150,7 +151,7 @@ export function initClipboard(): void {
       void paste(clip);
     } else if (text.trim()) {
       e.preventDefault();
-      pasteText(text);
+      if (!addLink(text)) pasteText(text); // a lone URL becomes a link (plan 0016)
     }
   });
 }

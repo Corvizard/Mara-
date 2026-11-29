@@ -38,6 +38,7 @@
         <button data-tool="draw" type="button" title="Draw (D)">Draw</button>
         <button data-tool="erase" type="button" title="Erase (E)">Erase</button>
         <button id="add-image" type="button" title="Add image (or paste / drop one)">Image</button>
+        <button id="add-link" type="button" title="Add a link: web page, video or image URL (or paste / drop one)" aria-haspopup="dialog">Link</button>
         <button id="delete-item" type="button" title="Delete selected (Delete)" disabled>Delete</button>
         <span class="sep"></span>
         <button id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
@@ -86,6 +87,10 @@
           <button type="submit">Apply</button>
         </form>
       </div>
+      <form id="link-panel" class="panel" hidden role="dialog" aria-label="Add a link">
+        <input id="link-url" type="url" placeholder="Paste a link (https://…)" autocomplete="off" spellcheck="false" />
+        <button type="submit">Add</button>
+      </form>
       <div id="color-panel" class="panel" hidden role="dialog" aria-label="Custom colour">
         <div id="cp-sv"><div id="cp-dot"></div></div>
         <input id="cp-hue" type="range" min="0" max="359" step="1" aria-label="Hue" />
