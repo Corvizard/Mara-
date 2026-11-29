@@ -1,0 +1,97 @@
+# Plan: release packaging (Linux, Windows; CI release job)
+
+- status: draft
+- owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
+
+## Goal
+
+Roadmap item 4 (STATUS "Next up"), toward version 1.0. A tagged commit produces
+installable builds of **mara** and **mara-sync** for Linux and Windows, plus the Android
+APKs and the **mara-server** binary, attached to a **draft** GitHub release that the user
+reviews and publishes.
+
+## Context and constraints
+
+- Builds: all three (ADR 0007). Packaging only; no app code changes, except where a
+  bundle needs metadata (version, names, file associations: none planned).
+- `mara` has no network code (`just boundary`). So **no auto-updater in `mara`**; the
+  Tauri updater plugin would add HTTP. Updates are manual downloads. (mara-sync could get
+  one later; not in this plan.)
+- `just build` already runs `tauri build` for both apps; `bundle.targets` is `all`.
+  CI (`.github/workflows/ci.yml`) runs `just check` on Ubuntu only.
+- Versions live in three places today: workspace `Cargo.toml`, `tauri.conf.json`
+  (`0.1.0`) and `app/package.json`. Tauri 2 takes the Cargo version when `tauri.conf.json`
+  has no `version`, so dropping that key leaves one source for the apps.
+- Windows can be **built** in CI (`windows-latest`) without the user's machine; whether it
+  **runs** well is roadmap item 5.
+- Publishing a release is outward-facing: CI makes a draft only; the user publishes.
+
+## Prior art
+
+- KB: no match (`just kb-search tauri bundle appimage release`, `github actions release
+  windows tauri`). `tauri-2-apps.md:80-100` covers the two Android packages.
+
+## Context map
+
+| Area | File(s) / sections | Why |
+|------|--------------------|-----|
+| Bundles | `app/src-tauri/tauri.conf.json` `bundle`, `tauri.sync.conf.json` | Targets, names, metadata |
+| Recipes | `justfile` (`build`, `build-server`, `apk-*`) | One entry point per artifact |
+| CI | `.github/workflows/ci.yml`, new `release.yml` | The release job |
+| Android | `scripts/android-variant.sh`, `docs/dev/ANDROID.md` | Release signing |
+| Docs | `README.md`, `docs/SELF_HOSTING.md` | Install instructions |
+
+## Approach
+
+- **Linux:** AppImage, `.deb` and `.rpm` from `tauri build` (no extra tooling). Flatpak
+  later (Flathub has its own review). The `mara` and `mara-sync` packages install side by
+  side and share the notes folder, as today.
+- **Windows:** NSIS `.exe` installer, per-user (no admin prompt); MSI is skipped unless
+  asked. **Unsigned** at first: SmartScreen warns on first run (question 2).
+- **Server:** `mara-server` as a static-ish Linux x86_64 binary (`.tar.gz`) with
+  `SELF_HOSTING.md`. A container image is a separate question (question 4).
+- **Android:** the two release APKs, signed with a release key held as CI secrets
+  (question 3).
+- **CI `release.yml`:** on a `v*` tag: jobs for Linux (Ubuntu 22.04, for an older glibc
+  so the AppImage runs on more distros), Windows, Android and the server; each runs the
+  same `just` recipe a person would; one job makes the draft release with all files and
+  SHA-256 sums.
+- **Version:** one source (workspace `Cargo.toml`); `just version X.Y.Z` bumps Cargo and
+  `package.json` together.
+
+## Steps
+
+- [ ] 1. Version: one source; `just version`; remove `version` from `tauri.conf.json`.
+- [ ] 2. Bundle metadata: names, description, publisher, license, Linux categories,
+      Windows NSIS per-user; `just build` produces AppImage/deb/rpm locally. Measure sizes.
+- [ ] 3. `release.yml`: Linux, Windows, server jobs, draft release with checksums. Test on
+      a `v0.x` tag in a fork-safe way (draft only; the user decides on publishing).
+- [ ] 4. Android release signing in CI (if question 3 says so).
+- [ ] 5. Docs: README install section, SELF_HOSTING download link, ADR for the
+      distribution choices.
+
+## Verification
+
+Local: `just build` makes the Linux bundles; install the `.deb` and the AppImage on this
+machine and open a note in each. CI: the release workflow goes green on a test tag and the
+draft lists every file. Windows installer: built and listed; it can only be run on the
+user's Windows machine (item 5).
+
+## Risks and open questions
+
+1. **Linux formats:** AppImage + `.deb` + `.rpm` (free with Tauri) now, Flatpak later?
+   *Recommended.*
+2. **Windows signing:** ship unsigned (SmartScreen "unknown publisher" warning), or buy a
+   code-signing certificate / use a signing service? *Recommended: unsigned for 1.0,
+   revisit if users hit it.*
+3. **Android release key:** create a release keystore now? It lives with you; CI gets it
+   as encrypted GitHub secrets. Losing it means users must uninstall to update.
+   *Recommended: yes, you keep a backup.*
+4. **Server packaging:** binary tarball only, or also a container image (GHCR)?
+   *Recommended: binary only for 1.0.*
+5. **Releases on GitHub** (`Corvizard/Mara-`), created as drafts by CI with the default
+   `GITHUB_TOKEN`. OK?
+
+## Log
+
+- 2026-11-29: drafted after plan 0012; waiting for the user's answers and approval.

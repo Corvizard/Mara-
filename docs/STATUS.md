@@ -17,14 +17,14 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
-  4. Release packaging: installable Linux and Windows builds, CI release job (mara and mara-sync).
+  4. Release packaging (`docs/plans/0013-release-packaging.md`, draft, waiting on 5 questions): installable Linux and Windows builds, CI release job (mara and mara-sync).
   5. Windows check (needs the user's Windows machine).
   6. Text on a path (luxury): a bend handle that arcs a text box (to a circle); draw-a-path later.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Next: item 4, release packaging (write `docs/plans/0013-…` from `TEMPLATE.md`; start at `justfile` `build` and `.github/workflows/`).
+- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Next: item 4, release packaging: `docs/plans/0013-release-packaging.md` is a draft waiting on the user (its "Risks and open questions").
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
 - `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
