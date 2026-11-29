@@ -8,6 +8,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
 - Works (text styling, plan 0012; ADR 0015): font (four bundled, Inter default; plus installed fonts via "More fonts…"), size presets and custom 8–200, colour (swatches), alignment, B/I/U and Ctrl+B/I/U, on every selected text box; the toolbar swaps to text controls while only text is selected.
+- Works (canvas polish, plan 0015): custom colours from an in-app popover on the colour-wheel swatch (last 4 kept per device); one cycling alignment button; rotate a selection (handle on the dashed box, two-finger twist), drawings and boxes together; drawings always above images (tested).
 - Works (text on an arc, plan 0014; ADR 0017): a bend handle (diamond on a selected text box's top edge) arcs the text up to a full circle either way; straight while typing.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
@@ -22,12 +23,12 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
-  7. User requests 2026-11-29, **into 1.0** (user's choice): `docs/plans/0015-canvas-polish.md` (colour picker, rotate selected drawings, resize hint, layering test) and `docs/plans/0016-url-attachments.md` (web links + linked local files, media folder); both drafts awaiting approval.
+  7. User requests 2026-11-29, **into 1.0** (user's choice): ~~`docs/plans/0015-canvas-polish.md`~~ done; `docs/plans/0016-url-attachments.md` (web links + linked local files, media folder) approved, **waiting for the OK on two dependencies** (`tauri-plugin-opener`, `tauri-plugin-dialog`; licence survey in its Log).
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29). All coding items are done and the release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
+- Version 1.0 is the user's goal (2026-11-29). Next code: plan 0016 (URL attachments) once the user OKs its two dependencies. The release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
@@ -49,6 +50,15 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-29 (user requests → plan 0015): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync; UI only): the user tested Windows ("works beautifully") and asked for more colours, rotating drawings, embeds/attachments, Shift-resize; all into 1.0. Plan 0015 done (colour popover, rotate selection, resize tooltip, layering test). Plan 0016 drafted and approved except its dependencies; licence survey for the user (no dependency blocks selling; Mara itself is AGPL).
+- Verified: `just check`; real WebKitGTK in-page checks (`wk-eval.mjs`) of the popover and selection rotation. Not verified: Android for plan 0015.
+- Next step: `docs/plans/0016-url-attachments.md` step 1 after the dependency OK.
+- Pointers: `app/src/colorpanel.ts`; `app/src/canvas.ts` `startTurn`/`previewTurn` and gesture `turn`; `app/src/ink.ts` `rotateStrokes`.
+- KB: nothing transferable.
+- Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
 
 ### 2026-11-29 (after the power cut): Claude Code / claude-opus-5-5
 
@@ -172,11 +182,3 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Next step: on approval, execute `docs/plans/0001-scaffold.md` steps 1–7.
 - Pointers: `docs/plans/0001-scaffold.md`, `docs/decisions/0007-local-and-sync-builds.md`.
 - Gotchas: Rust is Arch's package (no rustup), so Android targets need rustup; Android NDK not installed. HTTPS git remote has no credentials; use SSH.
-
-### 2026-11-20 — Claude Code / claude-opus-5-5
-
-- Did: adopted AI_BASE (`--dev`), installed pre-commit, ran intake; wrote brief and ADRs 0001–0005; imported/adopted sibling cavnit for reuse.
-- Unfinished: no code; justfile recipes are still placeholders.
-- Next step: LICENSE + README, then a scaffold plan.
-- Pointers: `docs/PROJECT.md`, `docs/decisions/`, `AGENTS.md` §1 and §10.
-- Gotchas: KB had no relevant topics; record new lessons as they come.
