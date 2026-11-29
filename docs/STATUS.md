@@ -19,12 +19,12 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging (`docs/plans/0013-release-packaging.md`, steps 1–2 done; steps 3–5 wait on 5 questions): installable Linux and Windows builds, CI release job (mara and mara-sync).
   5. Windows check (needs the user's Windows machine).
-  6. Text on a path (luxury): a bend handle that arcs a text box (to a circle); draw-a-path later.
+  6. Text on a path (luxury; `docs/plans/0014-text-on-a-path.md`, draft, 3 questions): a bend handle that arcs a text box (to a circle); draw-a-path later.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Next: item 4, release packaging: `docs/plans/0013-release-packaging.md` is a draft waiting on the user (its "Risks and open questions").
+- Version 1.0 is the user's goal (2026-11-29): finish the desktop roadmap above. Waiting on the user: `docs/plans/0013-release-packaging.md` (steps 1–3 done; 5 questions; push a `v*` tag to run `.github/workflows/release.yml`) and `docs/plans/0014-text-on-a-path.md` (draft, 3 questions).
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
 - `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
@@ -44,6 +44,15 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-29 (release packaging): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync, mara-server): plan 0013 steps 1–3 done ahead of approval (local, independent of its questions): one version source + `just version`, bundle metadata, `release.yml` (draft release on `v*` tags), README install section. Drafted plan 0014 (text on a path).
+- Verified: `just build` makes deb/rpm/AppImage for both apps; both `.deb`s install side by side; the Mara Sync AppImage launches (isolated `XDG_DATA_HOME`). `just check` passes. Not verified: `release.yml` has never run (needs a push); Windows has never compiled.
+- Next step: the user's answers in `docs/plans/0013-release-packaging.md` "Risks and open questions" and `docs/plans/0014-text-on-a-path.md`; then 0013 step 4 (Android signing) and an ADR for distribution.
+- Pointers: `.github/workflows/release.yml`; `docs/dev/WORKFLOW.md` "Release builds"; `app/src-tauri/tauri.conf.json` `bundle`.
+- KB: no match for packaging; nothing added yet (add after the workflow first runs).
+- Gotchas: the second `tauri build` clears `bundle/appimage/`; AppImage ~102 MB vs `.deb` 2.85 MB.
 
 ### 2026-11-29 (text styling): Claude Code / claude-opus-5-5
 
