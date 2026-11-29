@@ -52,6 +52,17 @@ Vite dev server. Plan 0008's Log shows a full two-device run.
   WebKitGTK); the `.deb` is ~3 MB.
 - Smoke-test a release build without touching your notes: release builds ignore
   `MARA_DATA_DIR`, so run it with `XDG_DATA_HOME=<scratch dir>`.
+- **Publishing a release:** push a tag `vX.Y.Z` (after `just version X.Y.Z` and a
+  commit). `.github/workflows/release.yml` builds everything and makes a **draft**
+  release; check it, then publish it on GitHub.
+- **Android release key** (once): `just android-release-key` makes
+  `~/.android/mara-release.jks` (it asks for the passwords). Keep it and a backup safe:
+  without it, an update can't replace the installed app. For CI, add four repository
+  secrets (Settings → Secrets and variables → Actions): `ANDROID_KEYSTORE_B64`
+  (`base64 -w0 ~/.android/mara-release.jks`), `ANDROID_KEYSTORE_PASS`, `ANDROID_KEY_PASS`,
+  `ANDROID_KEY_ALIAS` (`mara`). Without them the Android job is skipped. Locally,
+  `scripts/sign-apk.sh` signs with that key when `MARA_KEYSTORE`, `MARA_KEY_ALIAS`,
+  `MARA_KEYSTORE_PASS` and `MARA_KEY_PASS` are set, otherwise with the debug key.
 
 ## CI
 

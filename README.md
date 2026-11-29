@@ -32,6 +32,8 @@ SHA-256 sums in `SHA256SUMS.txt`.
   installing: make it executable and run it.
 - **Windows:** the `-setup.exe` installer installs for your user only. It isn't signed
   yet, so Windows SmartScreen may warn about an unknown publisher.
+- **Android:** `Mara-<version>-android-arm64.apk` (and the Mara Sync one): open it on
+  the phone and allow "install unknown apps".
 - **Server:** `mara-server-<version>-linux-x86_64.tar.gz`; see
   [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).
 

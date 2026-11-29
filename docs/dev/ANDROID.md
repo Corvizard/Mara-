@@ -69,7 +69,8 @@ Headless emulator for automated checks: `~/Android/Sdk/emulator/emulator -avd du
 ## A test APK for a real phone
 
 `just apk-test` → `target/mara-test-arm64.apk` (release build, ~7 MB, signed with the
-debug key). Install by opening the file on the phone and allowing "install unknown apps".
+debug key; `scripts/sign-apk.sh` uses the release key when `MARA_KEYSTORE` is set, see
+`docs/dev/WORKFLOW.md` "Release builds"). Install by opening the file on the phone and allowing "install unknown apps".
 The x86_64 emulator image runs arm64 APKs through translation, so the same file can be
 smoke-tested there first.
 

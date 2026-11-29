@@ -1,6 +1,6 @@
 # Plan: release packaging (Linux, Windows; CI release job)
 
-- status: draft
+- status: in-progress
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -64,11 +64,13 @@ reviews and publishes.
 - [x] 1. Version: one source; `just version`; remove `version` from `tauri.conf.json`.
 - [x] 2. Bundle metadata: names, description, publisher, license, Linux categories,
       Windows NSIS per-user; `just build` produces AppImage/deb/rpm locally. Measure sizes.
-- [ ] 3. `release.yml`: Linux, Windows, server jobs, draft release with checksums. Test on
+- [x] 3. `release.yml`: Linux, Windows, server jobs, draft release with checksums. Test on
       a `v0.x` tag in a fork-safe way (draft only; the user decides on publishing).
-- [ ] 4. Android release signing in CI (if question 3 says so).
-- [ ] 5. Docs: README install section, SELF_HOSTING download link, ADR for the
+- [x] 4. Android release signing in CI (if question 3 says so).
+- [x] 5. Docs: README install section, SELF_HOSTING download link, ADR for the
       distribution choices.
+- [ ] 6. First run: the user pushes and tags; fix what CI finds; the user creates the
+      release key and secrets. (Steps 3–4 are written but have never run.)
 
 ## Verification
 
@@ -111,3 +113,12 @@ user's Windows machine (item 5).
   release with `SHA256SUMS.txt` only on tags). YAML parses; running it needs a push,
   which is the user's call. First run is also the first Windows *compile* of the apps.
 - 2026-11-29: cross type-check (`cargo check`, rustup toolchain in `~/.cargo/bin`, `CARGO_TARGET_DIR=target/xcheck`): mara, mara-sync and mara-server pass for `x86_64-pc-windows-gnu`; mara-sync passes for `aarch64-linux-android` (includes the `/system/fonts` path; needs the NDK clang on PATH and `CC_aarch64_linux_android=aarch64-linux-android24-clang`). Type-checking only: no link, no run.
+- 2026-11-29 (after a power cut; the user said "continue unattended" again): took that as
+  approval with the recommended answers to all five questions (recorded in ADR 0016 as
+  *proposed*; the user can override). Step 4: `scripts/sign-apk.sh` (zipalign +
+  apksigner, passwords from env; debug key fallback), `just android-release-key` (the user
+  runs it; the agent made no real key), `apk-test`/`apk-sync` now use the script, and an
+  `android` job in `release.yml` that runs only when the `ANDROID_KEYSTORE_B64` secret
+  exists. Checked locally: the script signs an existing unsigned APK with the debug key and
+  with a throwaway test key (`apksigner verify` passes). The CI job has not run. Step 5:
+  ADR 0016, SELF_HOSTING download, README Android line. Left: step 6.

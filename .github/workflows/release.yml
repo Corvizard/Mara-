@@ -1,7 +1,8 @@
 # Release builds (plan 0013). A `v*` tag builds mara and mara-sync for Linux and Windows
 # and the mara-server binary, then makes a DRAFT GitHub release with every file and its
 # SHA-256 sum. A person reviews the draft and publishes it; nothing is published here.
-# Android APKs are not built yet (release signing key: plan 0013 question 3).
+# Android APKs (arm64) are built and signed only when the release-key secrets exist
+# (docs/dev/WORKFLOW.md "Release builds"); without them that job does nothing.
 name: release
 
 on:
@@ -89,8 +90,62 @@ jobs:
           name: server
           path: out/
 
+  android:
+    runs-on: ubuntu-22.04
+    env:
+      KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+    steps:
+      - name: Release key present?
+        id: key
+        run: |
+          if [ -n "$KEYSTORE_B64" ]; then echo "ok=true" >> "$GITHUB_OUTPUT"
+          else echo "::notice::No ANDROID_KEYSTORE_B64 secret: Android APKs skipped."; fi
+      - uses: actions/checkout@v4
+        if: steps.key.outputs.ok
+      - uses: actions/setup-java@v4
+        if: steps.key.outputs.ok
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        if: steps.key.outputs.ok
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        if: steps.key.outputs.ok
+      - uses: actions/setup-node@v4
+        if: steps.key.outputs.ok
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: Build and sign mara and mara-sync APKs
+        if: steps.key.outputs.ok
+        env:
+          MARA_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          MARA_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+          MARA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          export NDK_HOME="$ANDROID_NDK_LATEST_HOME"
+          export MARA_KEYSTORE="$RUNNER_TEMP/release.jks"
+          echo "$KEYSTORE_B64" | base64 -d > "$MARA_KEYSTORE"
+          (cd app && npm ci)
+          scripts/android-variant.sh prepare
+          (cd app && npx tauri android build --apk --target aarch64)
+          mkdir -p out
+          v="${GITHUB_REF_NAME}"
+          scripts/sign-apk.sh app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "out/Mara-$v-android-arm64.apk"
+          scripts/android-variant.sh sync npx tauri android build --apk --target aarch64 --features sync --config src-tauri/tauri.sync.conf.json
+          scripts/sign-apk.sh app/src-tauri/gen/android-sync/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk "out/Mara-Sync-$v-android-arm64.apk"
+          rm -f "$MARA_KEYSTORE"
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.ok
+        with:
+          name: android
+          path: out/
+
   draft-release:
-    needs: [linux, windows, server]
+    needs: [linux, windows, server, android]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:

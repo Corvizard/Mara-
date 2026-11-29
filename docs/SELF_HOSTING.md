@@ -10,6 +10,10 @@ It's a single program with a data folder. No database, no containers needed.
 
 ## 1. Build or download
 
+Download `mara-server-<version>-linux-x86_64.tar.gz` from the
+[releases page](https://github.com/Corvizard/Mara-/releases) (check it against
+`SHA256SUMS.txt`) and unpack it, or build it:
+
 ```bash
 cargo build --release -p mara-server      # → target/release/mara-server
 ```

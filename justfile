@@ -52,12 +52,15 @@ run *args:
     cd app && npx tauri dev {{args}}
 
 # Android test APK for a phone: release build (small, fast), arm64, signed with this
-# machine's Android *debug* key (fine for testing, not for publishing) -> target/mara-test-arm64.apk
+# machine's Android *debug* key unless MARA_KEYSTORE is set (scripts/sign-apk.sh)
 apk-test: android-prepare
     cd app && npx tauri android build --apk --target aarch64
-    ~/Android/Sdk/build-tools/36.0.0/zipalign -f -p 4 app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-aligned.apk
-    ~/Android/Sdk/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out target/mara-test-arm64.apk target/mara-aligned.apk
-    @echo "APK: target/mara-test-arm64.apk"
+    scripts/sign-apk.sh app/src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-test-arm64.apk
+
+# Create the Android release key (once; asks for passwords). Keep it and a backup safe:
+# losing it means users must uninstall to update. CI setup: docs/dev/WORKFLOW.md "Release builds"
+android-release-key path="~/.android/mara-release.jks":
+    keytool -genkeypair -v -keystore {{path}} -alias mara -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Mara"
 
 # Create/patch both generated Android projects: mara (gen/android) and mara-sync (gen/android-sync)
 android-prepare:
@@ -66,9 +69,7 @@ android-prepare:
 # mara-sync test APK for a phone (org.mara.sync; installs next to mara)
 apk-sync:
     scripts/android-variant.sh sync npx tauri android build --apk --target aarch64 --features sync --config src-tauri/tauri.sync.conf.json
-    ~/Android/Sdk/build-tools/36.0.0/zipalign -f -p 4 app/src-tauri/gen/android-sync/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-sync-aligned.apk
-    ~/Android/Sdk/build-tools/36.0.0/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android --ks-key-alias androiddebugkey --key-pass pass:android --out target/mara-sync-test-arm64.apk target/mara-sync-aligned.apk
-    @echo "APK: target/mara-sync-test-arm64.apk"
+    scripts/sign-apk.sh app/src-tauri/gen/android-sync/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk target/mara-sync-test-arm64.apk
 
 # mara-sync debug APK for the x86_64 emulator
 apk-sync-emu:
