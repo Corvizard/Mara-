@@ -45,14 +45,32 @@
         <button id="zoom" type="button" title="Zoom (Ctrl+= / Ctrl+-). Click for 100% (Ctrl+0)">100%</button>
         <input id="image-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" multiple hidden />
         <span class="sep"></span>
+        <span id="text-tools" class="text-only">
+          <select id="font" title="Font"></select>
+          <select id="size-preset" title="Text size">
+            <option value="13">Small</option>
+            <option value="16">Normal</option>
+            <option value="24">Large</option>
+            <option value="36">Title</option>
+            <option value="" hidden>Custom</option>
+          </select>
+          <input id="size" type="number" min="8" max="200" step="1" title="Size (8–200)" />
+          <button data-style="b" type="button" title="Bold (Ctrl+B)"><b>B</b></button>
+          <button data-style="i" type="button" title="Italic (Ctrl+I)"><i>I</i></button>
+          <button data-style="u" type="button" title="Underline (Ctrl+U)"><u>U</u></button>
+          <button data-align="left" type="button" title="Align left" aria-label="Align left"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M2 8h8"/><path d="M2 12h10"/></svg></button>
+          <button data-align="center" type="button" title="Center" aria-label="Center"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M4 8h8"/><path d="M3 12h10"/></svg></button>
+          <button data-align="right" type="button" title="Align right" aria-label="Align right"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M2 4h12"/><path d="M6 8h8"/><path d="M4 12h10"/></svg></button>
+          <span class="sep"></span>
+        </span>
         <button data-color="fg" type="button" class="swatch" title="Ink"></button>
         <button data-color="#e5484d" type="button" class="swatch" title="Red"></button>
         <button data-color="#3e63dd" type="button" class="swatch" title="Blue"></button>
         <button data-color="#30a46c" type="button" class="swatch" title="Green"></button>
-        <span class="sep"></span>
-        <button data-width="2" type="button" class="width" title="Thin">·</button>
-        <button data-width="4" type="button" class="width" title="Medium">•</button>
-        <button data-width="8" type="button" class="width" title="Thick">●</button>
+        <span class="sep ink-only"></span>
+        <button data-width="2" type="button" class="width ink-only" title="Thin">·</button>
+        <button data-width="4" type="button" class="width ink-only" title="Medium">•</button>
+        <button data-width="8" type="button" class="width ink-only" title="Thick">●</button>
       </div>
       <div id="page-panel" class="panel" hidden>
         <h3>Page size</h3>

@@ -18,6 +18,7 @@ import {
   strokesIn,
 } from "./ink";
 import { autosize, bindText } from "./text";
+import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { tools } from "./tools";
 
 type Point = { x: number; y: number };
@@ -251,8 +252,10 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   el.append(ta, handle, rotate);
   const unbind = bindText(ta, m.get("text") as Y.Text);
   // Leaving a text box ends its typing step; one left empty is dropped.
-  ta.addEventListener("blur", () => {
+  ta.addEventListener("blur", (e) => {
     if (!note?.items.has(id)) return;
+    // Focus moving to the text controls (plan 0012) isn't leaving: they hand it back.
+    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch")) return;
     if (!ta.value.trim()) note.items.delete(id);
     note.endStep();
   });
@@ -265,6 +268,7 @@ const dragging = new Set<string>();
 function render(): void {
   if (!note) return;
   const seen = new Set<string>();
+  let restyledSelected = false;
   note.items.forEach((m, id) => {
     seen.add(id);
     let rec = els.get(id);
@@ -280,7 +284,16 @@ function render(): void {
     // Typing resizes its own box (text.ts); here only new or re-widened boxes need it,
     // so a keystroke doesn't force a layout pass for every box on the canvas.
     const ta = rec.el.querySelector("textarea");
-    if (ta && (isNew || rec.el.style.width !== oldWidth)) autosize(ta);
+    if (!ta) return;
+    const style = styleOf(m);
+    const sig = JSON.stringify(style);
+    const restyled = ta.dataset.style !== sig;
+    if (restyled) {
+      applyStyle(ta, style);
+      ta.dataset.style = sig;
+      if (selection.has(itemKey(id))) restyledSelected = true;
+    }
+    if (isNew || restyled || rec.el.style.width !== oldWidth) autosize(ta);
   });
   let pruned = false;
   for (const [id, rec] of els) {
@@ -292,6 +305,7 @@ function render(): void {
   }
   if (page) markOutside();
   if (pruned || surface.classList.contains("multi")) showSelection();
+  else if (restyledSelected) selectionListener();
   updateHint();
 }
 
@@ -345,6 +359,7 @@ function showSelection(): void {
   surface.classList.toggle("multi", group);
   $<HTMLButtonElement>("delete-item").disabled = selection.size === 0;
   drawSelBox(group ? selectionBounds() : null);
+  selectionListener();
 }
 
 function union(boxes: (Box | null)[]): Box | null {
@@ -405,6 +420,34 @@ export function deleteSelected(): void {
   setSelection([]);
 }
 
+/* ---------------------------------------------- text styling (plan 0012) --- */
+
+let selectionListener: () => void = () => {};
+
+/** Called when the selection, or the style of a selected item, may have changed. */
+export function onSelectionChange(cb: () => void): void {
+  selectionListener = cb;
+}
+
+/** The selected text boxes, when the selection is only text boxes; otherwise null. */
+export function selectedTexts(): Item[] | null {
+  if (!note || !selection.size) return null;
+  const { items, strokes } = selectedParts();
+  if (strokes.size) return null;
+  const list = items.map((id) => note!.items.get(id));
+  return list.every((m) => m?.get("kind") === "text") ? (list as Item[]) : null;
+}
+
+/** Apply a style change to every selected text box, as one undo step. */
+export function styleSelection(change: TextStyle): void {
+  const list = selectedTexts();
+  if (!note || !list) return;
+  note.doc.transact(() => {
+    for (const m of list) setStyle(m, change);
+  });
+  note.endStep();
+}
+
 /** Select every item and stroke (Ctrl+A). */
 export function selectAll(): void {
   if (!note) return;
@@ -453,6 +496,8 @@ export interface NewItem {
   h: number;
   r?: number;
   text?: string;
+  /** Text: its style keys (plan 0012). */
+  style?: TextStyle;
   blob?: string;
 }
 
@@ -477,6 +522,7 @@ export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: S
         h: kind === "image" ? (m.get("h") as number) : h,
         r: rotationOf(m),
         text: kind === "text" ? (m.get("text") as Y.Text).toString() : undefined,
+        style: kind === "text" ? styleOf(m) : undefined,
         blob: kind === "image" ? (m.get("blob") as string) : undefined,
       };
     });
@@ -526,6 +572,8 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
       if (it.kind === "text") m.set("text", new Y.Text(it.text ?? ""));
       m.set("z", n.nextZ());
       n.items.set(id, m);
+      // After set: a Y.Map can only be read (setStyle compares) once it is in the doc.
+      if (it.kind === "text" && it.style) setStyle(m, it.style);
       keys.push(itemKey(id));
     }
     if (strokes.length) {

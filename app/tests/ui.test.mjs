@@ -745,6 +745,103 @@ await settle();
   await settle();
   check("Ctrl+N makes and opens a new note", notes.size === count + 1 && (await page.inputValue("#title")) === "");
 
+  // ---- Text styling, whole box (plan 0012), on the new note. ----
+  {
+    const sdoc = () => notes.get([...notes.keys()].at(-1));
+    const texts = () => [...sdoc().getMap("items").values()].filter((m) => m.get("kind") === "text");
+    const byText = (t) => texts().find((m) => m.get("text").toString() === t);
+    const typing = () => page.evaluate(() => document.activeElement?.tagName === "TEXTAREA");
+    await page.mouse.dblclick(at(200, 150).x, at(200, 150).y);
+    await page.keyboard.type("styled");
+    await settle();
+    check("editing a text box shows the text controls", (await page.isVisible("#text-tools")) && !(await page.isVisible("#tools .width")));
+    check(
+      "the default text font is the bundled Inter",
+      (await page.evaluate(() => getComputedStyle(document.activeElement).fontFamily)).includes("Mara Inter"),
+    );
+    await page.keyboard.press("Control+b");
+    await settle();
+    check("Ctrl+B bolds the box while typing", byText("styled")?.get("b") === true && (await typing()));
+    const h0 = await page.evaluate(() => document.activeElement.offsetHeight);
+    await page.selectOption("#size-preset", "36");
+    await settle();
+    check("a size preset applies", byText("styled")?.get("size") === 36);
+    check("…and typing carries on in the box", await typing());
+    check("…and the box grows to fit", (await page.evaluate(() => document.activeElement.offsetHeight)) > h0);
+    await page.click('#tools .swatch[data-color="#e5484d"]');
+    await settle();
+    check("a swatch colours the text, not the ink", byText("styled")?.get("color") === "#e5484d" && !(await page.isVisible("#tools .width")));
+    await page.click('#tools [data-align="center"]');
+    await settle();
+    check("alignment applies", byText("styled")?.get("align") === "center");
+    await page.fill("#size", "50");
+    await page.press("#size", "Enter");
+    await settle();
+    check("a custom size applies", byText("styled")?.get("size") === 50);
+    await page.fill("#size", "999");
+    await page.press("#size", "Enter");
+    await settle();
+    check("a custom size is capped at 200", byText("styled")?.get("size") === 200);
+    await page.selectOption("#font", "serif");
+    await settle();
+    check("a font applies", byText("styled")?.get("font") === "serif");
+    await page.selectOption("#font", "sans");
+    await settle();
+    check("the default font stores no key", !byText("styled")?.has("font"));
+    await page.keyboard.press("Escape");
+    await settle();
+
+    // A plain box keeps no style keys (so older notes are unchanged).
+    await page.mouse.dblclick(at(200, 450).x, at(200, 450).y);
+    await page.keyboard.type("plain");
+    await page.keyboard.press("Escape");
+    await settle();
+    check(
+      "an unstyled box has no style keys",
+      ["font", "size", "color", "align", "b", "i", "u"].every((k) => !byText("plain")?.has(k)),
+    );
+
+    // Several boxes at once, one undo step.
+    await page.keyboard.press("Control+a");
+    await page.keyboard.press("Control+i");
+    await settle();
+    check("Ctrl+I italicizes every selected box", texts().every((m) => m.get("i") === true));
+    await page.keyboard.press("Control+z");
+    await settle();
+    check("one undo takes it back from all", texts().every((m) => !m.has("i")) && byText("styled")?.get("b") === true);
+    await page.keyboard.press("Control+u");
+    await settle();
+    check("Ctrl+U underlines", texts().every((m) => m.get("u") === true));
+    check(
+      "the toolbar follows undo",
+      await page.evaluate(() => document.querySelector('[data-style="u"]').classList.contains("active")),
+    );
+
+    // Copies keep their style.
+    await page.keyboard.press("Escape");
+    await page.click(`.item:has(textarea[data-style*="200"])`);
+    await page.keyboard.press("Escape"); // leave editing, keep the selection
+    await page.click(`.item:has(textarea[data-style*="200"])`);
+    await page.keyboard.press("End");
+    await page.keyboard.press("Control+d");
+    await settle();
+    const copies = texts().filter((m) => m.get("text").toString() === "styled");
+    check(
+      "a duplicate keeps the style",
+      copies.length === 2 && copies.every((m) => m.get("b") && m.get("size") === 200 && m.get("color") === "#e5484d"),
+      JSON.stringify(copies.map((m) => m.toJSON())),
+    );
+
+    // Styling a new, still empty box keeps it.
+    await page.keyboard.press("Escape");
+    await page.mouse.dblclick(at(600, 450).x, at(600, 450).y);
+    await page.selectOption("#size-preset", "24");
+    await page.keyboard.type("later");
+    await settle();
+    check("styling an empty new box keeps it for typing", byText("later")?.get("size") === 24);
+    await page.keyboard.press("Escape");
+  }
+
   // Leave one note for the phone section.
   for (let i = 0; i < 2; i++) {
     const li = page.locator("#notes li.note:has-text('Untitled') >> nth=0");

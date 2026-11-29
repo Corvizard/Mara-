@@ -1,6 +1,6 @@
 # Plan: text styling (whole box)
 
-- status: draft
+- status: in-progress
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-28
 
 ## Goal
@@ -72,9 +72,9 @@ rich text (formatting single words) is the next plan, not this one.
 
 ## Steps
 
-- [ ] 1. Data and rendering: the style keys, `position()`, autosize, copies keeping their
+- [x] 1. Data and rendering: the style keys, `position()`, autosize, copies keeping their
       style (`NewItem`), and the defaults.
-- [ ] 2. Toolbar swap: font menu, size presets and custom size, B/I/U, alignment, color;
+- [x] 2. Toolbar swap: font menu, size presets and custom size, B/I/U, alignment, color;
       apply to the selection; Ctrl+B/I/U.
 - [ ] 3. Bundled fonts: files, licenses, `@font-face`, measured size. Installed fonts:
       `list_fonts` (per question 2), a searchable picker, the missing-font fallback.
@@ -123,3 +123,8 @@ after.
 - 2026-11-28: questions settled: bundled plus installed confirmed, `fontdb` approved, and
   four bundled fonts with Inter as the default. **Waiting for the user's review of this
   plan** before any code.
+- 2026-11-29: the user said "continue unattended" (goal: version 1.0); taken as approval.
+  Steps 1–2 done: `app/src/textstyle.ts` (keys, defaults, `setStyle` drops default
+  values), `app/src/textbar.ts` (controls), `canvas.ts` "text styling" section. Toolbar
+  buttons don't take focus, and a blur into the text controls doesn't drop an empty new
+  box, so you can pick a size first and then type.

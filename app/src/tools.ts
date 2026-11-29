@@ -24,7 +24,8 @@ export function initTools(): void {
     const b = (e.target as HTMLElement).closest("button");
     if (!b) return;
     if (b.dataset.tool) setTool(b.dataset.tool as Tool);
-    if (b.dataset.color) {
+    // In text mode the swatches colour text instead (textbar.ts).
+    if (b.dataset.color && !bar.classList.contains("text-mode")) {
       tools.color = b.dataset.color;
       mark("color", tools.color);
       setTool("draw");

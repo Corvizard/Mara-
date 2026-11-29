@@ -7,6 +7,7 @@ import { $, isTyping, narrow } from "./dom";
 import { initImages } from "./images";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
+import { initTextBar, toggleStyle } from "./textbar";
 import { initTools, setTool } from "./tools";
 
 const titleInput = $<HTMLInputElement>("title");
@@ -154,6 +155,10 @@ function appShortcut(e: KeyboardEvent): boolean {
     zoomReset();
     return true;
   }
+  // Whole-box text styles (plan 0012), also while typing in the box.
+  // Not while typing in a field outside the canvas (search, a name).
+  const inField = isTyping() && !document.activeElement?.closest(".item");
+  if ((key === "b" || key === "i" || key === "u") && !e.shiftKey && !inField && toggleStyle(key)) return true;
   // In a canvas text box with nothing highlighted (just the caret), Ctrl+C and Ctrl+D act
   // on the box itself and end editing, so Ctrl+V then pastes the box. With text
   // highlighted they copy the text as usual. Ctrl+X never cuts a whole box this way.
@@ -220,6 +225,7 @@ function initEditButtons(): void {
 async function start(): Promise<void> {
   if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
+  initTextBar();
   initImages();
   initEditButtons();
   initClipboard();

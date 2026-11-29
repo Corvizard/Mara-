@@ -677,6 +677,46 @@ header {
   color: var(--muted);
 }
 
+/* Text styling (plan 0012): with only text boxes selected, the ink controls give way to
+   text controls, and the swatches colour the text. */
+#text-tools {
+  display: none;
+  align-items: center;
+  gap: 2px;
+}
+
+#tools.text-mode #text-tools {
+  display: flex;
+}
+
+#tools.text-mode .ink-only {
+  display: none;
+}
+
+#tools select,
+#tools input {
+  flex: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 4px 6px;
+}
+
+#tools #font {
+  max-width: 140px;
+}
+
+#tools #size {
+  width: 52px;
+}
+
+#tools [data-align] svg {
+  display: block;
+}
+
 #tools .sep {
   width: 1px;
   height: 18px;
