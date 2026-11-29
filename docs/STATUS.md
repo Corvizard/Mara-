@@ -13,20 +13,20 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). First run 2026-11-29 passed (`v0.2.0` draft release, 9 files; Android skipped until the key secrets exist).
-- Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
+- Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
-  5. Windows check (needs the user's Windows machine).
+  5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29). All coding items are done and the release workflow works (draft `v0.2.0`). Left, user actions: install `Mara_0.2.0_x64-setup.exe` from the draft on Windows (roadmap 5); `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
+- Version 1.0 is the user's goal (2026-11-29). All coding items are done and the release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.

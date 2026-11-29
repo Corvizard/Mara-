@@ -131,3 +131,5 @@ user's Windows machine (item 5).
   the installers have not been run on Windows. Annotations: actions `@v4` run on
   Node 20 (deprecated, forced to Node 24): harmless now, bump later. Left: Android key +
   secrets (user), Windows install test (user).
+- 2026-11-29: the user installed the `v0.2.0` Windows build: "Tested windows app, works
+  beautifully."
