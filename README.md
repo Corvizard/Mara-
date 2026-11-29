@@ -7,7 +7,8 @@ Mara keeps your notes on your own machine. If you want them on your other device
 it at a sync server you run yourself, with optional end-to-end encryption that stays out
 of your way. A host with encryption turned on can't read your notes.
 
-**Status:** early design, no usable build yet.
+**Status:** before 1.0. Text, ink, images, folders and sync work on Linux and Android;
+Windows builds are untested. Documents, calendars and video are planned.
 
 ## Pick what you need
 
@@ -20,6 +21,21 @@ of your way. A host with encryption turned on can't read your notes.
 All three use the same file format, so moving from `mara` to `mara-sync` keeps your notes as they are.
 
 Platforms: Linux, Windows and Android first.
+
+## Install
+
+Downloads are on the [releases page](https://github.com/Corvizard/Mara-/releases), with
+SHA-256 sums in `SHA256SUMS.txt`.
+
+- **Linux:** `.deb` (Debian, Ubuntu) or `.rpm` (Fedora, openSUSE), about 3 MB each. The
+  AppImage (about 100 MB, it carries its own web engine) runs on most distros without
+  installing: make it executable and run it.
+- **Windows:** the `-setup.exe` installer installs for your user only. It isn't signed
+  yet, so Windows SmartScreen may warn about an unknown publisher.
+- **Server:** `mara-server-<version>-linux-x86_64.tar.gz`; see
+  [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md).
+
+`mara` and `mara-sync` install side by side and share the same notes folder.
 
 ## Principles
 
