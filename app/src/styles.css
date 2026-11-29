@@ -448,7 +448,8 @@ header {
 
 /* A group selection moves as a whole: no per-item handles, no text editing. */
 #surface.multi .item .handle,
-#surface.multi .item .rotate {
+#surface.multi .item .rotate,
+#surface.multi .item .bend {
   display: none;
 }
 
@@ -559,8 +560,58 @@ header {
   display: block;
 }
 
+/* Text on an arc (plan 0014): the arc shows unless the box is being typed in; then the
+   textarea shows straight. The hidden textarea stays focusable (a click edits). */
+.item svg.arc {
+  display: none;
+  overflow: visible;
+}
+
+.item.bent:not(:focus-within) svg.arc {
+  display: block;
+}
+
+.item.bent:not(:focus-within) textarea {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: calc(100% - 12px);
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Bend handle: a diamond on the top edge (text items only). */
+.item .bend {
+  display: none;
+  position: absolute;
+  left: 50%;
+  top: calc(-5px * var(--inv, 1));
+  width: calc(10px * var(--inv, 1));
+  height: calc(10px * var(--inv, 1));
+  margin-left: calc(-5px * var(--inv, 1));
+  transform: rotate(45deg);
+  background: var(--accent);
+  cursor: ns-resize;
+}
+
+.item.selected .bend {
+  display: block;
+}
+
+/* A bent box's size follows its text and font size; width only matters straight. */
+.item.bent:not(:focus-within) .handle {
+  display: none;
+}
+
 /* Bigger grab targets for fingers. */
 @media (pointer: coarse) {
+  .item .bend {
+    top: calc(-10px * var(--inv, 1));
+    width: calc(20px * var(--inv, 1));
+    height: calc(20px * var(--inv, 1));
+    margin-left: calc(-10px * var(--inv, 1));
+  }
+
   .item .rotate {
     top: calc(-34px * var(--inv, 1));
     width: calc(22px * var(--inv, 1));

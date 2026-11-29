@@ -13,9 +13,11 @@ export interface TextStyle {
   b?: boolean;
   i?: boolean;
   u?: boolean;
+  /** Degrees of arc the text follows, −360…360 (plan 0014, `arc.ts`); 0 is straight. */
+  bend?: number;
 }
 
-export const STYLE_KEYS = ["font", "size", "color", "align", "b", "i", "u"] as const;
+export const STYLE_KEYS = ["font", "size", "color", "align", "b", "i", "u", "bend"] as const;
 export type StyleKey = (typeof STYLE_KEYS)[number];
 
 export const DEFAULT_SIZE = 16;
@@ -53,7 +55,7 @@ export function setStyle(m: Item, change: TextStyle): void {
     const v = change[k];
     const isDefault =
       v === undefined || v === false || (k === "font" && v === "sans") || (k === "size" && v === DEFAULT_SIZE) ||
-      (k === "color" && v === "fg") || (k === "align" && v === "left");
+      (k === "color" && v === "fg") || (k === "align" && v === "left") || (k === "bend" && v === 0);
     if (isDefault) {
       if (m.has(k)) m.delete(k);
     } else if (m.get(k) !== v) {

@@ -1,6 +1,6 @@
 # Plan: text on a path (bend handle)
 
-- status: draft
+- status: in-progress
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -28,14 +28,17 @@ Drawing a free path for text to follow comes later.
   type, and the arc again when you leave it. Editing text along the curve is not planned.
 - **Handle:** a third handle at the top middle of a selected text box; drag up/down sets
   the bend; snaps to 0, ±180 and ±360. Shift: 15° steps.
-- **Size:** the arc's radius follows from the box width and the bend; the item's box (for
-  selection, page clamping and fit) is the arc's bounding box.
+- **Size:** the text's longest line sets the arc's length, so 360° wraps it all the way
+  round; the bend sets the radius. The item's box (for selection, page clamping and fit)
+  is the arc's bounding box; its stored width `w` applies only straight (while typing).
+  A bent box has no resize handle: font size sizes it. (Changed after the first
+  real-webview look, see Log; ADR 0017.)
 - **Copies** carry `bend` (it's one more style-like key).
 
 ## Steps
 
-- [ ] 1. `bend` key; SVG rendering of a bent box; bounds for selection/fit/clamp.
-- [ ] 2. Bend handle and gesture (snap, one undo step); straight while editing.
+- [x] 1. `bend` key; SVG rendering of a bent box; bounds for selection/fit/clamp.
+- [x] 2. Bend handle and gesture (snap, one undo step); straight while editing.
 - [ ] 3. UI tests (render, handle, undo, copy, old notes unchanged); real-webview and
       Android check of `<textPath>` with bundled and installed fonts; docs.
 
@@ -57,3 +60,14 @@ real webview (`wk-eval.mjs`) and on the Android emulator.
 
 - 2026-11-29: drafted unattended toward version 1.0; waiting for the user's answers and
   approval.
+- 2026-11-29 (after a power cut; the user said "continue unattended"): taken as approval
+  with the recommended answers (straight while typing; centred on the arc; long text may
+  overlap). Steps 1–2 done: `app/src/arc.ts` (geometry + SVG), `canvas.ts` (`drawBend`,
+  bend gesture), `bend` is a style key (`textstyle.ts`), CSS. First version made the
+  box width the arc's width; in the real WebKitGTK app short text then barely curved at
+  360°, so the text length now sets the arc. Bowls measured at the baseline crowded the
+  letters (they point at the centre); a bowl's radius now adds half the ascent.
+  Bend drag is in screen pixels (one on-screen box width ≈ full circle, any zoom).
+  Verified: `just check` (11 new UI checks); real WebKitGTK app (`wk-eval.mjs`, isolated
+  data): 90°, 180°, 360°, −90°, −180° render with Inter; a click edits straight at width
+  `w`, leaving shows the arc. Left: Android check, then done.

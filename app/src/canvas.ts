@@ -19,6 +19,7 @@ import {
 } from "./ink";
 import { autosize, bindText } from "./text";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
+import { drawArc, snapBend } from "./arc";
 import { tools } from "./tools";
 
 type Point = { x: number; y: number };
@@ -29,6 +30,8 @@ const itemsEl = $("items");
 const pageEl = $("page");
 
 const MIN_W = 60;
+/** Bend handle: degrees per box width of drag. */
+const MAX_TRAVEL_BEND = 360;
 const view = { x: 40, y: 40, s: 1 };
 let note: NoteDoc | null = null;
 let page: Page | null = null; // the open note's page size; null = infinite
@@ -228,6 +231,28 @@ function snapAngle(r: number, step = 0): number {
   return (Math.round(a * 10) / 10) % 360;
 }
 
+const bendOf = (m: Item | undefined): number => (m?.get("bend") as number | undefined) ?? 0;
+/** `.item` padding: a text item's content is this much narrower on each side. */
+const PAD = 6;
+
+/** Show a text item on its arc, or straight (plan 0014). `bend` overrides the stored one
+ *  while the bend handle is dragged. A bent box is as wide as its arc, except while it
+ *  is typed in (straight, at its own width `w`). Redraws only when the arc changed. */
+function drawBend(id: string, el: HTMLDivElement, m: Item, bend = bendOf(m)): void {
+  el.classList.toggle("bent", !!bend);
+  const svg = el.querySelector<SVGSVGElement>("svg.arc");
+  if (!svg || !bend) return;
+  const text = (m.get("text") as Y.Text).toString();
+  const style = styleOf(m);
+  const sig = JSON.stringify([text, style, bend]);
+  if (svg.dataset.sig !== sig) {
+    svg.dataset.sig = sig;
+    svg.dataset.w = String(drawArc(svg, `arc-${id}`, text, style, bend).w);
+  }
+  const editing = el.contains(document.activeElement);
+  el.style.width = `${editing ? (m.get("w") as number) : Number(svg.dataset.w) + 2 * PAD}px`;
+}
+
 function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void } {
   const el = document.createElement("div");
   el.className = "item";
@@ -249,11 +274,24 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   const ta = document.createElement("textarea");
   ta.rows = 1;
   ta.spellcheck = true;
-  el.append(ta, handle, rotate);
+  // Text on an arc (plan 0014): shown instead of the textarea while not typing.
+  const arc = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  arc.classList.add("arc");
+  arc.setAttribute("aria-hidden", "true");
+  const bend = document.createElement("div");
+  bend.className = "bend";
+  bend.title = "Bend (Shift: 15° steps)";
+  el.append(ta, arc, handle, rotate, bend);
   const unbind = bindText(ta, m.get("text") as Y.Text);
+  // A bent box edits straight, at its own width.
+  ta.addEventListener("focus", () => {
+    const cur = note?.items.get(id);
+    if (cur) drawBend(id, el, cur);
+  });
   // Leaving a text box ends its typing step; one left empty is dropped.
   ta.addEventListener("blur", (e) => {
     if (!note?.items.has(id)) return;
+    drawBend(id, el, note.items.get(id)!);
     // Focus moving to the text controls (plan 0012) isn't leaving: they hand it back.
     if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch, #font-panel")) return;
     if (!ta.value.trim()) note.items.delete(id);
@@ -294,6 +332,7 @@ function render(): void {
       if (selection.has(itemKey(id))) restyledSelected = true;
     }
     if (isNew || restyled || rec.el.style.width !== oldWidth) autosize(ta);
+    drawBend(id, rec.el, m);
   });
   let pruned = false;
   for (const [id, rec] of els) {
@@ -311,9 +350,16 @@ function render(): void {
 
 // A font that finishes loading changes text metrics: refit the boxes (and group box).
 document.fonts?.addEventListener("loadingdone", () => {
-  for (const rec of els.values()) {
+  for (const [id, rec] of els) {
     const ta = rec.el.querySelector("textarea");
     if (ta) autosize(ta);
+    // Arcs are sized from text metrics, which the new font changed.
+    const svg = rec.el.querySelector<SVGSVGElement>("svg.arc");
+    const m = note?.items.get(id);
+    if (svg && m && bendOf(m)) {
+      delete svg.dataset.sig;
+      drawBend(id, rec.el, m);
+    }
   }
   if (surface.classList.contains("multi")) showSelection();
 });
@@ -730,6 +776,8 @@ type Gesture =
   | { kind: "pinch"; d0: number; s0: number; anchor: Point }
   /** Rotate handle: angle of the pointer around the item's centre. */
   | { kind: "rotate"; id: string; el: HTMLDivElement; cx: number; cy: number; a0: number; r0: number }
+  /** Bend handle (plan 0014): dragging up or down along the item's own axis bends it. */
+  | { kind: "bend"; id: string; el: HTMLDivElement; start: Point; b0: number; rad: number; k: number }
   /** Two fingers that started on an item: the angle between them turns it. */
   | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number }
   /** Several elements (or a stroke) dragged together (plan 0011). */
@@ -829,6 +877,20 @@ function endGesture(cancelled: boolean): void {
     } else if (m) position(g.el, m);
     delete g.el.dataset.r;
   }
+  if (g.kind === "bend") {
+    const m = n.items.get(g.id);
+    const b = parseFloat(g.el.dataset.bend ?? "");
+    delete g.el.dataset.bend;
+    if (m && !cancelled && !Number.isNaN(b) && b !== bendOf(m)) {
+      const at = clampEl(g.el, m.get("x") as number, m.get("y") as number, rotationOf(m));
+      n.doc.transact(() => {
+        setStyle(m, { bend: b });
+        m.set("x", Math.round(at.x));
+        m.set("y", Math.round(at.y));
+      });
+      n.endStep();
+    } else if (m) drawBend(g.id, g.el, m);
+  }
   if (g.kind === "resize") {
     const m = n.items.get(g.id);
     if (m && !cancelled) {
@@ -927,6 +989,16 @@ surface.addEventListener("pointerdown", (e) => {
   select(id);
   const start = toCanvas(e.clientX, e.clientY);
   dragging.add(id);
+  if (target.classList.contains("bend")) {
+    (document.activeElement as HTMLElement | null)?.blur(); // show the arc while bending
+    const m = note.items.get(id);
+    // About one on-screen box width of travel (within limits) from straight to a full
+    // circle, whatever the zoom; k is degrees per canvas unit.
+    const w = itemEl.offsetWidth * view.s;
+    const k = (MAX_TRAVEL_BEND / Math.max(120, Math.min(w, 300))) * view.s;
+    gesture = { kind: "bend", id, el: itemEl, start, b0: bendOf(m), rad: (rotationOf(m) * Math.PI) / 180, k };
+    return;
+  }
   if (target.classList.contains("rotate")) {
     const b = itemEl.getBoundingClientRect();
     const cx = b.left + b.width / 2;
@@ -1016,6 +1088,16 @@ surface.addEventListener("pointermove", (e) => {
     const at = clampEl(g.el, g.ox + dx, g.oy + dy, rotationOf(note?.items.get(g.id)));
     g.el.style.left = `${at.x}px`;
     g.el.style.top = `${at.y}px`;
+  }
+  if (g.kind === "bend") {
+    const m = note?.items.get(g.id);
+    if (!m) return;
+    // Up (along the item's own, possibly rotated, axis) bends into an arch, down a bowl.
+    const across = -(p.x - g.start.x) * Math.sin(g.rad) + (p.y - g.start.y) * Math.cos(g.rad);
+    const b = snapBend(g.b0 - across * g.k, e.shiftKey ? 15 : 0);
+    g.el.dataset.bend = String(b);
+    drawBend(g.id, g.el, m, b);
+    return;
   }
   if (g.kind === "resize") {
     // Measure the drag along the item's own (possibly rotated) axes.

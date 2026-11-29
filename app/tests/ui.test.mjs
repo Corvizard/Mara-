@@ -346,6 +346,72 @@ await page.click("#undo");
 await settle();
 check("undo un-rotates", !textItem().get("r"), String(textItem().get("r")));
 
+// Text on an arc (plan 0014): drag the bend handle up (arch), further (full circle), down (bowl).
+{
+  const bendDrag = async (dy) => {
+    const hb = await (await page.$(".item.selected .bend")).boundingBox();
+    const hx = hb.x + hb.width / 2;
+    const hy = hb.y + hb.height / 2;
+    await page.mouse.move(hx, hy);
+    await page.mouse.down();
+    for (let i = 1; i <= 6; i++) await page.mouse.move(hx, hy + (dy * i) / 6);
+    await page.mouse.up();
+    await settle();
+  };
+  const h0 = (await (await page.$(".item:not(.image)")).boundingBox()).height;
+  await page.waitForSelector(".item.selected:not(.image) .bend");
+  await bendDrag(-60);
+  const b1 = textItem().get("bend");
+  const shown = await page.evaluate(() => {
+    const el = document.querySelector(".item:not(.image)");
+    return {
+      bent: el.classList.contains("bent"),
+      path: el.querySelector("svg.arc textPath")?.textContent,
+      ta: getComputedStyle(el.querySelector("textarea")).opacity,
+      svg: getComputedStyle(el.querySelector("svg.arc")).display,
+    };
+  });
+  check("bend handle up arches the text", b1 > 0 && b1 < 360, String(b1));
+  check("a bent box shows its text on an arc", shown.bent && shown.path === "hello world!" && shown.ta === "0" && shown.svg === "block", JSON.stringify(shown));
+  const h1 = (await (await page.$(".item:not(.image)")).boundingBox()).height;
+  await bendDrag(420); // down past straight, to a full-circle bowl
+  check("bending far snaps to a full circle", textItem().get("bend") === -360, String(textItem().get("bend")));
+  const h2 = (await (await page.$(".item:not(.image)")).boundingBox()).height;
+  check("the box grows with the bend", h0 < h1 && h1 < h2, JSON.stringify([h0, h1, h2]));
+  await page.click("#undo");
+  await settle();
+  check("undo takes one bend step back", textItem().get("bend") === b1, String(textItem().get("bend")));
+  await page.click("#undo");
+  await settle();
+  check("undo to straight stores no bend key", !textItem().has("bend") && !(await page.$(".item.bent")));
+  await page.click(".item:not(.image)", { position: { x: 8, y: 8 } });
+  await page.waitForSelector(".item.selected:not(.image) .bend");
+  await bendDrag(80);
+  check("bend handle down makes a bowl", textItem().get("bend") < 0, String(textItem().get("bend")));
+  // A click edits it straight; leaving it shows the arc again.
+  await page.click(".item:not(.image)");
+  await settle();
+  const editing = await page.evaluate(() => {
+    const el = document.querySelector(".item:not(.image)");
+    return document.activeElement === el.querySelector("textarea") && getComputedStyle(el.querySelector("svg.arc")).display === "none";
+  });
+  check("a bent box is straight while typing", editing);
+  await page.keyboard.press("End");
+  await page.keyboard.type("?");
+  await page.keyboard.press("Escape");
+  await page.mouse.click(sb.x + 30, sb.y + sb.height - 30);
+  await settle();
+  check(
+    "after typing, the arc shows the new text",
+    (await page.textContent(".item.bent svg.arc textPath")) === "hello world!?",
+    await page.textContent(".item svg.arc textPath"),
+  );
+  await page.click("#undo"); // the typing
+  await page.click("#undo"); // the bowl
+  await settle();
+  check("undo back to the straight text", !textItem().has("bend") && textItem().get("text").toString() === "hello world!");
+}
+
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");
