@@ -1,4 +1,5 @@
 // Current tool, ink colour and width, and the floating toolbar.
+import { initColorPanel } from "./colorpanel";
 import { $ } from "./dom";
 
 export type Tool = "select" | "draw" | "erase";
@@ -19,8 +20,8 @@ export function setTool(tool: Tool): void {
   mark("tool", tool);
 }
 
-/* Custom colours (plan 0015): the system picker; the last few picks become swatches. They
-   are a per-device convenience, so localStorage is enough. */
+/* Custom colours (plan 0015): a popover from the colour-wheel swatch (colorpanel.ts); the
+   last few picks become swatches. A per-device convenience, so localStorage is enough. */
 const RECENT_KEY = "mara.recentColors";
 const MAX_RECENT = 4;
 
@@ -61,8 +62,7 @@ function pickCustom(c: string): void {
 
 export function initTools(): void {
   showRecent(loadRecent());
-  const picker = $<HTMLInputElement>("color-pick");
-  picker.addEventListener("change", () => pickCustom(picker.value.toLowerCase()));
+  initColorPanel(pickCustom);
   bar.addEventListener("click", (e) => {
     const b = (e.target as HTMLElement).closest("button");
     if (!b) return;

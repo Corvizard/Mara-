@@ -180,7 +180,7 @@ export function initTextBar(): void {
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     const to = e.relatedTarget as Element | null;
-    if (t instanceof HTMLTextAreaElement && t.closest(".item") && to?.closest("#text-tools, #font-panel")) editing = t;
+    if (t instanceof HTMLTextAreaElement && t.closest(".item") && to?.closest("#text-tools, #font-panel, #color-panel")) editing = t;
   });
   // Buttons don't take focus, so typing in a box carries on after a click.
   bar.addEventListener("pointerdown", (e) => {

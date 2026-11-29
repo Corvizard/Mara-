@@ -963,11 +963,12 @@ await settle();
     await page.click("#new-note");
     await settle();
     const cur = () => notes.get([...notes.keys()].at(-1));
-    const pick = (c) =>
-      page.$eval("#color-pick", (el, c) => {
-        el.value = c;
-        el.dispatchEvent(new Event("change", { bubbles: true }));
-      }, c);
+    // The custom colour popover (no system window): type a hex value, Enter.
+    const pick = async (c) => {
+      await page.click("#custom-color");
+      await page.fill("#cp-hex", c);
+      await page.press("#cp-hex", "Enter");
+    };
     const pixel = (x, y) =>
       page.screenshot({ clip: { x, y, width: 1, height: 1 } }).then((buf) =>
         page.evaluate(async (b64) => {
@@ -1011,6 +1012,25 @@ await settle();
     await settle();
     const [r2, , b2] = await pixel(cx, cy);
     check("…also after the image is moved (raised)", r2 > 200 && b2 < 80, JSON.stringify([r2, b2]));
+
+    // The popover pops out of its swatch; the square sets saturation and brightness.
+    {
+      await page.click("#custom-color");
+      const pb = await (await page.$("#color-panel")).boundingBox();
+      const swb = await (await page.$("#custom-color")).boundingBox();
+      check(
+        "the custom colour popover opens above its swatch",
+        pb && pb.y + pb.height <= swb.y && pb.x <= swb.x + swb.width && pb.x + pb.width >= swb.x,
+        JSON.stringify({ pb, swb }),
+      );
+      const before = await page.inputValue("#cp-hex");
+      const sq = await (await page.$("#cp-sv")).boundingBox();
+      await page.mouse.click(sq.x + 5, sq.y + sq.height - 5); // near black
+      const after = await page.inputValue("#cp-hex");
+      check("the square changes the colour", /^#[0-9a-f]{6}$/.test(after) && after !== before && parseInt(after.slice(1, 3), 16) < 30, `${before} → ${after}`);
+      await page.keyboard.press("Escape");
+      check("Escape closes the popover", !(await page.isVisible("#color-panel")));
+    }
 
     // Rotate a selection (plan 0015): Ctrl+A, then a quarter turn on the selection's handle.
     {

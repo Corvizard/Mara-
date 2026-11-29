@@ -34,8 +34,9 @@ KB: no match (colour picker, rotate group).
 
 ## Approach
 
-- **Colour picker:** a "+" swatch after the four fixed ones opens the native colour input
-  (`<input type="color">`: GTK chooser on Linux, system picker on Windows/Android). The
+- **Colour picker:** a colour-wheel swatch after the four fixed ones opens a popover
+  above it, inside Mara (`app/src/colorpanel.ts`: saturation/brightness square, hue
+  slider, hex field; Enter or "Use"). Not the native colour window (user, 2026-11-29). The
   picked colour becomes the current ink or text colour, like a swatch. The last 4 custom
   colours appear as swatches (per device, `localStorage`, convenience only).
 - **Rotate a selection:** the dashed selection box (shown when drawings or several items are
@@ -75,3 +76,10 @@ and a rotated selection; Android emulator: picker opens, twist rotates a selecti
   `wk-eval.mjs`: picker colour reaches the stroke, selection handle turns a stroke a
   quarter. Not verified: the native GTK colour dialog opening on a real click (no input
   tool here; the user can try it), Android picker.
+- 2026-11-29: the user tried the native colour input and asked for the picker to pop out
+  of the swatch instead of opening a window ("avoid creating new windows when it's
+  reasonable to extend from our existing interface"). Replaced it with an in-app popover
+  (`colorpanel.ts`, no dependency); keeps a text box's focus like the other text controls.
+  Verified: `just check` UI tests (opens above its swatch, square changes the colour,
+  Escape closes, picks reach ink and text); real WebKitGTK in-page check (opens above the
+  swatch, on screen, Use applies and closes).

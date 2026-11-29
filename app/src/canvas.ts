@@ -297,7 +297,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     if (!note?.items.has(id)) return;
     drawBend(id, el, note.items.get(id)!);
     // Focus moving to the text controls (plan 0012) isn't leaving: they hand it back.
-    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch, #font-panel")) return;
+    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch, #font-panel, #color-panel")) return;
     if (!ta.value.trim()) note.items.delete(id);
     note.endStep();
   });
