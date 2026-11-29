@@ -12,21 +12,21 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
-- Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). **Never run**: needs the user's push.
+- Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). First run 2026-11-29 passed (`v0.2.0` draft release, 9 files; Android skipped until the key secrets exist).
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows untested.
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
   2. ~~Canvas editing + shortcuts~~ done 2026-11-28 (plan 0011): copy/paste/duplicate, multi-select, arrow-key nudge, empty-canvas hint, zoom keys + indicator, Ctrl+N, Ctrl+\ (note list).
   3. ~~Text styling, whole box~~ done 2026-11-29 (plan 0012). Next in this line: **inline rich text** as its own plan (dependency + ADR).
-  4. Release packaging (`docs/plans/0013-release-packaging.md`, steps 1–5 done; step 6 = first CI run, needs the user's push + release key).
+  4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. Windows check (needs the user's Windows machine).
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29). All coding items are done; left are user actions: `docs/plans/0013-release-packaging.md` step 6 (push `main` + a test tag such as `v0.2.0`; `just android-release-key` + 4 secrets, `docs/dev/WORKFLOW.md` "Release builds"), confirm ADR 0016/0017 (proposed), Windows check (roadmap 5). Then `just version 1.0.0`, tag `v1.0.0`.
+- Version 1.0 is the user's goal (2026-11-29). All coding items are done and the release workflow works (draft `v0.2.0`). Left, user actions: install `Mara_0.2.0_x64-setup.exe` from the draft on Windows (roadmap 5); `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
@@ -41,7 +41,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- Push permission (first run of `.github/workflows/release.yml`), the Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
+- The Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
 - Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
 
 ## Session log
@@ -53,7 +53,8 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 - Did: the user said "continue unattended" again; taken as approval of plans 0013 and 0014 with the recommended answers (ADRs 0016, 0017 marked *proposed*). 0013 steps 4–5: `scripts/sign-apk.sh`, `just android-release-key`, Android job in `release.yml` (runs only with secrets). Plan 0014 done: bend handle, `app/src/arc.ts` (builds: mara, mara-sync).
 - Verified: `just check` passes (11 new UI checks); arcs checked in the real WebKitGTK app and on the Android emulator (screenshots); sign script tested with the debug key and a throwaway key. Not verified: any CI run, Windows.
-- Next step: user actions in "Start here" bullet 1; after the first CI run, fix what it finds (`gh run list`).
+- Then (user approved push): `v0.2.0` tagged; release run 46300765799 passed first time; CI-built AppImage and server checked locally (plan 0013 Log).
+- Next step: user actions in "Start here" bullet 1.
 - Pointers: `docs/plans/0013-release-packaging.md` step 6; `docs/plans/0014-text-on-a-path.md` Log; `docs/decisions/0017-text-on-an-arc.md`.
 - KB: none matched release signing; added `tauri-2-apps.md` entry on post-build APK signing in CI.
 - Gotchas: the box width as arc width looked wrong in the real app (text length now sets the arc); bend drag must use screen pixels (zoom); full-screen `spectacle` captures other windows, so crop to the app.

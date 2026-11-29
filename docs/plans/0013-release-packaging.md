@@ -122,3 +122,12 @@ user's Windows machine (item 5).
   exists. Checked locally: the script signs an existing unsigned APK with the debug key and
   with a throwaway test key (`apksigner verify` passes). The CI job has not run. Step 5:
   ADR 0016, SELF_HOSTING download, README Android line. Left: step 6.
+- 2026-11-29: step 6, first run. The user approved the push; `just version 0.2.0`, tag
+  `v0.2.0`. `release.yml` run 46300765799 passed first time (20 min; Windows 19.6 min,
+  Linux 12.5 min; Android skipped: no key secret yet). Draft release `v0.2.0` has 9 files +
+  `SHA256SUMS.txt` (AppImage ~81 MB, deb/rpm ~3–4 MB, NSIS 2.5/3.4 MB, server 0.66 MB).
+  Checked locally: sums match; the CI-built Mara AppImage starts (isolated
+  `XDG_DATA_HOME`); the server binary runs. **First Windows compile and link succeeded**;
+  the installers have not been run on Windows. Annotations: actions `@v4` run on
+  Node 20 (deprecated, forced to Node 24): harmless now, bump later. Left: Android key +
+  secrets (user), Windows install test (user).
