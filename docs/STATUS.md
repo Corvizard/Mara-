@@ -48,7 +48,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 ### 2026-11-29 (release packaging): Claude Code / claude-opus-5-5
 
 - Did (builds: mara, mara-sync, mara-server): plan 0013 steps 1–3 done ahead of approval (local, independent of its questions): one version source + `just version`, bundle metadata, `release.yml` (draft release on `v*` tags), README install section. Drafted plan 0014 (text on a path).
-- Verified: `just build` makes deb/rpm/AppImage for both apps; both `.deb`s install side by side; the Mara Sync AppImage launches (isolated `XDG_DATA_HOME`). `just check` passes. Not verified: `release.yml` has never run (needs a push); Windows has never compiled.
+- Verified: `just build` makes deb/rpm/AppImage for both apps; both `.deb`s install side by side; the Mara Sync AppImage launches (isolated `XDG_DATA_HOME`). `just check` passes. Not verified: `release.yml` has never run (needs a push). Windows and Android pass `cargo check` (plan 0013 Log), but have not been linked or run.
 - Next step: the user's answers in `docs/plans/0013-release-packaging.md` "Risks and open questions" and `docs/plans/0014-text-on-a-path.md`; then 0013 step 4 (Android signing) and an ADR for distribution.
 - Pointers: `.github/workflows/release.yml`; `docs/dev/WORKFLOW.md` "Release builds"; `app/src-tauri/tauri.conf.json` `bundle`.
 - KB: no match for packaging; nothing added yet (add after the workflow first runs).

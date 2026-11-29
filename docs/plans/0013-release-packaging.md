@@ -110,3 +110,4 @@ user's Windows machine (item 5).
   manual run; Linux on ubuntu-22.04, Windows NSIS unsigned, server tarball; draft
   release with `SHA256SUMS.txt` only on tags). YAML parses; running it needs a push,
   which is the user's call. First run is also the first Windows *compile* of the apps.
+- 2026-11-29: cross type-check (`cargo check`, rustup toolchain in `~/.cargo/bin`, `CARGO_TARGET_DIR=target/xcheck`): mara, mara-sync and mara-server pass for `x86_64-pc-windows-gnu`; mara-sync passes for `aarch64-linux-android` (includes the `/system/fonts` path; needs the NDK clang on PATH and `CC_aarch64_linux_android=aarch64-linux-android24-clang`). Type-checking only: no link, no run.
