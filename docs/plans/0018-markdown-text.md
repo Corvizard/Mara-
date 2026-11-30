@@ -1,6 +1,6 @@
 # Plan: Markdown inside a text box (live styling, markers kept)
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -58,7 +58,7 @@ enforced across the note: each box is its own document.
       dropped, `endStep`).
 - [x] 3. Toolbar and shortcuts: inline B/I/U on a selection, whole-box otherwise;
       checklists clickable; links; arcs without markers.
-- [ ] 4. Port the UI tests from `textarea` to the new boxes; new tests per feature;
+- [x] 4. Port the UI tests from `textarea` to the new boxes; new tests per feature;
       real WebKitGTK and Android checks (IME/keyboard on Android, selection handles);
       docs.
 
@@ -105,3 +105,6 @@ boxes stays responsive (measure open time).
   lines keep `min-height: 1lh` (`1.4em` made headings 2.9 px taller). Verified: UI tests
   (hidden away from the caret, shown on its line, no jump when leaving); real WebKitGTK:
   typing line shows its markup, after leaving "Heading with bold and under" at heading size.
+- 2026-11-30: 100-box timing (real WebKitGTK, dev build): rendering 100 typical boxes
+  (heading, inline styles, link, nested list, task, quote, table) statically: 13–17 ms
+  parse + render, 16–18 ms layout (3 runs after a warm-up). Plan done.

@@ -29,7 +29,7 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
-  7. ~~User requests 2026-11-29, into 1.0~~ done: 0015 canvas polish, 0016 links + media + local files, 0017 audio, 0018 Markdown (open check: 100-box timing). User testing release candidate v0.3.2.
+  7. ~~User requests 2026-11-29, into 1.0~~ done: 0015 canvas polish, 0016 links + media + local files, 0017 audio, 0018 Markdown (100 boxes render in ~32 ms). User testing release candidate v0.3.2.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
@@ -64,7 +64,7 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 ### 2026-11-30 (release candidates, user feedback): Claude Code / claude-opus-5-5
 
 - Did (builds: mara, mara-sync): local files (plan 0016 step 3, `files.rs`); release candidates v0.3.0–v0.3.2 (user-approved pushes/tags); from the user's Windows tests: video clicks move, ▶/double-click/K play, text above media, Text button, Markdown live preview (ADR 0019 changed); APKs for v0.3.2 (found + fixed an Android-only compile break, `a6547f7`); CI `android` type-check job.
-- Verified: `just check`; real WebKitGTK (video play paths, live preview, file commands); Android emulator (both arm64 APKs start); CI `android` job green. Not verified: native file dialogs (unclickable here), Windows (user), 100-box timing.
+- Verified: `just check`; real WebKitGTK (video play paths, live preview, file commands); Android emulator (both arm64 APKs start); CI `android` job green. Not verified: native file dialogs (unclickable here), Windows (user). 100 Markdown boxes render in ~32 ms (plan 0018 Log).
 - Next step: push `07e652b` and confirm `ci` is green; then the Blocked list.
 - Pointers: `docs/STATUS.md` "Blocked"; `.github/workflows/ci.yml` (`android`); `app/src/links.ts` `togglePlay`; `app/src/canvas.ts` `position` (`TEXT_LAYER`), `playButton`.
 - KB: added `tauri-2-apps.md` (desktop-only plugin APIs + Android CI check); used `codemirror.md`.
