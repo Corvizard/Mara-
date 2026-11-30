@@ -2,7 +2,7 @@
 // box being typed in; its edits go into the note's single undo history. Loaded as its own
 // chunk right after startup (textbox.ts), so the app starts without it.
 import { deleteMarkupBackward, insertNewlineContinueMarkup, markdown, markdownLanguage } from "@codemirror/lang-markdown";
-import { indentLess, indentMore, insertTab } from "@codemirror/commands";
+import { indentLess, indentMore, insertNewlineAndIndent, insertTab } from "@codemirror/commands";
 import { indentUnit, syntaxTree } from "@codemirror/language";
 import { EditorSelection, EditorState } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
@@ -90,8 +90,10 @@ export function startEditing(
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences" }),
         keymap.of([
-          // Enter is always a new line; in a list it continues (or ends) the list.
-          { key: "Enter", run: insertNewlineContinueMarkup },
+          // Enter is always a new line; in a list it continues (or ends) the list. The
+          // markup command does nothing outside lists and quotes, so it needs the plain
+          // newline after it (Android relies on this binding; Chromium covered the gap).
+          { key: "Enter", run: (v) => insertNewlineContinueMarkup(v) || insertNewlineAndIndent(v) },
           { key: "Backspace", run: deleteMarkupBackward },
           { key: "Tab", run: tab },
           { key: "Shift-Tab", run: indentLess },

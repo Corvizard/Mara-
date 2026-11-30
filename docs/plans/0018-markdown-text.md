@@ -91,3 +91,9 @@ boxes stays responsive (measure open time).
   the textarea) + 14 new Markdown checks; release WebKitGTK: editor mounts with its base
   styles, no CSP violations, typing styles live. Not verified: real Enter keypresses in
   WebKitGTK (synthetic insertParagraph isn't Enter), Android keyboard, 100-box timing.
+- 2026-11-29: Android emulator (real key events via `adb input`): Enter did nothing in a
+  plain paragraph. `insertNewlineContinueMarkup` does nothing outside lists and quotes (its
+  docs say not to bind it alone); Chromium's default Enter covered the gap in the UI
+  tests, Android's input path didn't. Enter now falls back to `insertNewlineAndIndent`.
+  After the fix on Android: new lines, list continuation, Enter on an empty item ends the
+  list, `**bold**` styled with dimmed markers (screenshot checked).
