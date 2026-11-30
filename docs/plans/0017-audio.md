@@ -1,6 +1,6 @@
 # Plan: audio notes (record, and audio in Media)
 
-- status: draft
+- status: approved
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -59,3 +59,4 @@ Media button. Both are stored in the note like videos (user's choice for media, 
 ## Log
 
 - 2026-11-29: drafted from the user's request; waiting for approval.
+- 2026-11-29: approved by the user; recording starts on a second press inside the popover ("press twice").

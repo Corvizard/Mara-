@@ -24,6 +24,7 @@ const setFolder = (id, f) => {
   else notes.get(id).getMap("meta").delete("folder");
   markEdited(id);
 };
+const opened = []; // URLs the app asked the system to open (opener plugin)
 const emptyFolders = new Set();
 const folderName = (name) => {
   const n = name.trim();
@@ -91,6 +92,9 @@ function rust(cmd, args, headers) {
       blobs.set(`${openId}/${id}`, data);
       return id;
     }
+    case "plugin:opener|open_url":
+      opened.push(args.url);
+      return null;
     case "delete_note":
       notes.delete(args.id);
       return null;
@@ -1163,6 +1167,12 @@ await settle();
     await pasteText("https://example.test/notes/page");
     await settle();
     check("a page link shows a card with its URL", (await last().locator(".link-card strong").textContent()) === "example.test");
+
+    // A selected link offers to open the original in the browser.
+    await last().click({ position: { x: 4, y: 4 } });
+    await last().locator(".link-open").click();
+    await settle();
+    check("Open ↗ opens a selected link in the browser", opened.at(-1) === "https://example.test/notes/page", JSON.stringify(opened));
 
     // The toolbar's Link button: a popover, not a window.
     await page.keyboard.press("Escape");

@@ -1,6 +1,6 @@
 # Plan: Markdown inside a text box (live styling, markers kept)
 
-- status: draft
+- status: approved
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -78,3 +78,4 @@ boxes stays responsive (measure open time).
 ## Log
 
 - 2026-11-29: drafted from the user's answers; waiting for approval.
+- 2026-11-29: approved by the user with the dependencies (CodeMirror 6, y-codemirror.next); inline underline stored as `<u>…</u>`.

@@ -731,6 +731,29 @@ header {
   color: var(--muted);
 }
 
+.link-open {
+  display: none;
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  z-index: 1;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.item.link.selected > .link-open {
+  display: block;
+}
+
+#surface.multi .item .link-open {
+  display: none;
+}
+
 .link-card {
   display: flex;
   flex-direction: column;

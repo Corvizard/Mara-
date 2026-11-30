@@ -68,6 +68,9 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Links open in the system browser; local files are picked by path (plan 0016).
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         // Image and video URLs from the canvas: mara://localhost/<note>/<blob> (ADR 0009).
         .register_uri_scheme_protocol("mara", |ctx, request| {
             notes::serve_blob(

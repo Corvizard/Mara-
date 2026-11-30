@@ -1,6 +1,6 @@
 # Plan: URL attachments (web links and linked local files)
 
-- status: in-progress (dependencies pending)
+- status: in-progress
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -111,3 +111,10 @@ sync check that a relative media file resolves on both and a missing one shows L
   bug 146351: error 4 even with a plain 200) and `fetch` of it failed on CORS; videos now
   play from a `blob:` URL fetched from `mara://`. Verified: Rust tests (sniffing, ranges,
   origins); UI test with a MediaRecorder WebM; real WebKitGTK: MP4 and WebM play and seek.
+- 2026-11-29: the user approved both dependencies (`tauri-plugin-opener`, `tauri-plugin-dialog`).
+- 2026-11-29: plugins added (exact versions; `just boundary` still ok: the dialog plugin
+  brings D-Bus crates for the desktop file portal, no network). Opener capability scoped to
+  `https://*` and `http://*` only (the plugin default also allows mailto/tel and
+  reveal-in-folder). Selected link items show "Open ↗". Verified: UI test (stand-in
+  records the URL); real app refuses `file:///etc/passwd`. Not opened a real page here
+  (it would pop a browser on the user's desktop). Left: step 3 (local files).

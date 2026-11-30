@@ -33,6 +33,7 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 
 - `yrs` 0.28 (MIT), `sha2` 0.11 (MIT/Apache-2.0, blob IDs), Tauri 2.12 (MIT/Apache-2.0); UI: `yjs` 13.6, `@tauri-apps/api` 2.12, Vite 8, TypeScript 6, no framework.
 - `fontdb` 0.24 (MIT, installed font names, ADR 0015). Bundled fonts Inter, Literata, JetBrains Mono, Caveat (OFL; `app/public/licenses/`).
+- `tauri-plugin-opener` (links open in the browser; capability scoped to `http(s)://` only) and `tauri-plugin-dialog` (pick local files and folders by path), both MIT/Apache, user-approved 2026-11-29 (plan 0016).
 - Tauri pulls in `tokio` (no `net` feature in `mara`). `scripts/check-boundary.sh` (`just boundary`, CI) fails if `mara` gains sync/network/crypto crates or tokio `net`.
 - Crypto library choice is pending (sync plan); must be well reviewed and AGPL-compatible.
 

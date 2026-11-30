@@ -22,6 +22,7 @@ import {
 import { autosize, bindText } from "./text";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
+import { openUrl } from "@tauri-apps/plugin-opener";
 import { defaultSize, parseLink, showLink, showVideo } from "./links";
 import { tools } from "./tools";
 
@@ -273,8 +274,16 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     el.classList.add("link");
     const body = document.createElement("div");
     body.className = "link-body";
-    showLink(body, m.get("url") as string);
-    el.append(body, handle, rotate);
+    const url = m.get("url") as string;
+    showLink(body, url);
+    // Shown while selected: the original in the system browser (http/https only).
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "link-open";
+    open.title = "Open in your browser";
+    open.textContent = "Open ↗";
+    open.addEventListener("click", () => void openUrl(url).catch((e) => toast(`Couldn't open the link: ${e}`)));
+    el.append(body, open, handle, rotate);
     return { el, unbind: () => {} };
   }
   if (m.get("kind") === "video") {
@@ -1116,7 +1125,7 @@ surface.addEventListener("pointerdown", (e) => {
   // Inside the text being edited: let the browser handle caret and selection.
   if (target instanceof HTMLTextAreaElement && document.activeElement === target) return;
   // A selected link's own controls (play, video controls, its URL text) work as usual.
-  if (target.closest(".item.link.selected :is(button, video, .link-card span)") && !surface.classList.contains("multi")) return;
+  if (target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open") && !surface.classList.contains("multi")) return;
 
   surface.setPointerCapture(e.pointerId);
   if (e.button === 1 || spaceHeld) {
