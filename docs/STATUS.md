@@ -34,7 +34,8 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- Naming (user, 2026-11-30): the current builds are **betas of the local app (mara)**, not 1.0; 1.0 comes once sync is finished. All requested features are built; the user is testing beta **v0.3.2** (draft release: Windows installers + debug-signed APKs). First: push `07e652b` (CI toolbar fix; user's OK pending) and check that **both** CI workflows are green (`gh run list`), not only `release`. Then the user's remaining items (Blocked below).
+- Next with the user: their first **sync test**, `docs/SYNC-TEST.md` (server on this PC via `just server-lan`; Windows + phone Mara Sync from the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
+- First: push the local commits once the user OKs it (`git log origin/main..main`), then check that **both** CI workflows are green (`gh run list`), not only `release`.
 - `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
 - `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
@@ -61,6 +62,15 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-30 (naming, sync test guide): Claude Code / claude-opus-5-5
+
+- Did: plan 0018 closed (100 Markdown boxes render in ~32 ms, real WebKitGTK); the user cleared the 1.0 goal: current builds are betas of mara, 1.0 once sync is finished (forward-looking docs reworded; logs kept). The user didn't know sync existed: wrote `docs/SYNC-TEST.md` + `just server-lan` / `just server-add-user` (commands run first; three wrong statements fixed against the code).
+- Not pushed: 6 local commits (CI toolbar fix `07e652b` first) await the user's OK.
+- Next step: the user's sync test results (`docs/SYNC-TEST.md` checklist).
+- Pointers: `docs/SYNC-TEST.md`; `docs/SELF_HOSTING.md`; `app/src/sync/panel.ts` (connect form); `crates/mara-server/src/lib.rs` (routes).
+- KB: nothing transferable.
+- Gotchas: on a PC, Mara and Mara Sync share the notes folder, so connecting uploads existing notes.
 
 ### 2026-11-30 (release candidates, user feedback): Claude Code / claude-opus-5-5
 
@@ -187,11 +197,3 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 - Next step: user feedback; Android packaging decision; phase 2 plan.
 - Pointers: `crates/mara-sync/src/engine.rs` (`sync_once`), `crates/mara-server/src/store.rs`, `app/src-tauri/src/sync.rs`, `crates/mara-server/tests/two_devices.rs`.
 - Gotchas: never fetch yrs root types inside a write txn (bit twice); never `pkill -f` with a pattern that also appears in your own command line.
-
-### 2026-11-20 (images + Android): Claude Code / claude-opus-5-5
-
-- Did: plan 0003 (build: mara): container format, NoteFile, `add_blob`, `mara://` handler, image items (paste/drop/button), ADR 0009. Installed gh (signed in), Android NDK/targets/env; Android APK runs; phone layout.
-- Bugs found and fixed: test-helper deadlock in yrs; `convertFileSrc` %2F (real app only); Android IPC delivers bytes as JSON (all Android edits were lost).
-- Next step: user feedback; draft sync phase-1 plan.
-- Pointers: plan 0003 Log, `app/src-tauri/src/notes.rs` (`body_bytes`, `serve_blob`), `crates/mara-core/src/{container,file}.rs`, `docs/dev/ANDROID.md`.
-- Gotchas: never call `get_or_insert_*` inside an open yrs write txn; verify on the real webview and on Android, since the stand-in and desktop hide platform IPC differences.

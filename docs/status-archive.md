@@ -4,6 +4,14 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-20 (images + Android): Claude Code / claude-opus-5-5
+
+- Did: plan 0003 (build: mara): container format, NoteFile, `add_blob`, `mara://` handler, image items (paste/drop/button), ADR 0009. Installed gh (signed in), Android NDK/targets/env; Android APK runs; phone layout.
+- Bugs found and fixed: test-helper deadlock in yrs; `convertFileSrc` %2F (real app only); Android IPC delivers bytes as JSON (all Android edits were lost).
+- Next step: user feedback; draft sync phase-1 plan.
+- Pointers: plan 0003 Log, `app/src-tauri/src/notes.rs` (`body_bytes`, `serve_blob`), `crates/mara-core/src/{container,file}.rs`, `docs/dev/ANDROID.md`.
+- Gotchas: never call `get_or_insert_*` inside an open yrs write txn; verify on the real webview and on Android, since the stand-in and desktop hide platform IPC differences.
+
 ### 2026-11-20 (canvas v1): Claude Code / claude-opus-5-5
 
 - Did: plan 0002 (build: mara): NoteStore + IPC commands + autosave in Rust; Yjs canvas UI (text, ink, pan/zoom, undo); ADR 0008. Fixed undo merging distinct actions.
