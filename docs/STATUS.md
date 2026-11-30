@@ -7,8 +7,10 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
+- Works (Markdown text boxes, plan 0018; ADR 0019): each box is Markdown, styled live with markers kept (headings, inline styles, lists with Enter/Tab, click-to-tick checklists, quotes, code, tables, `<u>`); one CodeMirror editor at a time, other boxes static; B/I/U on highlighted words inline, otherwise whole box.
+- Works (audio, plan 0017; ADR 0020): Record popover (press twice) → 16 kHz WAV audio note; Media takes audio files; Mara's own player. Microphone permission on Linux (Tauri hook) and Android (`RECORD_AUDIO`).
 - Works (text styling, plan 0012; ADR 0015): font (four bundled, Inter default; plus installed fonts via "More fonts…"), size presets and custom 8–200, colour (swatches), alignment, B/I/U and Ctrl+B/I/U, on every selected text box; the toolbar swaps to text controls while only text is selected.
-- Works (web links, plan 0016 part; ADR 0018): paste/drop a URL or use the Link popover; images, videos, YouTube (player on play), Vimeo shown live, a URL card when offline or unloadable.
+- Works (web links, plan 0016 part; ADR 0018): paste/drop a URL or use the Link popover; images, videos, YouTube (player on play), Vimeo shown live, a URL card when offline or unloadable; "Open ↗" in the browser (opener, http/https only).
 - Works (Media button, plan 0016): images and videos (MP4/MOV/WebM/Ogg, ≤ 100 MB) copied into the note; videos show a still + ▶ like YouTube links.
 - Works (canvas polish, plan 0015): custom colours from an in-app popover on the colour-wheel swatch (last 4 kept per device); one cycling alignment button; rotate a selection (handle on the dashed box, two-finger twist), drawings and boxes together; drawings always above images (tested).
 - Works (text on an arc, plan 0014; ADR 0017): a bend handle (diamond on a selected text box's top edge) arcs the text up to a full circle either way; straight while typing.
@@ -25,12 +27,13 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
-  7. User requests 2026-11-29, **into 1.0** (user's choice): ~~`docs/plans/0015-canvas-polish.md`~~ done; `docs/plans/0016-url-attachments.md` in progress: web links work (ADR 0018); **opening in the browser and local files wait for the OK on two dependencies** (`tauri-plugin-opener`, `tauri-plugin-dialog`; licence survey in its Log).
+  7. User requests 2026-11-29, **into 1.0** (user's choice): ~~0015 canvas polish~~, ~~0017 audio~~, ~~0018 Markdown~~ (one open check: 100-box timing) done; `docs/plans/0016-url-attachments.md` step 3 left: **linking local files** (media folder, per-device locate; plugins approved and added).
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29). Next code: plan 0016 (URL attachments) once the user OKs its two dependencies. The release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
+- Version 1.0 is the user's goal (2026-11-29). Next code: `docs/plans/0016-url-attachments.md` step 3 (local files). The release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
+- `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
 - `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
@@ -53,6 +56,15 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
 
+### 2026-11-29 (links, media, Markdown, audio): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): web links (plan 0016, ADR 0018) + opener/dialog plugins; Media button with videos (blob copies; Range; CORS for app origins); Markdown text boxes (plan 0018, ADR 0019; CodeMirror, lazy chunk); audio notes (plan 0017, ADR 0020; WAV recording); CSP fixes (`connect-src mara:`, `style-src 'unsafe-inline'`).
+- Verified: `just check`; real WebKitGTK dev and release builds (CSP enforced only in release); Android emulator (typing/Enter with real key events, video/audio playback, recording). Not verified: Windows for any of this; 100-box timing.
+- Next step: `docs/plans/0016-url-attachments.md` step 3 (local files, media folder).
+- Pointers: `app/src/editor.ts` (Enter binding), `app/src/canvas.ts` `playFromNote`/`editText`/`finishEditing`, `app/src-tauri/src/notes.rs` `serve_blob`, `app/src-tauri/tauri.conf.json` CSP.
+- KB: added `tauri-2-apps.md` (custom-scheme media + CORS), new `codemirror.md` (Android Enter, CSP styles, bundle, Yjs undo).
+- Gotchas: dev builds don't enforce the CSP: check media/fetch/styles in a release build or on Android; WebKitGTK MediaRecorder WebM misreports duration; my `commit --amend` fallback twice folded work into the previous commit (fixed with soft resets; use a re-stage-and-retry helper instead).
+
 ### 2026-11-29 (user requests → plan 0015): Claude Code / claude-opus-5-5
 
 - Did (builds: mara, mara-sync; UI only): the user tested Windows ("works beautifully") and asked for more colours, rotating drawings, embeds/attachments, Shift-resize; all into 1.0. Plan 0015 done (colour popover, rotate selection, resize tooltip, layering test). Plan 0016 drafted and approved except its dependencies; licence survey for the user (no dependency blocks selling; Mara itself is AGPL).
@@ -60,7 +72,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Next step: `docs/plans/0016-url-attachments.md` step 1 after the dependency OK.
 - Pointers: `app/src/colorpanel.ts`; `app/src/canvas.ts` `startTurn`/`previewTurn` and gesture `turn`; `app/src/ink.ts` `rotateStrokes`.
 - KB: nothing transferable.
-- Later topic (user, 2026-11-29): a hosting-as-a-service strategy kept separate from the core app (size limits, abuse by people piling up data). New plans 2026-11-29 (drafts, awaiting approval + dependencies): `docs/plans/0017-audio.md` (record audio, audio in Media) and `docs/plans/0018-markdown-text.md` (Markdown per text box, live styling; user's answers recorded there). Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
+- Later topic (user, 2026-11-29): a hosting-as-a-service strategy kept separate from the core app (size limits, abuse by people piling up data). Plans 0017 (audio) and 0018 (Markdown) approved and built the same day. Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
 
 ### 2026-11-29 (after the power cut): Claude Code / claude-opus-5-5
 
@@ -176,11 +188,3 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Next step: user feedback, then media format plan.
 - Pointers: `app/src/canvas.ts`, `app/src-tauri/src/notes.rs`, `crates/mara-core/src/store.rs`, plan 0002 Log.
 - Gotchas: Yjs UndoManager groups edits within 500 ms; call `endStep()` after each action. Tauri's per-app-ID data dir would split mara/mara-sync notes; use `data_dir()/mara`.
-
-### 2026-11-20 (later): Claude Code / claude-opus-5-5
-
-- Did: ADRs 0006 (optional invisible encryption), 0007 (mara / mara-sync / mara-server, developed in parallel; yrs stays in mara); LICENSE + README; GitHub remote `Corvizard/Mara-` over SSH; drafted scaffold plan.
-- Unfinished: scaffold plan awaits approval.
-- Next step: on approval, execute `docs/plans/0001-scaffold.md` steps 1–7.
-- Pointers: `docs/plans/0001-scaffold.md`, `docs/decisions/0007-local-and-sync-builds.md`.
-- Gotchas: Rust is Arch's package (no rustup), so Android targets need rustup; Android NDK not installed. HTTPS git remote has no credentials; use SSH.
