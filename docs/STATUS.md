@@ -52,6 +52,7 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 ## Blocked / waiting on the user
 
 - OK to push `07e652b` (CI: `check` has failed since `1942749` on a 5 px toolbar overflow with CI's font; `android` passes).
+- The user's first sync test (they hadn't known sync existed): `docs/SYNC-TEST.md` (`just server-add-user`, `just server-lan`).
 - The user's test of `v0.3.2` (Windows; phone APKs are debug-signed: switching to the release key later needs one uninstall).
 - The Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
 - Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).

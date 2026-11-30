@@ -80,6 +80,15 @@ apk-sync-emu:
 server:
     cargo run -p mara-server -- serve --data mara-data --listen 127.0.0.1:8787
 
+# docs/SYNC-TEST.md; same data folder as `just server`.
+# Sync server reachable from other devices on your network (phone, another PC)
+server-lan:
+    cargo run --release -p mara-server -- serve --data mara-data --listen 0.0.0.0:8787
+
+# Create (or reset, if unencrypted) an account on the local server; asks for the password
+server-add-user name:
+    cargo run --release -p mara-server -- add-user {{name}} --data mara-data
+
 # Run mara-sync in dev mode
 run-sync *args:
     cd app && npx tauri dev --features sync --config src-tauri/tauri.sync.conf.json {{args}}
