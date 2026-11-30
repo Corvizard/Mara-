@@ -71,9 +71,9 @@ export function fontFamily(font: string | undefined): string {
   return (BUNDLED[font ?? "sans"] ?? BUNDLED.sans).family;
 }
 
-/** Show `s` on a text box. */
-export function applyStyle(ta: HTMLTextAreaElement, s: TextStyle): void {
-  const st = ta.style;
+/** Show `s` on a text box (its base look; Markdown styles go on top). */
+export function applyStyle(el: HTMLElement, s: TextStyle): void {
+  const st = el.style;
   const size = s.size ?? DEFAULT_SIZE;
   st.fontFamily = fontFamily(s.font);
   st.fontSize = `${size}px`;

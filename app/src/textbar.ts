@@ -4,6 +4,7 @@
 // applies to every selected box as one undo step.
 import { invoke } from "@tauri-apps/api/core";
 import { onSelectionChange, selectedTexts, styleSelection } from "./canvas";
+import { focusEditor, wrapSelection } from "./textbox";
 import { $ } from "./dom";
 import { BUNDLED, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, styleOf, type TextStyle } from "./textstyle";
 
@@ -59,18 +60,11 @@ function showAlign(a: Align): void {
   ALIGN_LINES[a].forEach(([x, len], i) => paths[i].setAttribute("d", `M${x} ${4 + 4 * i}h${len}`));
 }
 
-/** The text box being typed in, if any: a change hands focus back to it. */
-let editing: HTMLTextAreaElement | null = null;
-
-function rememberEditing(): void {
-  const a = document.activeElement;
-  if (a instanceof HTMLTextAreaElement && a.closest(".item")) editing = a;
-}
-
+/** Apply a whole-box change; a box being typed in gets the caret back (its editor stays
+ *  open while a text control has focus, textbox.ts). */
 function apply(change: TextStyle): void {
   styleSelection(change);
-  if (editing?.isConnected) editing.focus();
-  editing = null;
+  focusEditor();
 }
 
 function fontOptions(current: string | undefined): void {
@@ -135,7 +129,7 @@ async function openPicker(): Promise<void> {
 function closePicker(): void {
   if (panel.hidden) return;
   panel.hidden = true;
-  if (editing?.isConnected) editing.focus();
+  focusEditor();
 }
 
 function pick(family: string): void {
@@ -166,25 +160,24 @@ function refresh(): void {
 }
 
 /** Ctrl+B / I / U: toggle on every selected box, following the first one. */
+/** Inline markers for B/I/U; Markdown has no underline, so `<u>` (user, 2026-11-29). */
+const INLINE: Record<"b" | "i" | "u", [string, string]> = { b: ["**", "**"], i: ["*", "*"], u: ["<u>", "</u>"] };
+
+/** B/I/U (buttons and Ctrl+B/I/U): highlighted words while typing get inline Markdown;
+ *  otherwise the selected boxes get the whole-box style. */
 export function toggleStyle(k: "b" | "i" | "u"): boolean {
+  // Words highlighted while typing: Markdown around just them (plan 0018).
+  if (wrapSelection(...INLINE[k])) return true;
   const list = selectedTexts();
   if (!list) return false;
-  rememberEditing();
   apply({ [k]: !list[0].get(k) });
   return true;
 }
 
 export function initTextBar(): void {
   onSelectionChange(refresh);
-  // A text control or the picker taking focus from the box being typed in.
-  document.addEventListener("focusout", (e) => {
-    const t = e.target;
-    const to = e.relatedTarget as Element | null;
-    if (t instanceof HTMLTextAreaElement && t.closest(".item") && to?.closest("#text-tools, #font-panel, #color-panel")) editing = t;
-  });
   // Buttons don't take focus, so typing in a box carries on after a click.
   bar.addEventListener("pointerdown", (e) => {
-    rememberEditing();
     if ((e.target as Element).closest("#text-tools button, .swatch")) e.preventDefault();
   });
   bar.addEventListener("click", (e) => {

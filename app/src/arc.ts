@@ -1,11 +1,11 @@
 // Text on an arc (plan 0014). A text box with a `bend` (degrees of arc, −360…360; negative
 // bends the other way) shows each line on its own concentric circular arc, in an SVG
-// next to its textarea. The text's own length sets the arc: at 360° the longest line goes
-// all the way round. The textarea stays for editing: a bent box is straight while you type.
+// next to its text. The text's own length sets the arc: at 360° the longest line goes
+// all the way round. A bent box is straight while you type in it.
 import { DEFAULT_SIZE, fontFamily, type TextStyle } from "./textstyle";
 
 const NS = "http://www.w3.org/2000/svg";
-/** Same as `.item textarea` line-height. */
+/** Same as `.item .text-body` line-height. */
 const LINE = 1.4;
 /** Glyph extents above and below the baseline, in font sizes (generous, font-agnostic). */
 const ASC = 0.95;

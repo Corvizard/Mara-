@@ -180,12 +180,12 @@ check(
   items[0].get("x") === x0 + 100 && items[0].get("y") === y0 + 50,
   `${items[0].get("x")},${items[0].get("y")} from ${x0},${y0}`,
 );
-check("drag does not focus the text", !(await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement)));
+check("drag does not focus the text", !(await page.evaluate(() => !!document.activeElement?.closest(".item .cm-content"))));
 
 // Click (no drag) edits; type more at the end.
 const ib2 = await (await page.$(".item")).boundingBox();
 await page.mouse.click(ib2.x + 20, ib2.y + 15);
-check("click focuses the text", await page.evaluate(() => document.activeElement instanceof HTMLTextAreaElement));
+check("click focuses the text", await page.evaluate(() => !!document.activeElement?.closest(".item .cm-content")));
 await page.keyboard.press("End");
 await page.keyboard.type("!");
 await settle();
@@ -372,12 +372,12 @@ check("undo un-rotates", !textItem().get("r"), String(textItem().get("r")));
     return {
       bent: el.classList.contains("bent"),
       path: el.querySelector("svg.arc textPath")?.textContent,
-      ta: getComputedStyle(el.querySelector("textarea")).opacity,
+      ta: getComputedStyle(el.querySelector(".text-body")).display,
       svg: getComputedStyle(el.querySelector("svg.arc")).display,
     };
   });
   check("bend handle up arches the text", b1 > 0 && b1 < 360, String(b1));
-  check("a bent box shows its text on an arc", shown.bent && shown.path === "hello world!" && shown.ta === "0" && shown.svg === "block", JSON.stringify(shown));
+  check("a bent box shows its text on an arc", shown.bent && shown.path === "hello world!" && shown.ta === "none" && shown.svg === "block", JSON.stringify(shown));
   const h1 = (await (await page.$(".item:not(.image)")).boundingBox()).height;
   await bendDrag(420); // down past straight, to a full-circle bowl
   check("bending far snaps to a full circle", textItem().get("bend") === -360, String(textItem().get("bend")));
@@ -398,7 +398,7 @@ check("undo un-rotates", !textItem().get("r"), String(textItem().get("r")));
   await settle();
   const editing = await page.evaluate(() => {
     const el = document.querySelector(".item:not(.image)");
-    return document.activeElement === el.querySelector("textarea") && getComputedStyle(el.querySelector("svg.arc")).display === "none";
+    return el.querySelector(".cm-content") === document.activeElement && getComputedStyle(el.querySelector("svg.arc")).display === "none";
   });
   check("a bent box is straight while typing", editing);
   await page.keyboard.press("End");
@@ -420,7 +420,7 @@ check("undo un-rotates", !textItem().get("r"), String(textItem().get("r")));
 // Restart: reload the page; everything comes back from the "Rust" copy.
 await page.reload();
 await page.waitForSelector(".item");
-check("text survives reopen", (await page.inputValue(".item textarea")) === "hello world!");
+check("text survives reopen", (await page.textContent(".item .text-body")) === "hello world!");
 check("stroke survives reopen", (await page.$$("#ink path:not(#ink-live)")).length === 1);
 check("image survives reopen", (await page.$$(".item.image img")).length === 1);
 check("title survives reopen", (await page.inputValue("#title")) === "Test note");
@@ -436,7 +436,7 @@ await settle();
 }
 await page.click("#notes li:has-text('Test note')");
 await page.waitForSelector(".item");
-check("switching back shows the first note", (await page.inputValue(".item textarea")) === "hello world!");
+check("switching back shows the first note", (await page.textContent(".item .text-body")) === "hello world!");
 
 // Delete the empty note (two clicks).
 const untitled = page.locator("#notes li:has-text('Untitled')");
@@ -691,7 +691,7 @@ await settle();
 
   // Moving the group: everything shifts, in one undo step.
   const before = { xs: items().map((m) => m.get("x")), p0: strokeArr()[0].points[0] };
-  const alpha = await (await page.$(".item:has(textarea)")).boundingBox();
+  const alpha = await (await page.$(".item:has(.text-body)")).boundingBox();
   await page.mouse.move(alpha.x + 20, alpha.y + 10);
   await page.mouse.down();
   await page.mouse.move(alpha.x + 70, alpha.y + 40, { steps: 6 });
@@ -712,7 +712,7 @@ await settle();
   // Shift+click removes one element; clicking a stroke selects it.
   await page.keyboard.press("Control+a");
   check("Ctrl+A selects everything", (await selectedCount()) === 3);
-  await page.click(".item:has(textarea) >> nth=0", { modifiers: ["Shift"] });
+  await page.click(".item:has(.text-body) >> nth=0", { modifiers: ["Shift"] });
   check("Shift+click removes an element from the selection", (await selectedCount()) === 2);
   await page.keyboard.press("Escape");
   await page.mouse.click(at(300, 325).x, at(300, 325).y);
@@ -763,11 +763,11 @@ await settle();
   {
     const before = items().length;
     const id = await page.evaluate(
-      () => [...document.querySelectorAll(".item")].find((el) => el.querySelector("textarea")?.value === "from another app")?.dataset.id,
+      () => [...document.querySelectorAll(".item")].find((el) => el.querySelector(".text-body")?.textContent === "from another app")?.dataset.id,
     );
     await page.click(`.item[data-id="${id}"]`);
     await settle();
-    check("a click puts a text box into editing", await page.evaluate(() => document.activeElement?.tagName === "TEXTAREA"));
+    check("a click puts a text box into editing", await page.evaluate(() => !!document.activeElement?.closest(".item .cm-content")));
     await page.keyboard.press("End"); // caret only, nothing highlighted
     await page.keyboard.press("Control+c");
     check("Ctrl+C with just the caret ends editing", await page.evaluate(() => document.activeElement?.tagName !== "TEXTAREA"));
@@ -823,7 +823,7 @@ await settle();
     const sdoc = () => notes.get([...notes.keys()].at(-1));
     const texts = () => [...sdoc().getMap("items").values()].filter((m) => m.get("kind") === "text");
     const byText = (t) => texts().find((m) => m.get("text").toString() === t);
-    const typing = () => page.evaluate(() => document.activeElement?.tagName === "TEXTAREA");
+    const typing = () => page.evaluate(() => !!document.activeElement?.closest(".item .cm-content"));
     await page.mouse.dblclick(at(200, 150).x, at(200, 150).y);
     await page.keyboard.type("styled");
     await settle();
@@ -892,9 +892,9 @@ await settle();
 
     // Copies keep their style.
     await page.keyboard.press("Escape");
-    await page.click(`.item:has(textarea[data-style*="200"])`);
+    await page.click(`.item:has(.text-body[data-style*="200"])`);
     await page.keyboard.press("Escape"); // leave editing, keep the selection
-    await page.click(`.item:has(textarea[data-style*="200"])`);
+    await page.click(`.item:has(.text-body[data-style*="200"])`);
     await page.keyboard.press("End");
     await page.keyboard.press("Control+d");
     await settle();
@@ -952,7 +952,7 @@ await settle();
       );
       check(
         "…and the text falls back to the default font",
-        (await page.evaluate(() => getComputedStyle(document.querySelector(".item textarea")).fontFamily)).includes("Mara Inter"),
+        (await page.evaluate(() => getComputedStyle(document.querySelector(".item .text-body")).fontFamily)).includes("Mara Inter"),
       );
       await page.keyboard.press("Escape");
       const li = page.locator("#notes li.note:has-text('Fonts')");
@@ -1240,6 +1240,118 @@ await settle();
     for (let i = problems.length - 1; i >= problems0; i--) {
       if (problems[i].includes("Failed to load resource")) problems.splice(i, 1);
     }
+    const li = page.locator("#notes li.note >> nth=0");
+    await li.hover();
+    await li.locator(".delete").click();
+    await li.locator(".delete").click();
+    await settle();
+  }
+
+  // ---- Markdown in a text box (plan 0018), in a new note. ----
+  {
+    await page.click("#new-note");
+    await settle();
+    const cur = () => notes.get([...notes.keys()].at(-1));
+    const texts = () => itemsOf(cur()).filter((m) => m.get("kind") === "text");
+    const valueOf = () => texts()[0]?.get("text").toString();
+    const box = () => page.locator(".item:has(.text-body)").first();
+    await page.mouse.dblclick(sb.x + 200, sb.y + 120);
+    await page.keyboard.type("# Plan");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("Some **bold** and *soft* words");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("- one");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("two");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Tab");
+    await page.keyboard.type("nested");
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Shift+Tab");
+    await page.keyboard.press("Enter"); // empty item: ends the list
+    await page.keyboard.type("- [ ] task");
+    await settle();
+    check(
+      "Markdown is stored as typed; Enter continues and ends lists, Tab nests",
+      valueOf() === "# Plan\nSome **bold** and *soft* words\n- one\n- two\n    - nested\n- [ ] task",
+      JSON.stringify(valueOf()),
+    );
+    const live = await box().evaluate((el) => ({
+      h1: !!el.querySelector(".cm-line.md-h1"),
+      strong: el.querySelector(".md-strong")?.textContent,
+      marks: el.querySelectorAll(".md-mark").length,
+    }));
+    check("the editor styles it, markers kept", live.h1 && live.strong === "**bold**" && live.marks >= 5, JSON.stringify(live));
+    const editingH = (await box().boundingBox()).height;
+    await page.keyboard.press("Escape");
+    await settle();
+    const still = await box().evaluate((el) => ({
+      editor: !!el.querySelector(".cm-editor"),
+      h1: el.querySelector(".md-line.md-h1")?.textContent,
+      em: [...el.querySelectorAll(".md-em")].map((s) => s.textContent).join(""),
+      task: el.querySelector(".md-task")?.textContent,
+    }));
+    const staticH = (await box().boundingBox()).height;
+    check("leaving the box shows the same styling statically", !still.editor && still.h1 === "# Plan" && still.em === "*soft*" && still.task === "[ ]", JSON.stringify(still));
+    check("…at the same size (nothing jumps)", Math.abs(editingH - staticH) < 1, `${editingH} vs ${staticH}`);
+
+    // A checklist box ticks with one click, even unselected; undo unticks.
+    await page.mouse.click(sb.x + 40, sb.y + 40);
+    await page.locator(".md-task").click();
+    await settle();
+    check("clicking [ ] ticks the task", valueOf().endsWith("- [x] task"), JSON.stringify(valueOf()));
+    await page.click("#undo");
+    await settle();
+    check("…and undo unticks it", valueOf().endsWith("- [ ] task"));
+
+    // B/I/U on highlighted words: inline Markdown; again: removed.
+    await box().click({ position: { x: 4, y: 4 } });
+    await box().click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press("Control+End");
+    await page.keyboard.type(" later");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Shift+ArrowLeft");
+    await page.keyboard.press("Control+b");
+    await settle();
+    check("Ctrl+B on highlighted words wraps them in **", valueOf().endsWith("task **later**") && !texts()[0].get("b"), JSON.stringify(valueOf()));
+    await page.keyboard.press("Control+b");
+    await settle();
+    check("…and again unwraps them", valueOf().endsWith("task later"));
+    await page.keyboard.press("Control+u");
+    await settle();
+    check("Ctrl+U on words uses <u>", valueOf().endsWith("task <u>later</u>"), JSON.stringify(valueOf()));
+    await page.keyboard.press("Escape");
+    await settle();
+    check("underline shows", (await box().locator(".md-u").allTextContents()).join("") === "<u>later</u>");
+    // Typing undoes as one step after leaving the box.
+    await page.keyboard.press("Control+z");
+    await settle();
+    check("undo takes back the inline underline", valueOf().endsWith("task later"), JSON.stringify(valueOf()));
+
+    // Blocks: code and tables keep their text, styled as blocks.
+    await page.mouse.dblclick(sb.x + 600, sb.y + 120);
+    await page.keyboard.type("```");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("let x = 1");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("```");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("| a | b |");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("| - | - |");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("| 1 | 2 |");
+    await page.keyboard.press("Escape");
+    await settle();
+    const blocks = await page.locator(".item:has(.text-body) >> nth=1").evaluate((el) => ({
+      pre: el.querySelectorAll(".md-line.md-pre").length,
+      table: el.querySelectorAll(".md-line.md-table").length,
+    }));
+    check("code blocks and tables are styled", blocks.pre === 3 && blocks.table === 3, JSON.stringify(blocks));
+
     const li = page.locator("#notes li.note >> nth=0");
     await li.hover();
     await li.locator(".delete").click();

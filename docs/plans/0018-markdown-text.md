@@ -1,6 +1,6 @@
 # Plan: Markdown inside a text box (live styling, markers kept)
 
-- status: approved
+- status: in-progress
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -51,12 +51,12 @@ enforced across the note: each box is its own document.
 
 ## Steps
 
-- [ ] 1. Dependencies (on approval); a Markdown renderer for static boxes (parser +
+- [x] 1. Dependencies (on approval); a Markdown renderer for static boxes (parser +
       classes) and its CSS; ADR 0019.
-- [ ] 2. Editor on focus: CodeMirror bound to `Y.Text` and the note's undo; Enter/list
+- [x] 2. Editor on focus: CodeMirror bound to `Y.Text` and the note's undo; Enter/list
       continuation, Tab indent; autosize; focus and blur rules carried over (empty box
       dropped, `endStep`).
-- [ ] 3. Toolbar and shortcuts: inline B/I/U on a selection, whole-box otherwise;
+- [x] 3. Toolbar and shortcuts: inline B/I/U on a selection, whole-box otherwise;
       checklists clickable; links; arcs without markers.
 - [ ] 4. Port the UI tests from `textarea` to the new boxes; new tests per feature;
       real WebKitGTK and Android checks (IME/keyboard on Android, selection handles);
@@ -79,3 +79,15 @@ boxes stays responsive (measure open time).
 
 - 2026-11-29: drafted from the user's answers; waiting for approval.
 - 2026-11-29: approved by the user with the dependencies (CodeMirror 6, y-codemirror.next); inline underline stored as `<u>…</u>`.
+- 2026-11-29: steps 1–3 done; step 4 partly. `markdown.ts` (Lezer + GFM → line classes and
+  marks; static render with textContent; plain text for arcs; task toggle), `editor.ts`
+  (CodeMirror + y-codemirror.next sync only, note's undo tracks its origin; list Enter,
+  Tab; inline wrap with its own undo step), `textbox.ts` (lazy-loading facade),
+  `canvas.ts` (one editor at a time; ticking checkboxes when not editing; `leaveFocus`
+  ends editing that outlived its focus), `text.ts` removed. Bundle: startup 153 → 229 kB,
+  editor chunk 410 kB (first try with lang-markdown in the static path: 636 kB).
+  Release build: the CSP blocked CodeMirror's `<style>` elements (dev doesn't enforce);
+  `style-src 'unsafe-inline'` added (ADR 0019). Verified: all UI tests pass (ported from
+  the textarea) + 14 new Markdown checks; release WebKitGTK: editor mounts with its base
+  styles, no CSP violations, typing styles live. Not verified: real Enter keypresses in
+  WebKitGTK (synthetic insertParagraph isn't Enter), Android keyboard, 100-box timing.

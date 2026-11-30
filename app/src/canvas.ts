@@ -19,7 +19,8 @@ import {
   strokesById,
   strokesIn,
 } from "./ink";
-import { autosize, bindText } from "./text";
+import { plainMarkdown, toggleTask } from "./markdown";
+import { editingId, showText, startEditing, stopEditing } from "./textbox";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -246,14 +247,14 @@ function drawBend(id: string, el: HTMLDivElement, m: Item, bend = bendOf(m)): vo
   el.classList.toggle("bent", !!bend);
   const svg = el.querySelector<SVGSVGElement>("svg.arc");
   if (!svg || !bend) return;
-  const text = (m.get("text") as Y.Text).toString();
+  const text = plainMarkdown((m.get("text") as Y.Text).toString());
   const style = styleOf(m);
   const sig = JSON.stringify([text, style, bend]);
   if (svg.dataset.sig !== sig) {
     svg.dataset.sig = sig;
     svg.dataset.w = String(drawArc(svg, `arc-${id}`, text, style, bend).w);
   }
-  const editing = el.contains(document.activeElement);
+  const editing = el.classList.contains("editing");
   el.style.width = `${editing ? (m.get("w") as number) : Number(svg.dataset.w) + 2 * PAD}px`;
 }
 
@@ -327,33 +328,75 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     el.append(img, handle, rotate);
     return { el, unbind: () => {} };
   }
-  const ta = document.createElement("textarea");
-  ta.rows = 1;
-  ta.spellcheck = true;
-  // Text on an arc (plan 0014): shown instead of the textarea while not typing.
+  // Markdown, styled (plan 0018); an editor replaces it while the box is typed in.
+  const body = document.createElement("div");
+  body.className = "text-body";
+  const text = m.get("text") as Y.Text;
+  showText(body, text.toString());
+  shown.set(body, text.toString());
+  // Text on an arc (plan 0014): shown instead of the text while not typing.
   const arc = document.createElementNS("http://www.w3.org/2000/svg", "svg");
   arc.classList.add("arc");
   arc.setAttribute("aria-hidden", "true");
   const bend = document.createElement("div");
   bend.className = "bend";
   bend.title = "Bend (Shift: 15° steps)";
-  el.append(ta, arc, handle, rotate, bend);
-  const unbind = bindText(ta, m.get("text") as Y.Text);
-  // A bent box edits straight, at its own width.
-  ta.addEventListener("focus", () => {
-    const cur = note?.items.get(id);
-    if (cur) drawBend(id, el, cur);
-  });
-  // Leaving a text box ends its typing step; one left empty is dropped.
-  ta.addEventListener("blur", (e) => {
-    if (!note?.items.has(id)) return;
-    drawBend(id, el, note.items.get(id)!);
+  el.append(body, arc, handle, rotate, bend);
+  return { el, unbind: () => (editingId() === id ? stopEditing() : undefined) };
+}
+
+/** What each static text view shows, so render() redraws only changed boxes. */
+const shown = new WeakMap<HTMLElement, string>();
+
+/** Start typing in a text box, with the caret where it was clicked (`at`, screen point). */
+function editText(id: string, at?: Point): void {
+  const rec = els.get(id);
+  const m = note?.items.get(id);
+  if (!rec || !m || m.get("kind") !== "text" || !note) return;
+  const body = rec.el.querySelector<HTMLElement>(".text-body")!;
+  rec.el.classList.add("editing");
+  drawBend(id, rec.el, m); // a bent box edits straight, at its own width
+  startEditing(id, body, m.get("text") as Y.Text, note.undo, (to) => {
     // Focus moving to the text controls (plan 0012) isn't leaving: they hand it back.
-    if ((e.relatedTarget as Element | null)?.closest("#text-tools, #tools .swatch, #font-panel, #color-panel")) return;
-    if (!ta.value.trim()) note.items.delete(id);
-    note.endStep();
+    if (to?.closest("#text-tools, #tools .swatch, #font-panel, #color-panel")) return;
+    finishEditing();
+  }, at);
+}
+
+/** Leave whatever has focus, ending any text editing (which may outlive its focus while
+ *  a toolbar control holds it). */
+function leaveFocus(): void {
+  finishEditing();
+  (document.activeElement as HTMLElement | null)?.blur();
+}
+
+/** Stop typing: the box shows its text statically again; an empty box is dropped; the
+ *  typing becomes its own undo step. */
+export function finishEditing(): void {
+  const id = editingId();
+  if (!id) return;
+  stopEditing();
+  const rec = els.get(id);
+  const m = note?.items.get(id);
+  if (rec) rec.el.classList.remove("editing");
+  if (!note || !m) return;
+  const body = rec?.el.querySelector<HTMLElement>(".text-body");
+  if (body) shown.set(body, (m.get("text") as Y.Text).toString());
+  if (rec) drawBend(id, rec.el, m);
+  if (!(m.get("text") as Y.Text).toString().trim()) note.items.delete(id);
+  note.endStep();
+}
+
+/** Tick or untick the checklist box `[ ]` at `pos` in a box that isn't being typed in. */
+function tickTask(id: string, pos: number): void {
+  const t = note?.items.get(id)?.get("text") as Y.Text | undefined;
+  const next = t && toggleTask(t.toString(), pos);
+  if (!t || !next || !note) return;
+  note.doc.transact(() => {
+    t.delete(pos + 1, 1);
+    t.insert(pos + 1, next[pos + 1]);
   });
-  return { el, unbind };
+  note.endStep();
 }
 
 /** Items being dragged: render() leaves their position to the gesture. */
@@ -366,28 +409,30 @@ function render(): void {
   note.items.forEach((m, id) => {
     seen.add(id);
     let rec = els.get(id);
-    const isNew = !rec;
     if (!rec) {
       rec = makeEl(id, m);
       els.set(id, rec);
       itemsEl.append(rec.el);
     }
     if (dragging.has(id)) return;
-    const oldWidth = rec.el.style.width;
     position(rec.el, m);
-    // Typing resizes its own box (text.ts); here only new or re-widened boxes need it,
-    // so a keystroke doesn't force a layout pass for every box on the canvas.
-    const ta = rec.el.querySelector("textarea");
-    if (!ta) return;
+    const body = rec.el.querySelector<HTMLElement>(".text-body");
+    if (!body) return;
     const style = styleOf(m);
     const sig = JSON.stringify(style);
-    const restyled = ta.dataset.style !== sig;
+    const restyled = body.dataset.style !== sig;
     if (restyled) {
-      applyStyle(ta, style);
-      ta.dataset.style = sig;
+      applyStyle(body, style);
+      body.dataset.style = sig;
       if (selection.has(itemKey(id))) restyledSelected = true;
     }
-    if (isNew || restyled || rec.el.style.width !== oldWidth) autosize(ta);
+    // A box being typed in updates itself; the others redraw when their text changed
+    // (undo, sync, a ticked checkbox).
+    const value = (m.get("text") as Y.Text).toString();
+    if (editingId() !== id && shown.get(body) !== value) {
+      showText(body, value);
+      shown.set(body, value);
+    }
     drawBend(id, rec.el, m);
   });
   let pruned = false;
@@ -407,8 +452,6 @@ function render(): void {
 // A font that finishes loading changes text metrics: refit the boxes (and group box).
 document.fonts?.addEventListener("loadingdone", () => {
   for (const [id, rec] of els) {
-    const ta = rec.el.querySelector("textarea");
-    if (ta) autosize(ta);
     // Arcs are sized from text metrics, which the new font changed.
     const svg = rec.el.querySelector<SVGSVGElement>("svg.arc");
     const m = note?.items.get(id);
@@ -728,9 +771,6 @@ addEventListener("online", () => {
   }
 });
 
-function textareaOf(id: string): HTMLTextAreaElement | undefined {
-  return els.get(id)?.el.querySelector("textarea") ?? undefined;
-}
 
 const MAX_IMAGE = 480; // largest side of a newly placed image or video, in canvas units
 /** Videos are copied into the note (user, 2026-11-29), so keep them reasonable: the bytes
@@ -848,11 +888,12 @@ function createText(p: Point): void {
   });
   n.endStep();
   select(id);
-  textareaOf(id)?.focus();
+  editText(id);
 }
 
 /** Show a note on the canvas (replacing the previous one). */
 export function attachCanvas(n: NoteDoc): void {
+  finishEditing();
   note?.items.unobserveDeep(render);
   note?.meta.unobserve(onMeta);
   for (const rec of els.values()) {
@@ -1027,7 +1068,7 @@ function endGesture(cancelled: boolean): void {
       n.endStep();
     } else {
       position(g.el, m);
-      if (!g.moved) textareaOf(g.id)?.focus(); // a click (no drag) edits the text
+      if (!g.moved) editText(g.id, lastUp); // a click (no drag) edits the text
     }
   }
   if (g.kind === "turn") {
@@ -1123,7 +1164,17 @@ surface.addEventListener("pointerdown", (e) => {
 
   const target = e.target as HTMLElement;
   // Inside the text being edited: let the browser handle caret and selection.
-  if (target instanceof HTMLTextAreaElement && document.activeElement === target) return;
+  if (target.closest(".item.editing .cm-editor")) return;
+  // A checklist box ticks with one click, selected or not (plan 0018).
+  const task = target.closest<HTMLElement>(".text-body .md-task");
+  if (task?.dataset.pos && e.button === 0 && tools.tool === "select" && !e.shiftKey) {
+    const item = task.closest<HTMLElement>(".item");
+    if (item?.dataset.id && !item.classList.contains("editing")) {
+      e.preventDefault();
+      tickTask(item.dataset.id, Number(task.dataset.pos));
+      return;
+    }
+  }
   // A selected link's own controls (play, video controls, its URL text) work as usual.
   if (target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open") && !surface.classList.contains("multi")) return;
 
@@ -1151,7 +1202,7 @@ surface.addEventListener("pointerdown", (e) => {
   const stroke = itemEl ? null : strokeAt(at, 6 / view.s);
   const key = itemEl ? itemKey(itemEl.dataset.id!) : stroke ? strokeKey(stroke) : null;
   if (!key) {
-    (document.activeElement as HTMLElement | null)?.blur();
+    leaveFocus();
     if (e.pointerType === "mouse") {
       // Mouse: dragging on empty canvas draws a selection box (Shift adds to the
       // selection). Pan with the wheel, Space+drag or the middle button.
@@ -1167,14 +1218,14 @@ surface.addEventListener("pointerdown", (e) => {
   e.preventDefault(); // no focus or text selection while dragging
   if (e.shiftKey) {
     // Shift+click adds or removes one element.
-    (document.activeElement as HTMLElement | null)?.blur();
+    leaveFocus();
     if (!selection.delete(key)) selection.add(key);
     showSelection();
     return;
   }
   // A stroke, or an item that is part of a group selection: move the whole selection.
   if (!itemEl || (selection.has(key) && selection.size > 1)) {
-    (document.activeElement as HTMLElement | null)?.blur();
+    leaveFocus();
     if (!selection.has(key)) setSelection([key]);
     const { items, strokes } = selectedParts();
     const parts = items.flatMap((id) => {
@@ -1186,12 +1237,14 @@ surface.addEventListener("pointerdown", (e) => {
     return;
   }
   const id = itemEl.dataset.id!;
-  if (document.activeElement !== textareaOf(id)) (document.activeElement as HTMLElement | null)?.blur();
+  if (editingId() !== id) {
+    leaveFocus();
+  }
   select(id);
   const start = toCanvas(e.clientX, e.clientY);
   dragging.add(id);
   if (target.classList.contains("bend")) {
-    (document.activeElement as HTMLElement | null)?.blur(); // show the arc while bending
+    leaveFocus(); // show the arc while bending
     const m = note.items.get(id);
     // About one on-screen box width of travel (within limits) from straight to a full
     // circle, whatever the zoom; k is degrees per canvas unit.
@@ -1328,13 +1381,16 @@ surface.addEventListener("pointermove", (e) => {
       g.el.style.height = `${h}px`;
     } else {
       g.el.style.width = `${w}px`;
-      autosize(g.el.querySelector("textarea")!);
     }
   }
 });
 
+/** Where the last pointer was released (a click on a text box puts the caret there). */
+let lastUp: Point | undefined;
+
 function pointerEnd(e: PointerEvent): void {
   if (!pointers.delete(e.pointerId)) return;
+  lastUp = { x: e.clientX, y: e.clientY };
   if (gesture?.kind === "pinch") {
     if (pointers.size === 0) gesture = null;
     return;
@@ -1418,7 +1474,7 @@ export function canvasKey(e: KeyboardEvent): boolean {
   }
   if (e.type !== "keydown") return false;
   if (e.key === "Escape") {
-    (document.activeElement as HTMLElement | null)?.blur();
+    leaveFocus();
     setSelection([]);
     return true;
   }

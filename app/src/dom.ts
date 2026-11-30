@@ -13,7 +13,7 @@ export const narrow = (): boolean => window.matchMedia("(max-width: 700px)").mat
 /** True while the user is typing in a text field (so shortcuts stay out of the way). */
 export const isTyping = (): boolean => {
   const el = document.activeElement;
-  return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement;
+  return el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement || (el instanceof HTMLElement && el.isContentEditable);
 };
 
 let toastTimer = 0;

@@ -1,6 +1,6 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { attachCanvas, canvasKey, deleteSelected, fitView, selectAll, zoomBy, zoomReset } from "./canvas";
+import { attachCanvas, canvasKey, deleteSelected, finishEditing, fitView, selectAll, zoomBy, zoomReset } from "./canvas";
 import { copySelection, cutSelection, duplicateSelection, initClipboard } from "./clipboard";
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
@@ -8,6 +8,7 @@ import { initImages } from "./images";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
+import { caretOnly } from "./textbox";
 import { initTools, setTool } from "./tools";
 
 const titleInput = $<HTMLInputElement>("title");
@@ -162,15 +163,9 @@ function appShortcut(e: KeyboardEvent): boolean {
   // In a canvas text box with nothing highlighted (just the caret), Ctrl+C and Ctrl+D act
   // on the box itself and end editing, so Ctrl+V then pastes the box. With text
   // highlighted they copy the text as usual. Ctrl+X never cuts a whole box this way.
-  const active = document.activeElement;
-  if (
-    (key === "c" || key === "d") &&
-    active instanceof HTMLTextAreaElement &&
-    active.closest(".item") &&
-    active.selectionStart === active.selectionEnd
-  ) {
+  if ((key === "c" || key === "d") && caretOnly()) {
     const done = key === "c" ? copySelection() : duplicateSelection();
-    if (done) active.blur();
+    if (done) finishEditing();
     return done;
   }
   // Canvas only: in a text field these keep their usual meaning.

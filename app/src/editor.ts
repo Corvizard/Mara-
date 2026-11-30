@@ -1,0 +1,180 @@
+// The text editor (plan 0018, ADR 0019): a CodeMirror view bound to the Y.Text of the one
+// box being typed in; its edits go into the note's single undo history. Loaded as its own
+// chunk right after startup (textbox.ts), so the app starts without it.
+import { deleteMarkupBackward, insertNewlineContinueMarkup, markdown, markdownLanguage } from "@codemirror/lang-markdown";
+import { indentLess, indentMore, insertTab } from "@codemirror/commands";
+import { indentUnit, syntaxTree } from "@codemirror/language";
+import { EditorSelection, EditorState } from "@codemirror/state";
+import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
+import { ySync, ySyncFacet, YSyncConfig } from "y-codemirror.next";
+import type * as Y from "yjs";
+import { parseMarkdown, renderMarkdown, styleMarkdown, toggleTask } from "./markdown";
+
+function decorations(view: EditorView): DecorationSet {
+  const text = view.state.doc.toString();
+  const { lines, marks } = styleMarkdown(text, parseMarkdown(text));
+  const ranges = [];
+  for (let k = 0; k < lines.length; k++) {
+    if (lines[k].length) ranges.push(Decoration.line({ class: lines[k].join(" ") }).range(view.state.doc.line(k + 1).from));
+  }
+  for (const m of marks) {
+    const attributes = m.cls === "md-task" ? { "data-pos": String(m.from) } : undefined;
+    ranges.push(Decoration.mark({ class: m.cls, attributes }).range(m.from, m.to));
+  }
+  return Decoration.set(ranges, true);
+}
+
+/** The same classes as a static box, so starting to type changes nothing on screen. */
+const styling = ViewPlugin.fromClass(
+  class {
+    decorations: DecorationSet;
+    constructor(view: EditorView) {
+      this.decorations = decorations(view);
+    }
+    update(u: ViewUpdate): void {
+      if (u.docChanged) this.decorations = decorations(u.view);
+    }
+  },
+  { decorations: (v) => v.decorations },
+);
+
+/** Tab indents a list item (4 spaces: a nested item under "- " or "1. "); elsewhere it
+ *  inserts a tab. */
+function tab(view: EditorView): boolean {
+  const pos = view.state.selection.main.head;
+  for (let n: ReturnType<ReturnType<typeof syntaxTree>["resolveInner"]> | null = syntaxTree(view.state).resolveInner(pos, -1); n; n = n.parent) {
+    if (n.name === "ListItem") return indentMore(view);
+  }
+  return insertTab(view);
+}
+
+interface Session {
+  id: string;
+  view: EditorView;
+  body: HTMLElement;
+  text: Y.Text;
+  undo: Y.UndoManager;
+  config: YSyncConfig;
+}
+
+let session: Session | null = null;
+
+/** The ID of the box being typed in, if any. */
+export const editingId = (): string | null => session?.id ?? null;
+
+/** Start typing in a box: an editor replaces its static view, with the caret at the
+ *  screen point `at` (where it was clicked) or at the end. `onLeave` runs when focus
+ *  leaves the editor (with where it went). */
+export function startEditing(
+  id: string,
+  body: HTMLElement,
+  text: Y.Text,
+  undo: Y.UndoManager,
+  onLeave: (to: Element | null) => void,
+  at?: { x: number; y: number },
+): void {
+  if (session?.id === id) {
+    session.view.focus();
+    return;
+  }
+  stopEditing();
+  const config = new YSyncConfig(text, null);
+  // The binding writes with `config` as the transaction origin; undo must track it.
+  undo.addTrackedOrigin(config);
+  const view = new EditorView({
+    state: EditorState.create({
+      doc: text.toString(),
+      extensions: [
+        markdown({ base: markdownLanguage, addKeymap: false }),
+        indentUnit.of("    "),
+        EditorView.lineWrapping,
+        EditorView.contentAttributes.of({ spellcheck: "true", autocapitalize: "sentences" }),
+        keymap.of([
+          // Enter is always a new line; in a list it continues (or ends) the list.
+          { key: "Enter", run: insertNewlineContinueMarkup },
+          { key: "Backspace", run: deleteMarkupBackward },
+          { key: "Tab", run: tab },
+          { key: "Shift-Tab", run: indentLess },
+        ]),
+        ySyncFacet.of(config),
+        ySync,
+        styling,
+        EditorView.domEventHandlers({
+          mousedown: (e, v) => {
+            const box = (e.target as Element).closest<HTMLElement>(".md-task");
+            if (!box?.dataset.pos) return false;
+            e.preventDefault();
+            const pos = Number(box.dataset.pos);
+            const doc = v.state.doc.toString();
+            const next = toggleTask(doc, pos);
+            if (next !== null) v.dispatch({ changes: { from: pos + 1, to: pos + 2, insert: next[pos + 1] } });
+            return true;
+          },
+          blur: (e) => {
+            onLeave(e.relatedTarget as Element | null);
+            return false;
+          },
+        }),
+      ],
+    }),
+  });
+  body.replaceChildren(view.dom);
+  session = { id, view, body, text, undo, config };
+  const pos = at ? view.posAtCoords(at) : null;
+  view.dispatch({ selection: EditorSelection.cursor(pos ?? view.state.doc.length) });
+  view.focus();
+}
+
+/** Stop typing: the box goes back to its static view. */
+export function stopEditing(): void {
+  const s = session;
+  if (!s) return;
+  session = null;
+  s.undo.removeTrackedOrigin(s.config);
+  s.view.destroy();
+  renderMarkdown(s.body, s.text.toString());
+}
+
+/** Give the caret back to the box being typed in (after a toolbar control). */
+export function focusEditor(): void {
+  session?.view.focus();
+}
+
+/** True while typing with nothing highlighted (just the caret). */
+export function caretOnly(): boolean {
+  return !!session && session.view.state.selection.main.empty;
+}
+
+/** Wrap the highlighted words in Markdown markers, or unwrap them if already wrapped
+ *  (plan 0018: B/I/U on a selection). False when nothing is highlighted. */
+export function wrapSelection(open: string, close = open): boolean {
+  const view = session?.view;
+  if (!session || !view || view.state.selection.main.empty) return false;
+  // Its own undo step, apart from the typing around it.
+  session.undo.stopCapturing();
+  const { from, to } = view.state.selection.main;
+  const doc = view.state.doc;
+  const inner = doc.sliceString(from, to);
+  const before = doc.sliceString(Math.max(0, from - open.length), from);
+  const after = doc.sliceString(to, to + close.length);
+  if (before === open && after === close) {
+    view.dispatch({
+      changes: [
+        { from: from - open.length, to: from },
+        { from: to, to: to + close.length },
+      ],
+      selection: EditorSelection.range(from - open.length, to - open.length),
+    });
+  } else if (inner.startsWith(open) && inner.endsWith(close) && inner.length >= open.length + close.length) {
+    const plain = inner.slice(open.length, inner.length - close.length);
+    view.dispatch({ changes: { from, to, insert: plain }, selection: EditorSelection.range(from, from + plain.length) });
+  } else {
+    view.dispatch({
+      changes: { from, to, insert: open + inner + close },
+      selection: EditorSelection.range(from + open.length, to + open.length),
+    });
+  }
+  session.undo.stopCapturing();
+  view.focus();
+  return true;
+}
