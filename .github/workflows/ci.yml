@@ -27,3 +27,24 @@ jobs:
       - name: Test browser system libraries
         run: cd app && npx playwright install-deps chromium
       - run: just check
+
+  # Android must keep compiling (both packages). The release workflow builds APKs only
+  # once the signing key exists, so without this an Android-only break went unnoticed
+  # (2026-11-30: a desktop-only dialog call). Type-checking needs no generated Android
+  # project, only the NDK's clang for C dependencies.
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+      - name: cargo check (mara and mara-sync, aarch64-linux-android)
+        run: |
+          export PATH="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin:$PATH"
+          export CC_aarch64_linux_android=aarch64-linux-android24-clang
+          export AR_aarch64_linux_android=llvm-ar
+          mkdir -p app/dist # the app's frontend folder must exist; its contents don't matter here
+          cargo check -p mara-app --target aarch64-linux-android
+          cargo check -p mara-app --target aarch64-linux-android --features sync

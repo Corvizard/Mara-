@@ -66,5 +66,7 @@ Vite dev server. Plan 0008's Log shows a full two-device run.
 
 ## CI
 
-- `.github/workflows/ci.yml` runs `just check`; `release.yml` builds release files on a `v*` tag into a draft release (plan 0013). Keep CI and local `just check` identical, so
+- `.github/workflows/ci.yml` runs `just check`, and type-checks both Android builds
+  (`android` job: `cargo check --target aarch64-linux-android`, with and without
+  `--features sync`; locally see plan 0013's Log for the NDK environment); `release.yml` builds release files on a `v*` tag into a draft release (plan 0013). Keep CI and local `just check` identical, so
   "passes locally" means "passes in CI".
