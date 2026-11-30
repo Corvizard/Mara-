@@ -86,15 +86,7 @@ export function showLink(body: HTMLElement, url: string): void {
     body.replaceChildren(img);
     return;
   }
-  if (kind === "video") {
-    const v = document.createElement("video");
-    v.controls = true;
-    v.preload = "metadata";
-    v.onerror = () => card(body, url);
-    v.src = url;
-    body.replaceChildren(v);
-    return;
-  }
+  if (kind === "video") return showVideo(body, url, () => card(body, url));
   if (kind === "youtube") {
     // A thumbnail first (it also tells us whether YouTube is reachable); the player
     // loads only when you press play.
@@ -114,6 +106,27 @@ export function showLink(body: HTMLElement, url: string): void {
     return;
   }
   body.replaceChildren(frame(`https://player.vimeo.com/video/${id}`));
+}
+
+/** A video as a still (its first frame) with a play button; play shows the controls and
+ *  starts it. Used for video links and for videos stored in the note. */
+export function showVideo(body: HTMLElement, src: string, onFail?: () => void): void {
+  const v = document.createElement("video");
+  v.preload = "metadata";
+  v.playsInline = true;
+  if (onFail) v.onerror = onFail;
+  v.src = `${src}#t=0.1`; // a frame just after the start, as the still
+  const play = document.createElement("button");
+  play.type = "button";
+  play.className = "link-play";
+  play.title = "Play";
+  play.textContent = "▶";
+  play.addEventListener("click", () => {
+    play.remove();
+    v.controls = true;
+    void v.play();
+  });
+  body.replaceChildren(v, play);
 }
 
 function frame(src: string): HTMLIFrameElement {

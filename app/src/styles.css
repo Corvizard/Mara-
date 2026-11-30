@@ -725,6 +725,12 @@ header {
   cursor: pointer;
 }
 
+.link-missing {
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+}
+
 .link-card {
   display: flex;
   flex-direction: column;
@@ -1072,7 +1078,7 @@ header {
 /* Room for the text controls: drawing widths, Image and the zoom readout step aside
    (Ctrl+= / Ctrl+- still zoom). */
 #tools.text-mode .ink-only,
-#tools.text-mode #add-image,
+#tools.text-mode #add-media,
 #tools.text-mode #add-link,
 #tools.text-mode #zoom {
   display: none;

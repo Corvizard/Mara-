@@ -1,15 +1,16 @@
-// Ways to add images and links besides dropping them on the canvas: paste and the
-// toolbar buttons. The Link button opens a small popover above it (no dialog window).
-import { addImages, addLink } from "./canvas";
+// Ways to add media (images, videos) and links besides dropping them on the canvas:
+// paste and the toolbar buttons. The Link button opens a small popover above it (no
+// dialog window).
+import { addLink, addMedia } from "./canvas";
 import { $ } from "./dom";
 
 export function initImages(): void {
-  const input = $<HTMLInputElement>("image-input");
-  $("add-image").addEventListener("click", () => input.click());
+  const input = $<HTMLInputElement>("media-input");
+  $("add-media").addEventListener("click", () => input.click());
   input.addEventListener("change", () => {
     const files = [...(input.files ?? [])];
     input.value = ""; // so picking the same file again still fires
-    if (files.length) void addImages(files);
+    if (files.length) void addMedia(files);
   });
 
   const button = $("add-link");
@@ -42,11 +43,11 @@ export function initImages(): void {
     if (!panel.hidden && !(e.target as Element).closest("#link-panel, #add-link")) close();
   });
 
-  // Ctrl+V with image data on the clipboard. Plain text pastes go to the text box as usual.
+  // Ctrl+V with image or video data on the clipboard. Plain text pastes go to the text box as usual.
   window.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith("image/"));
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => /^(image|video)\//.test(f.type));
     if (!files.length) return;
     e.preventDefault();
-    void addImages(files);
+    void addMedia(files);
   });
 }

@@ -84,9 +84,9 @@ function rust(cmd, args, headers) {
     case "add_blob": {
       if (headers["note-id"] !== openId) throw new Error("note is not open");
       const data = Buffer.from(args);
-      if (data[0] !== 0x89 || data.subarray(1, 4).toString("latin1") !== "PNG") {
-        throw new Error("unsupported image type");
-      }
+      const isPng = data[0] === 0x89 && data.subarray(1, 4).toString("latin1") === "PNG";
+      const isWebm = data.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
+      if (!isPng && !isWebm) throw new Error("unsupported type");
       const id = createHash("sha256").update(data).digest("hex");
       blobs.set(`${openId}/${id}`, data);
       return id;
@@ -112,7 +112,8 @@ async function openPage(options) {
   await p.route("**/__mara/**", (route) => {
     const key = decodeURIComponent(new URL(route.request().url()).pathname.replace("/__mara/", ""));
     const data = blobs.get(key);
-    return data ? route.fulfill({ body: data, contentType: "image/png" }) : route.fulfill({ status: 404 });
+    const type = data && data[0] === 0x1a ? "video/webm" : "image/png";
+    return data ? route.fulfill({ body: data, contentType: type }) : route.fulfill({ status: 404 });
   });
   await p.exposeFunction("__rust", (cmd, args, headers) => rust(cmd, args, headers));
   await p.addInitScript(() => {
@@ -260,7 +261,7 @@ const png = Buffer.from(
     return [...new Uint8Array(await (await c.convertToBlob({ type: "image/png" })).arrayBuffer())];
   }),
 );
-await page.setInputFiles("#image-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+await page.setInputFiles("#media-input", { name: "blue.png", mimeType: "image/png", buffer: png });
 await page.waitForSelector(".item.image img");
 await page.waitForFunction(() => document.querySelector(".item.image img").naturalWidth > 0);
 const imageItem = () => itemsOf(firstNote()).find((m) => m.get("kind") === "image");
@@ -295,7 +296,7 @@ check("undo removes the image", !imageItem());
 await page.keyboard.press("Control+Shift+z");
 await settle();
 check("redo brings it back", !!imageItem());
-await page.setInputFiles("#image-input", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
+await page.setInputFiles("#media-input", { name: "notes.txt", mimeType: "text/plain", buffer: Buffer.from("hello") });
 await page.waitForSelector("#toast.show");
 check(
   "non-image is refused with a message",
@@ -981,7 +982,7 @@ await settle();
         }, buf.toString("base64")),
       );
 
-    await page.setInputFiles("#image-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+    await page.setInputFiles("#media-input", { name: "blue.png", mimeType: "image/png", buffer: png });
     await page.waitForSelector(".item.image img");
     await page.waitForFunction(() => document.querySelector(".item.image img").naturalWidth > 0);
     await page.keyboard.press("Escape");
@@ -1175,6 +1176,41 @@ await settle();
     await page.press("#link-url", "Enter");
     await settle();
     check("…and adds a link", links().length === n0 + 1 && !(await page.isVisible("#link-panel")));
+
+    // A video file through the Media button: stored in the note, shown like YouTube.
+    {
+      const webm = Buffer.from(
+        await page.evaluate(async () => {
+          const c = document.createElement("canvas");
+          c.width = 160;
+          c.height = 90;
+          const g = c.getContext("2d");
+          const rec = new MediaRecorder(c.captureStream(10), { mimeType: "video/webm" });
+          const parts = [];
+          rec.ondataavailable = (e) => parts.push(e.data);
+          rec.start();
+          for (let i = 0; i < 6; i++) {
+            g.fillStyle = i % 2 ? "#e5484d" : "#3e63dd";
+            g.fillRect(0, 0, 160, 90);
+            await new Promise((r) => setTimeout(r, 60));
+          }
+          await new Promise((r) => ((rec.onstop = r), rec.stop()));
+          return [...new Uint8Array(await new Blob(parts).arrayBuffer())];
+        }),
+      );
+      check("the toolbar button is called Media", (await page.textContent("#add-media")) === "Media");
+      await page.setInputFiles("#media-input", { name: "clip.webm", mimeType: "video/webm", buffer: webm });
+      await page.waitForSelector(".item.video video");
+      const vid = itemsOf(cur()).find((m) => m.get("kind") === "video");
+      check("an uploaded video is stored in the note", !!vid && blobs.has(`${cur() && [...notes.keys()].at(-1)}/${vid.get("blob")}`));
+      check("…keeping its proportions (16:9)", vid && Math.abs(vid.get("w") / vid.get("h") - 16 / 9) < 0.02, `${vid?.get("w")}x${vid?.get("h")}`);
+      check("…and shows a play button over its first frame", (await page.locator(".item.video .link-play").count()) === 1);
+      await page.locator(".item.video").click({ position: { x: 4, y: 4 } });
+      await page.locator(".item.video .link-play").click();
+      await page.waitForFunction(() => document.querySelector(".item.video video").controls);
+      check("play starts it with controls", await page.evaluate(() => !document.querySelector(".item.video video").paused || document.querySelector(".item.video video").ended));
+      await page.keyboard.press("Escape");
+    }
 
     // Offline: the card; back online: the image.
     await page.context().setOffline(true);

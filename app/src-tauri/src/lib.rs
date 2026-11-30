@@ -68,11 +68,16 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Image URLs from the canvas: mara://localhost/<note>/<blob> (ADR 0009).
+        // Image and video URLs from the canvas: mara://localhost/<note>/<blob> (ADR 0009).
         .register_uri_scheme_protocol("mara", |ctx, request| {
             notes::serve_blob(
                 &ctx.app_handle().state::<notes::State>(),
                 request.uri().path(),
+                request.headers().get("range").and_then(|v| v.to_str().ok()),
+                request
+                    .headers()
+                    .get("origin")
+                    .and_then(|v| v.to_str().ok()),
             )
         })
         .setup(|app| {

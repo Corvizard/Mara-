@@ -34,7 +34,7 @@ function snapshot(): Copied | null {
   if (!sel) return null;
   const n = sel.note;
   const items = sel.items.map((it) =>
-    it.kind === "image" && it.blob
+    it.blob
       ? {
           ...it,
           bytes: fetch(n.blobUrl(it.blob))
@@ -112,8 +112,8 @@ async function paste(snap: Copied): Promise<void> {
   const items: NewItem[] = [];
   for (const { bytes, ...it } of snap.items) {
     const copy = { ...it, x: it.x + dx, y: it.y + dy };
-    if (it.kind === "image" && !same) {
-      // Images live in their note's file: a copy in another note needs the bytes.
+    if (it.blob && !same) {
+      // Images and videos live in their note's file: a copy in another note needs the bytes.
       const data = await bytes;
       if (!data) {
         toast("An image couldn't be copied");

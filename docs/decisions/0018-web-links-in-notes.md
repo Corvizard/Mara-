@@ -40,5 +40,8 @@ media. ADR 0007 keeps `mara` free of network code.
 
 - Opening a note can contact the hosts of its links (they see your IP address). The user
   accepted this for links they add themselves.
+- Uploaded videos (the Media button, 2026-11-29) are the opposite case: copied into the
+  note like images (user's choice for now; at most 100 MB each), so they sync. Limits
+  for a hosted service are a separate, later topic.
 - Local files linked by path (plan 0016 step 3) follow the same "device resolves it" rule,
   via a per-device media folder.

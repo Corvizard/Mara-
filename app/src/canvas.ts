@@ -22,7 +22,7 @@ import {
 import { autosize, bindText } from "./text";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
-import { defaultSize, parseLink, showLink } from "./links";
+import { defaultSize, parseLink, showLink, showVideo } from "./links";
 import { tools } from "./tools";
 
 type Point = { x: number; y: number };
@@ -47,8 +47,8 @@ const marqueeEl = $("marquee");
 const zoomLabel = $("zoom");
 const hint = $("hint");
 hint.textContent = window.matchMedia("(pointer: coarse)").matches
-  ? "Double-tap to write · choose Draw to sketch · add an image"
-  : "Double-click to write · D to draw · paste or drop an image";
+  ? "Double-tap to write · choose Draw to sketch · add media"
+  : "Double-click to write · D to draw · paste or drop an image or video";
 const els = new Map<string, { el: HTMLDivElement; unbind: () => void }>();
 
 /* ------------------------------------------------------------- viewport --- */
@@ -276,6 +276,37 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     showLink(body, m.get("url") as string);
     el.append(body, handle, rotate);
     return { el, unbind: () => {} };
+  }
+  if (m.get("kind") === "video") {
+    // A video file in the note (plan 0016): a still with a play button, like a YouTube
+    // link; it shares the link styles and click rules.
+    handle.title = "Resize (Shift: stretch freely)";
+    el.classList.add("link", "video");
+    const body = document.createElement("div");
+    body.className = "link-body";
+    el.append(body, handle, rotate);
+    // Played from a blob: URL, not mara://: WebKitGTK's media player can't read custom
+    // schemes (WebKit bug 146351). One path on every platform.
+    let local = "";
+    let gone = false;
+    void fetch(note!.blobUrl(m.get("blob") as string))
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then((b) => {
+        if (gone) return;
+        local = URL.createObjectURL(b);
+        showVideo(body, local);
+      })
+      .catch(() => {
+        body.textContent = "Video unavailable";
+        body.classList.add("link-missing");
+      });
+    return {
+      el,
+      unbind: () => {
+        gone = true;
+        if (local) URL.revokeObjectURL(local);
+      },
+    };
   }
   if (m.get("kind") === "image") {
     handle.title = "Resize (Shift: stretch freely)";
@@ -596,7 +627,7 @@ export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: S
         r: rotationOf(m),
         text: kind === "text" ? (m.get("text") as Y.Text).toString() : undefined,
         style: kind === "text" ? styleOf(m) : undefined,
-        blob: kind === "image" ? (m.get("blob") as string) : undefined,
+        blob: kind === "image" || kind === "video" ? (m.get("blob") as string) : undefined,
         url: kind === "link" ? (m.get("url") as string) : undefined,
       };
     });
@@ -638,7 +669,7 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
       m.set("x", Math.round(it.x + d.x));
       m.set("y", Math.round(it.y + d.y));
       m.set("w", Math.round(it.w));
-      if (it.kind === "image") {
+      if (it.kind === "image" || it.kind === "video") {
         m.set("h", Math.round(it.h));
         m.set("blob", it.blob);
       }
@@ -692,24 +723,34 @@ function textareaOf(id: string): HTMLTextAreaElement | undefined {
   return els.get(id)?.el.querySelector("textarea") ?? undefined;
 }
 
-const MAX_IMAGE = 480; // largest side of a newly placed image, in canvas units
+const MAX_IMAGE = 480; // largest side of a newly placed image or video, in canvas units
+/** Videos are copied into the note (user, 2026-11-29), so keep them reasonable: the bytes
+ *  travel over IPC (as JSON on Android) and through sync. */
+const MAX_VIDEO_MB = 100;
 
-/** Place images (from paste, drop or the file picker) at `p`, cascading if several. */
-export async function addImages(files: Iterable<File>, at?: Point): Promise<void> {
+/** Place images and videos (from paste, drop or the Media button) at `p`, cascading if
+ *  several. Both are stored in the note as blobs. */
+export async function addMedia(files: Iterable<File>, at?: Point): Promise<void> {
   if (!note) return;
   const n = note;
   let p = at ?? viewCenter();
   for (const file of files) {
     let blob: string;
     let size: { w: number; h: number };
+    const video = file.type.startsWith("video/");
+    if (video && file.size > MAX_VIDEO_MB * 1e6) {
+      toast(`${file.name || "That video"} is over ${MAX_VIDEO_MB} MB; link it instead`);
+      continue;
+    }
     try {
       // Read the file exactly once, right away: Android grants only short-lived access
       // to a picked photo, so a second read fails (NotReadableError).
       const bytes = new Uint8Array(await file.arrayBuffer());
-      size = await naturalSize(new Blob([bytes], { type: file.type }));
+      const data = new Blob([bytes], { type: file.type });
+      size = video ? await videoSize(data) : await naturalSize(data);
       blob = await n.addBlob(bytes);
     } catch (e) {
-      toast(`Couldn't add ${file.name || "image"}: ${e}`);
+      toast(`Couldn't add ${file.name || "that file"}: ${e}`);
       continue;
     }
     if (note !== n) return; // switched notes meanwhile
@@ -721,7 +762,7 @@ export async function addImages(files: Iterable<File>, at?: Point): Promise<void
     const id = uid();
     n.doc.transact(() => {
       const m = new Y.Map<unknown>();
-      m.set("kind", "image");
+      m.set("kind", video ? "video" : "image");
       m.set("blob", blob);
       m.set("x", Math.round(at.x));
       m.set("y", Math.round(at.y));
@@ -746,6 +787,24 @@ async function naturalSize(data: Blob): Promise<{ w: number; h: number }> {
     return { w: img.naturalWidth || 1, h: img.naturalHeight || 1 };
   } catch {
     throw new Error("not a readable image");
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+/** Pixel size of video bytes, from their metadata (decoded locally). */
+async function videoSize(data: Blob): Promise<{ w: number; h: number }> {
+  const url = URL.createObjectURL(data);
+  try {
+    const v = document.createElement("video");
+    v.preload = "metadata";
+    v.muted = true;
+    await new Promise<void>((ok, fail) => {
+      v.onloadedmetadata = () => ok();
+      v.onerror = () => fail(new Error("not a playable video"));
+      v.src = url;
+    });
+    return { w: v.videoWidth || 16, h: v.videoHeight || 9 };
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -1303,7 +1362,7 @@ surface.addEventListener("drop", (e) => {
     return;
   }
   e.preventDefault();
-  void addImages(files, toCanvas(e.clientX, e.clientY));
+  void addMedia(files, toCanvas(e.clientX, e.clientY));
 });
 
 // Trackpad/mouse: scroll pans, Ctrl+scroll (and trackpad pinch) zooms.

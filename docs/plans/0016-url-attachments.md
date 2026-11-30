@@ -100,3 +100,14 @@ sync check that a relative media file resolves on both and a missing one shows L
   --no-bundle`, isolated `XDG_DATA_HOME`, inspector on): a Wikimedia PNG and a YouTube
   thumbnail load, the youtube-nocookie player isn't blocked, and an `example.com` frame is
   refused (`frame-src`).
+- 2026-11-29: the user asked for the Image button to become **Media** and take videos
+  that behave like YouTube links. User decision: **uploaded videos are copied into the
+  note** (blobs, like images) for now; the long-term strategy for hosting as a service
+  (size limits against abuse) is a separate topic. Playback: still + ▶ like YouTube.
+  Done: Rust `media_mime` (MP4/MOV/WebM/Ogg by content; HEIF excluded), `Range` (206/416)
+  in `serve_blob`, CORS for the app's own origins only; UI `addMedia` (100 MB cap per
+  video, size from metadata), `video` items (share link styles), copy/paste across notes.
+  Gotcha (KB `tauri-2-apps.md`): WebKitGTK can't play media from a custom scheme (WebKit
+  bug 146351: error 4 even with a plain 200) and `fetch` of it failed on CORS; videos now
+  play from a `blob:` URL fetched from `mara://`. Verified: Rust tests (sniffing, ranges,
+  origins); UI test with a MediaRecorder WebM; real WebKitGTK: MP4 and WebM play and seek.

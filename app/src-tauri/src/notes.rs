@@ -308,12 +308,37 @@ pub fn image_mime(data: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Store an image in the open note (raw body = the file's bytes); returns its blob ID.
+/// Video types the canvas accepts (plan 0016), recognised by their leading bytes.
+pub fn video_mime(data: &[u8]) -> Option<&'static str> {
+    match data {
+        // ISO base media (MP4, MOV, M4V): a `ftyp` box first. HEIF images share the
+        // container; their brands are not videos.
+        [_, _, _, _, b'f', b't', b'y', b'p', brand @ ..] if brand.len() >= 4 => match &brand[..4] {
+            b"qt  " => Some("video/quicktime"),
+            b"heic" | b"heix" | b"mif1" | b"msf1" | b"avif" | b"avis" => None,
+            _ => Some("video/mp4"),
+        },
+        [0x1a, 0x45, 0xdf, 0xa3, ..] => Some("video/webm"),
+        [b'O', b'g', b'g', b'S', ..] => Some("video/ogg"),
+        _ => None,
+    }
+}
+
+/// Media the canvas shows from a note's blobs: images, and since plan 0016 videos.
+pub fn media_mime(data: &[u8]) -> Option<&'static str> {
+    image_mime(data).or_else(|| video_mime(data))
+}
+
+/// Store an image or video in the open note (raw body = the file's bytes); returns its
+/// blob ID.
 #[tauri::command]
 pub fn add_blob(state: tauri::State<'_, State>, request: Request<'_>) -> Result<String, String> {
     let data = body_bytes(request.body())?;
-    if image_mime(&data).is_none() {
-        return Err("unsupported image type (PNG, JPEG, GIF, WebP and AVIF work)".into());
+    if media_mime(&data).is_none() {
+        return Err(
+            "unsupported type (images: PNG, JPEG, GIF, WebP, AVIF; videos: MP4, MOV, WebM, Ogg)"
+                .into(),
+        );
     }
     let mut inner = state.lock();
     let open = open_note_mut(&mut inner, &request)?;
@@ -321,12 +346,28 @@ pub fn add_blob(state: tauri::State<'_, State>, request: Request<'_>) -> Result<
     Ok(id.to_hex())
 }
 
-/// Serve `mara://localhost/<note-id>/<blob-id>` (the UI's image URLs) from the open note.
-pub fn serve_blob(state: &State, path: &str) -> tauri::http::Response<Vec<u8>> {
+/// Serve `mara://localhost/<note-id>/<blob-id>` (the UI's image and video URLs) from the
+/// open note. Honours a `Range` header, which video players use to seek. The app's own
+/// page (`origin`) may also `fetch` the bytes (copying between notes; videos on Linux,
+/// whose player can't read custom schemes: WebKit bug 146351); other origins, such as a
+/// video player frame inside a note, may not.
+pub fn serve_blob(
+    state: &State,
+    path: &str,
+    range: Option<&str>,
+    origin: Option<&str>,
+) -> tauri::http::Response<Vec<u8>> {
+    let cors = origin.filter(|o| app_origin(o));
     let respond = |status: u16, mime: &str, body: Vec<u8>| {
-        tauri::http::Response::builder()
+        let mut res = tauri::http::Response::builder()
             .status(status)
-            .header("Content-Type", mime)
+            .header("Content-Type", mime);
+        if let Some(o) = cors {
+            res = res
+                .header("Access-Control-Allow-Origin", o)
+                .header("Vary", "Origin");
+        }
+        res.header("Accept-Ranges", "bytes")
             // Content-addressed: the bytes behind a URL never change.
             .header("Cache-Control", "max-age=31536000, immutable")
             .body(body)
@@ -345,11 +386,69 @@ pub fn serve_blob(state: &State, path: &str) -> tauri::http::Response<Vec<u8>> {
     };
     match open.file.blob(&blob) {
         Ok(data) => {
-            let mime = image_mime(&data).unwrap_or("application/octet-stream");
-            respond(200, mime, data)
+            let mime = media_mime(&data).unwrap_or("application/octet-stream");
+            let len = data.len();
+            match range.map(|r| byte_range(r, len)) {
+                None => respond(200, mime, data),
+                Some(Some((start, end))) => {
+                    let mut res = respond(206, mime, data[start..=end].to_vec());
+                    let value = format!("bytes {start}-{end}/{len}");
+                    res.headers_mut()
+                        .insert("Content-Range", value.parse().expect("ASCII header value"));
+                    res
+                }
+                Some(None) => {
+                    let mut res = respond(416, "text/plain", Vec::new());
+                    let value = format!("bytes */{len}");
+                    res.headers_mut()
+                        .insert("Content-Range", value.parse().expect("ASCII header value"));
+                    res
+                }
+            }
         }
         Err(_) => respond(404, "text/plain", b"no such image".to_vec()),
     }
+}
+
+/// Origins of Mara's own page: `tauri://localhost` (Linux, macOS), `http(s)://tauri.localhost`
+/// (Windows, Android) and the Vite dev server in debug builds.
+fn app_origin(origin: &str) -> bool {
+    matches!(
+        origin,
+        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+    ) || (cfg!(debug_assertions) && origin == "http://localhost:1420")
+}
+
+/// The inclusive byte range a `Range: bytes=...` header asks for in a body of `len` bytes;
+/// None when it can't be served (416). Only the first range of a list is honoured.
+fn byte_range(header: &str, len: usize) -> Option<(usize, usize)> {
+    let spec = header
+        .trim()
+        .strip_prefix("bytes=")?
+        .split(',')
+        .next()?
+        .trim();
+    let (a, b) = spec.split_once('-')?;
+    if len == 0 {
+        return None;
+    }
+    let (start, end) = if a.is_empty() {
+        // Suffix: the last N bytes.
+        let n: usize = b.parse().ok()?;
+        if n == 0 {
+            return None;
+        }
+        (len.saturating_sub(n), len - 1)
+    } else {
+        let start: usize = a.parse().ok()?;
+        let end = if b.is_empty() {
+            len - 1
+        } else {
+            b.parse::<usize>().ok()?.min(len - 1)
+        };
+        (start, end)
+    };
+    (start <= end && start < len).then_some((start, end))
 }
 
 /// Split `/<note-id>/<blob-id>` into its parts. `convertFileSrc` percent-encodes the path it
@@ -452,5 +551,50 @@ mod tests {
         assert_eq!(image_mime(b"RIFF\0\0\0\0WEBPVP8 "), Some("image/webp"));
         assert_eq!(image_mime(b"<svg xmlns="), None);
         assert_eq!(image_mime(b"hello"), None);
+    }
+
+    #[test]
+    fn video_types_sniffed_by_content() {
+        assert_eq!(
+            video_mime(b"\0\0\0\x20ftypisom\0\0\x02\0"),
+            Some("video/mp4")
+        );
+        assert_eq!(
+            video_mime(b"\0\0\0\x14ftypqt  \0\0\0\0"),
+            Some("video/quicktime")
+        );
+        assert_eq!(
+            video_mime(&[0x1a, 0x45, 0xdf, 0xa3, 0x9f]),
+            Some("video/webm")
+        );
+        assert_eq!(video_mime(b"OggS\0\x02"), Some("video/ogg"));
+        // HEIF/AVIF images use the same container; they are not videos.
+        assert_eq!(video_mime(b"\0\0\0\x18ftypheic\0\0\0\0"), None);
+        assert_eq!(video_mime(b"\0\0\0\x18ftyp"), None);
+        assert_eq!(media_mime(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
+        assert_eq!(media_mime(b"hello"), None);
+    }
+
+    #[test]
+    fn only_the_app_may_fetch_blobs() {
+        assert!(app_origin("tauri://localhost"));
+        assert!(app_origin("http://tauri.localhost"));
+        assert!(!app_origin("https://www.youtube-nocookie.com"));
+        assert!(!app_origin("null"));
+    }
+
+    #[test]
+    fn byte_ranges() {
+        assert_eq!(byte_range("bytes=0-", 10), Some((0, 9)));
+        assert_eq!(byte_range("bytes=2-5", 10), Some((2, 5)));
+        assert_eq!(byte_range("bytes=8-99", 10), Some((8, 9)));
+        assert_eq!(byte_range("bytes=-3", 10), Some((7, 9)));
+        assert_eq!(byte_range("bytes=-30", 10), Some((0, 9)));
+        assert_eq!(byte_range("bytes=0-1, 4-5", 10), Some((0, 1)));
+        assert_eq!(byte_range("bytes=10-", 10), None);
+        assert_eq!(byte_range("bytes=5-2", 10), None);
+        assert_eq!(byte_range("bytes=-0", 10), None);
+        assert_eq!(byte_range("items=0-1", 10), None);
+        assert_eq!(byte_range("bytes=0-", 0), None);
     }
 }
