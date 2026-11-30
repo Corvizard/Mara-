@@ -38,13 +38,14 @@
         <button data-tool="draw" type="button" title="Draw (D)">Draw</button>
         <button data-tool="erase" type="button" title="Erase (E)">Erase</button>
         <button id="add-media" type="button" title="Add an image or video (or paste / drop one)">Media</button>
+        <button id="record" type="button" title="Record an audio note" aria-haspopup="dialog">Record</button>
         <button id="add-link" type="button" title="Add a link: web page, video or image URL (or paste / drop one)" aria-haspopup="dialog">Link</button>
         <button id="delete-item" type="button" title="Delete selected (Delete)" disabled>Delete</button>
         <span class="sep"></span>
         <button id="undo" type="button" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
         <button id="redo" type="button" title="Redo (Ctrl+Shift+Z)" aria-label="Redo">↷</button>
         <button id="zoom" type="button" title="Zoom (Ctrl+= / Ctrl+-). Click for 100% (Ctrl+0)">100%</button>
-        <input id="media-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,video/ogg" multiple hidden />
+        <input id="media-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif,video/mp4,video/webm,video/quicktime,video/ogg,audio/mpeg,audio/mp4,audio/x-m4a,audio/aac,audio/ogg,audio/opus,audio/wav,audio/x-wav,audio/flac,audio/webm" multiple hidden />
         <span class="sep"></span>
         <span id="text-tools" class="text-only">
           <select id="font" title="Font"></select>
@@ -86,6 +87,13 @@
           <label>Height <input id="page-h" type="number" min="100" max="20000" step="1" required /></label>
           <button type="submit">Apply</button>
         </form>
+      </div>
+      <div id="record-panel" class="panel" hidden role="dialog" aria-label="Record an audio note">
+        <span class="rec-dot" aria-hidden="true"></span>
+        <span id="rec-time">0:00</span>
+        <button id="rec-start" type="button">Start recording</button>
+        <button id="rec-stop" type="button" hidden>Stop</button>
+        <button id="rec-cancel" type="button">Cancel</button>
       </div>
       <form id="link-panel" class="panel" hidden role="dialog" aria-label="Add a link">
         <input id="link-url" type="url" placeholder="Paste a link (https://…)" autocomplete="off" spellcheck="false" />

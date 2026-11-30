@@ -117,6 +117,8 @@ Close the on-screen keyboard (Escape) before tapping elsewhere, or taps land on 
 
 ## Mara-specific notes
 
+- **Microphone:** both packages declare `RECORD_AUDIO` (patched in by `scripts/android-variant.sh`); Android asks at the first recording. On the emulator grant it with `adb shell pm grant org.mara.sync android.permission.RECORD_AUDIO` (with `-no-audio` it records silence).
+
 - **Picked files are readable once:** Android grants short-lived access to a photo from the
   picker, so read its bytes once and work from those (`canvas.ts::addImages`).
 - **IPC differs from desktop:** Android always uses Tauri's `postMessage` IPC, so byte

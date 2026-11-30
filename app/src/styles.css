@@ -906,6 +906,121 @@ header {
   min-width: 0;
 }
 
+/* Audio (plan 0017): Mara's own compact player. */
+.item.audio {
+  padding: 0;
+}
+
+.audio-body {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 100%;
+  padding: 0 12px 0 8px;
+  border: 1px solid var(--line);
+  border-radius: 28px;
+  background: var(--panel);
+}
+
+.item.audio:not(.selected) .audio-body,
+#surface.multi .audio-body {
+  pointer-events: none;
+}
+
+.audio-play {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--accent);
+  color: #fff;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.audio-mid {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.audio-name {
+  overflow: hidden;
+  font-size: 12px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.audio-track {
+  height: 6px;
+  border-radius: 3px;
+  background: color-mix(in srgb, currentColor 15%, transparent);
+  cursor: pointer;
+  touch-action: none;
+}
+
+.audio-fill {
+  width: 0;
+  height: 100%;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.audio-time {
+  flex: none;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+#record-panel {
+  position: fixed;
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+#record-panel[hidden] {
+  display: none;
+}
+
+#record-panel .rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+}
+
+#record-panel.recording .rec-dot {
+  background: #e5484d;
+  animation: rec-blink 1s steps(2) infinite;
+}
+
+#rec-time {
+  min-width: 36px;
+  font-variant-numeric: tabular-nums;
+}
+
+#rec-start {
+  color: #e5484d;
+  font-weight: 600;
+}
+
+@keyframes rec-blink {
+  50% {
+    opacity: 0.25;
+  }
+}
+
 /* Custom colour popover (plan 0015), above its swatch; placed by colorpanel.ts. */
 #color-panel {
   position: fixed;
@@ -1207,6 +1322,7 @@ header {
 #tools.text-mode .ink-only,
 #tools.text-mode #add-media,
 #tools.text-mode #add-link,
+#tools.text-mode #record,
 #tools.text-mode #zoom {
   display: none;
 }

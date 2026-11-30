@@ -71,6 +71,13 @@ pub fn run() {
         // Links open in the system browser; local files are picked by path (plan 0016).
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Audio notes (plan 0017): the page asks for the microphone only when you press
+        // Start recording. WebKitGTK denies every request unless the app answers; nothing
+        // else is granted. Note frames (YouTube, Vimeo) aren't delegated the microphone.
+        .on_permission_request(|_, kind| match kind {
+            tauri::webview::PermissionKind::Microphone => tauri::webview::PermissionResponse::Allow,
+            _ => tauri::webview::PermissionResponse::Default,
+        })
         // Image and video URLs from the canvas: mara://localhost/<note>/<blob> (ADR 0009).
         .register_uri_scheme_protocol("mara", |ctx, request| {
             notes::serve_blob(

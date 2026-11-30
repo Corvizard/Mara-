@@ -315,6 +315,7 @@ pub fn video_mime(data: &[u8]) -> Option<&'static str> {
         // container; their brands are not videos.
         [_, _, _, _, b'f', b't', b'y', b'p', brand @ ..] if brand.len() >= 4 => match &brand[..4] {
             b"qt  " => Some("video/quicktime"),
+            b"M4A " | b"M4B " => Some("audio/mp4"),
             b"heic" | b"heix" | b"mif1" | b"msf1" | b"avif" | b"avis" => None,
             _ => Some("video/mp4"),
         },
@@ -324,9 +325,39 @@ pub fn video_mime(data: &[u8]) -> Option<&'static str> {
     }
 }
 
-/// Media the canvas shows from a note's blobs: images, and since plan 0016 videos.
+/// Audio types the canvas accepts (plan 0017), recognised by their leading bytes. MP4
+/// audio (M4A) and Ogg/WebM audio are told apart from video in `video_mime` or not at
+/// all: the player plays either.
+pub fn audio_mime(data: &[u8]) -> Option<&'static str> {
+    match data {
+        [b'I', b'D', b'3', ..] => Some("audio/mpeg"),
+        // An MPEG audio frame: 11 sync bits, then a valid layer.
+        [0xff, b, ..] if b & 0xe0 == 0xe0 && b & 0x06 != 0 => Some("audio/mpeg"),
+        [b'f', b'L', b'a', b'C', ..] => Some("audio/flac"),
+        [
+            b'R',
+            b'I',
+            b'F',
+            b'F',
+            _,
+            _,
+            _,
+            _,
+            b'W',
+            b'A',
+            b'V',
+            b'E',
+            ..,
+        ] => Some("audio/wav"),
+        _ => None,
+    }
+}
+
+/// Media the canvas shows from a note's blobs: images, videos (plan 0016), audio (0017).
 pub fn media_mime(data: &[u8]) -> Option<&'static str> {
-    image_mime(data).or_else(|| video_mime(data))
+    image_mime(data)
+        .or_else(|| video_mime(data))
+        .or_else(|| audio_mime(data))
 }
 
 /// Store an image or video in the open note (raw body = the file's bytes); returns its
@@ -336,7 +367,8 @@ pub fn add_blob(state: tauri::State<'_, State>, request: Request<'_>) -> Result<
     let data = body_bytes(request.body())?;
     if media_mime(&data).is_none() {
         return Err(
-            "unsupported type (images: PNG, JPEG, GIF, WebP, AVIF; videos: MP4, MOV, WebM, Ogg)"
+            "unsupported type (images: PNG, JPEG, GIF, WebP, AVIF; videos: MP4, MOV, WebM, \
+             Ogg; audio: MP3, M4A, FLAC, WAV, Ogg, WebM)"
                 .into(),
         );
     }
@@ -573,6 +605,19 @@ mod tests {
         assert_eq!(video_mime(b"\0\0\0\x18ftyp"), None);
         assert_eq!(media_mime(b"\x89PNG\r\n\x1a\n"), Some("image/png"));
         assert_eq!(media_mime(b"hello"), None);
+    }
+
+    #[test]
+    fn audio_types_sniffed_by_content() {
+        assert_eq!(audio_mime(b"ID3\x04\0\0"), Some("audio/mpeg"));
+        assert_eq!(audio_mime(&[0xff, 0xfb, 0x90, 0x64]), Some("audio/mpeg"));
+        assert_eq!(audio_mime(b"fLaC\0\0\0\x22"), Some("audio/flac"));
+        assert_eq!(audio_mime(b"RIFF\x24\0\0\0WAVEfmt "), Some("audio/wav"));
+        assert_eq!(video_mime(b"\0\0\0\x20ftypM4A \0\0\0\0"), Some("audio/mp4"));
+        // JPEG starts with 0xff 0xd8: not an MPEG frame.
+        assert_eq!(audio_mime(&[0xff, 0xd8, 0xff, 0xe0]), None);
+        assert_eq!(media_mime(&[0xff, 0xd8, 0xff, 0xe0]), Some("image/jpeg"));
+        assert_eq!(audio_mime(b"RIFF\0\0\0\0WEBPVP8 "), None);
     }
 
     #[test]

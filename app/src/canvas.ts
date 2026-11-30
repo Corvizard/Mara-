@@ -24,6 +24,7 @@ import { editingId, showText, startEditing, stopEditing } from "./textbox";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
 import { openUrl } from "@tauri-apps/plugin-opener";
+import { showAudio } from "./audio";
 import { defaultSize, parseLink, showLink, showVideo } from "./links";
 import { tools } from "./tools";
 
@@ -287,6 +288,14 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     el.append(body, open, handle, rotate);
     return { el, unbind: () => {} };
   }
+  if (m.get("kind") === "audio") {
+    // Audio (plan 0017): Mara's own compact player; width resizes, height is fixed.
+    el.classList.add("audio");
+    const body = document.createElement("div");
+    body.className = "audio-body";
+    el.append(body, handle, rotate);
+    return { el, unbind: playFromNote(m, body, (src) => showAudio(body, src, (m.get("name") as string) || "Audio", m.get("dur") as number | undefined)) };
+  }
   if (m.get("kind") === "video") {
     // A video file in the note (plan 0016): a still with a play button, like a YouTube
     // link; it shares the link styles and click rules.
@@ -295,28 +304,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     const body = document.createElement("div");
     body.className = "link-body";
     el.append(body, handle, rotate);
-    // Played from a blob: URL, not mara://: WebKitGTK's media player can't read custom
-    // schemes (WebKit bug 146351). One path on every platform.
-    let local = "";
-    let gone = false;
-    void fetch(note!.blobUrl(m.get("blob") as string))
-      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
-      .then((b) => {
-        if (gone) return;
-        local = URL.createObjectURL(b);
-        showVideo(body, local);
-      })
-      .catch(() => {
-        body.textContent = "Video unavailable";
-        body.classList.add("link-missing");
-      });
-    return {
-      el,
-      unbind: () => {
-        gone = true;
-        if (local) URL.revokeObjectURL(local);
-      },
-    };
+    return { el, unbind: playFromNote(m, body, (src) => showVideo(body, src)) };
   }
   if (m.get("kind") === "image") {
     handle.title = "Resize (Shift: stretch freely)";
@@ -343,6 +331,29 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
   bend.title = "Bend (Shift: 15° steps)";
   el.append(body, arc, handle, rotate, bend);
   return { el, unbind: () => (editingId() === id ? stopEditing() : undefined) };
+}
+
+/** Show a video or audio blob of the note with `show(url)`. Played from a blob: URL, not
+ *  mara://: WebKitGTK's media player can't read custom schemes (WebKit bug 146351); one
+ *  path on every platform. Returns the unbind function (frees the copy). */
+function playFromNote(m: Item, body: HTMLElement, show: (src: string) => void): () => void {
+  let local = "";
+  let gone = false;
+  void fetch(note!.blobUrl(m.get("blob") as string))
+    .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+    .then((b) => {
+      if (gone) return;
+      local = URL.createObjectURL(b);
+      show(local);
+    })
+    .catch(() => {
+      body.textContent = "Media unavailable";
+      body.classList.add("link-missing");
+    });
+  return () => {
+    gone = true;
+    if (local) URL.revokeObjectURL(local);
+  };
 }
 
 /** What each static text view shows, so render() redraws only changed boxes. */
@@ -655,6 +666,9 @@ export interface NewItem {
   blob?: string;
   /** Links (plan 0016): the URL. */
   url?: string;
+  /** Audio (plan 0017): its label, and a recording's length in seconds. */
+  name?: string;
+  dur?: number;
 }
 
 export const currentNote = (): NoteDoc | null => note;
@@ -679,7 +693,9 @@ export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: S
         r: rotationOf(m),
         text: kind === "text" ? (m.get("text") as Y.Text).toString() : undefined,
         style: kind === "text" ? styleOf(m) : undefined,
-        blob: kind === "image" || kind === "video" ? (m.get("blob") as string) : undefined,
+        blob: kind === "image" || kind === "video" || kind === "audio" ? (m.get("blob") as string) : undefined,
+        name: kind === "audio" ? (m.get("name") as string | undefined) : undefined,
+        dur: kind === "audio" ? (m.get("dur") as number | undefined) : undefined,
         url: kind === "link" ? (m.get("url") as string) : undefined,
       };
     });
@@ -721,10 +737,12 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
       m.set("x", Math.round(it.x + d.x));
       m.set("y", Math.round(it.y + d.y));
       m.set("w", Math.round(it.w));
-      if (it.kind === "image" || it.kind === "video") {
+      if (it.kind === "image" || it.kind === "video" || it.kind === "audio") {
         m.set("h", Math.round(it.h));
         m.set("blob", it.blob);
       }
+      if (it.kind === "audio" && it.name) m.set("name", it.name);
+      if (it.kind === "audio" && it.dur) m.set("dur", it.dur);
       if (it.kind === "link") {
         m.set("h", Math.round(it.h));
         m.set("url", it.url);
@@ -776,10 +794,13 @@ const MAX_IMAGE = 480; // largest side of a newly placed image or video, in canv
 /** Videos are copied into the note (user, 2026-11-29), so keep them reasonable: the bytes
  *  travel over IPC (as JSON on Android) and through sync. */
 const MAX_VIDEO_MB = 100;
+/** Size of a new audio player, in canvas units. */
+const AUDIO_W = 300;
+const AUDIO_H = 56;
 
 /** Place images and videos (from paste, drop or the Media button) at `p`, cascading if
  *  several. Both are stored in the note as blobs. */
-export async function addMedia(files: Iterable<File>, at?: Point): Promise<void> {
+export async function addMedia(files: Iterable<File>, at?: Point, seconds?: number): Promise<void> {
   if (!note) return;
   const n = note;
   let p = at ?? viewCenter();
@@ -787,8 +808,9 @@ export async function addMedia(files: Iterable<File>, at?: Point): Promise<void>
     let blob: string;
     let size: { w: number; h: number };
     const video = file.type.startsWith("video/");
-    if (video && file.size > MAX_VIDEO_MB * 1e6) {
-      toast(`${file.name || "That video"} is over ${MAX_VIDEO_MB} MB; link it instead`);
+    const audio = file.type.startsWith("audio/");
+    if ((video || audio) && file.size > MAX_VIDEO_MB * 1e6) {
+      toast(`${file.name || "That file"} is over ${MAX_VIDEO_MB} MB; link it instead`);
       continue;
     }
     try {
@@ -796,14 +818,14 @@ export async function addMedia(files: Iterable<File>, at?: Point): Promise<void>
       // to a picked photo, so a second read fails (NotReadableError).
       const bytes = new Uint8Array(await file.arrayBuffer());
       const data = new Blob([bytes], { type: file.type });
-      size = video ? await videoSize(data) : await naturalSize(data);
+      size = audio ? { w: AUDIO_W, h: AUDIO_H } : video ? await videoSize(data) : await naturalSize(data);
       blob = await n.addBlob(bytes);
     } catch (e) {
       toast(`Couldn't add ${file.name || "that file"}: ${e}`);
       continue;
     }
     if (note !== n) return; // switched notes meanwhile
-    let scale = Math.min(1, MAX_IMAGE / Math.max(size.w, size.h));
+    let scale = audio ? 1 : Math.min(1, MAX_IMAGE / Math.max(size.w, size.h));
     if (page) scale = Math.min(scale, page.w / size.w, page.h / size.h);
     const w = Math.max(1, Math.round(size.w * scale));
     const h = Math.max(1, Math.round(size.h * scale));
@@ -811,8 +833,11 @@ export async function addMedia(files: Iterable<File>, at?: Point): Promise<void>
     const id = uid();
     n.doc.transact(() => {
       const m = new Y.Map<unknown>();
-      m.set("kind", video ? "video" : "image");
+      m.set("kind", audio ? "audio" : video ? "video" : "image");
       m.set("blob", blob);
+      if (audio) m.set("name", file.name.replace(/\.[^.]+$/, "") || "Audio");
+      // A recording's length (its file doesn't say); players fall back to it.
+      if (audio && seconds) m.set("dur", Math.round(seconds * 10) / 10);
       m.set("x", Math.round(at.x));
       m.set("y", Math.round(at.y));
       m.set("w", w);
@@ -1176,7 +1201,11 @@ surface.addEventListener("pointerdown", (e) => {
     }
   }
   // A selected link's own controls (play, video controls, its URL text) work as usual.
-  if (target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open") && !surface.classList.contains("multi")) return;
+  if (
+    target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open, .item.audio.selected :is(button, .audio-track)") &&
+    !surface.classList.contains("multi")
+  )
+    return;
 
   surface.setPointerCapture(e.pointerId);
   if (e.button === 1 || spaceHeld) {

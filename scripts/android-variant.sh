@@ -13,6 +13,7 @@
 # is applied here, idempotently, never by hand:
 #   - mara-sync: release builds may use http:// (home servers; user decision 2026-11-27).
 #   - mara: release builds drop the INTERNET permission, so Android enforces "no network".
+#   - both: RECORD_AUDIO (+ MODIFY_AUDIO_SETTINGS) for audio notes (plan 0017).
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
@@ -56,6 +57,14 @@ prepare() {
     # mara-sync: allow cleartext in release too (debug already allows it).
     sed -i 's/manifestPlaceholders\["usesCleartextTraffic"\] = "false"/manifestPlaceholders["usesCleartextTraffic"] = "true"/' \
         "$gen/android-sync/app/build.gradle.kts"
+
+    # Both: the microphone, for audio notes (plan 0017). Android asks the user at the first
+    # recording (wry requests it when the page does).
+    for m in "$gen/android/app/src/main/AndroidManifest.xml" "$gen/android-sync/app/src/main/AndroidManifest.xml"; do
+        grep -q 'android.permission.RECORD_AUDIO' "$m" \
+            || sed -i 's|\(<uses-permission android:name="android.permission.INTERNET" />\)|\1\n    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />|' "$m"
+        grep -q 'android.permission.RECORD_AUDIO' "$m" || fail "couldn't add RECORD_AUDIO to $m"
+    done
 
     # mara: a release-only manifest that removes INTERNET; Gradle merges it into release
     # builds only, so debug builds still reach the dev server.

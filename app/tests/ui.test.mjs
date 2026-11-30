@@ -87,7 +87,9 @@ function rust(cmd, args, headers) {
       const data = Buffer.from(args);
       const isPng = data[0] === 0x89 && data.subarray(1, 4).toString("latin1") === "PNG";
       const isWebm = data.subarray(0, 4).equals(Buffer.from([0x1a, 0x45, 0xdf, 0xa3]));
-      if (!isPng && !isWebm) throw new Error("unsupported type");
+      const isWav = data.subarray(0, 4).toString("latin1") === "RIFF" && data.subarray(8, 12).toString("latin1") === "WAVE";
+      const isOgg = data.subarray(0, 4).toString("latin1") === "OggS";
+      if (!isPng && !isWebm && !isWav && !isOgg) throw new Error("unsupported type");
       const id = createHash("sha256").update(data).digest("hex");
       blobs.set(`${openId}/${id}`, data);
       return id;
@@ -104,7 +106,8 @@ function rust(cmd, args, headers) {
 }
 
 const server = await preview({ root: appDir, preview: { port: 4317, strictPort: true }, logLevel: "error" });
-const browser = await chromium.launch();
+// A fake microphone, so recording can be tested (plan 0017).
+const browser = await chromium.launch({ args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream"] });
 const problems = [];
 
 /** A page wired to the stand-in Rust side (all pages share the same notes). */
@@ -116,7 +119,8 @@ async function openPage(options) {
   await p.route("**/__mara/**", (route) => {
     const key = decodeURIComponent(new URL(route.request().url()).pathname.replace("/__mara/", ""));
     const data = blobs.get(key);
-    const type = data && data[0] === 0x1a ? "video/webm" : "image/png";
+    const head = data?.subarray(0, 4).toString("latin1");
+    const type = !data ? "" : data[0] === 0x1a ? "video/webm" : head === "RIFF" ? "audio/wav" : head === "OggS" ? "audio/ogg" : "image/png";
     return data ? route.fulfill({ body: data, contentType: type }) : route.fulfill({ status: 404 });
   });
   await p.exposeFunction("__rust", (cmd, args, headers) => rust(cmd, args, headers));
@@ -1220,6 +1224,56 @@ await settle();
       await page.waitForFunction(() => document.querySelector(".item.video video").controls);
       check("play starts it with controls", await page.evaluate(() => !document.querySelector(".item.video video").paused || document.querySelector(".item.video video").ended));
       await page.keyboard.press("Escape");
+    }
+
+    // Audio (plan 0017): an uploaded WAV, then a recording from the (fake) microphone.
+    {
+      const rate = 8000;
+      const samples = rate / 2;
+      const wav = Buffer.alloc(44 + samples * 2);
+      wav.write("RIFF", 0, "latin1");
+      wav.writeUInt32LE(36 + samples * 2, 4);
+      wav.write("WAVEfmt ", 8, "latin1");
+      wav.writeUInt32LE(16, 16);
+      wav.writeUInt16LE(1, 20);
+      wav.writeUInt16LE(1, 22);
+      wav.writeUInt32LE(rate, 24);
+      wav.writeUInt32LE(rate * 2, 28);
+      wav.writeUInt16LE(2, 32);
+      wav.writeUInt16LE(16, 34);
+      wav.write("data", 36, "latin1");
+      wav.writeUInt32LE(samples * 2, 40);
+      for (let i = 0; i < samples; i++) wav.writeInt16LE(Math.round(8000 * Math.sin(i / 4)), 44 + i * 2);
+      await page.setInputFiles("#media-input", { name: "tone.wav", mimeType: "audio/wav", buffer: wav });
+      await page.waitForSelector(".item.audio .audio-play");
+      const aud = () => itemsOf(cur()).filter((m) => m.get("kind") === "audio");
+      check("an uploaded audio file becomes a player named after it", aud().length === 1 && aud()[0].get("name") === "tone");
+      await page.waitForFunction(() => document.querySelector(".item.audio .audio-time")?.textContent === "0:00");
+      await page.locator(".item.audio").click({ position: { x: 150, y: 4 } });
+      await page.locator(".item.audio .audio-play").click();
+      await page.waitForFunction(() => document.querySelector(".item.audio .audio-play")?.textContent === "❚❚");
+      check("play plays it", true);
+      await page.waitForFunction(() => document.querySelector(".item.audio .audio-play")?.textContent === "▶", null, { timeout: 5000 });
+      check("…to the end", true);
+      await page.keyboard.press("Escape");
+
+      await page.click("#record");
+      check("Record opens a popover, not recording yet", (await page.isVisible("#record-panel")) && !(await page.$("#record-panel.recording")));
+      await page.click("#rec-start");
+      await page.waitForSelector("#record-panel.recording");
+      await page.waitForTimeout(1300);
+      check("the timer runs while recording", (await page.textContent("#rec-time")) !== "0:00");
+      await page.click("#rec-stop");
+      await page.waitForFunction(() => document.querySelectorAll(".item.audio").length === 2);
+      check("Stop adds the recording as an audio note", aud().some((m) => m.get("name").startsWith("Recording")) && !(await page.isVisible("#record-panel")));
+      await page.waitForFunction(() => document.querySelectorAll(".item.audio .audio-time")[1]?.textContent === "0:01");
+      check("…and shows its length", true);
+      await page.click("#record");
+      await page.click("#rec-start");
+      await page.waitForSelector("#record-panel.recording");
+      await page.click("#rec-cancel");
+      await settle();
+      check("Cancel discards a recording", aud().length === 2);
     }
 
     // Offline: the card; back online: the image.

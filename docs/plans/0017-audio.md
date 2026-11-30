@@ -1,6 +1,6 @@
 # Plan: audio notes (record, and audio in Media)
 
-- status: approved
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -40,10 +40,10 @@ Media button. Both are stored in the note like videos (user's choice for media, 
 
 ## Steps
 
-- [ ] 1. Audio upload: Rust sniffing + tests; `audio` items with the in-app player; UI tests.
-- [ ] 2. Recording: Record popover, `MediaRecorder`; Linux permission (Tauri hook or wry);
+- [x] 1. Audio upload: Rust sniffing + tests; `audio` items with the in-app player; UI tests.
+- [x] 2. Recording: Record popover, `MediaRecorder`; Linux permission (Tauri hook or wry);
       Android `RECORD_AUDIO`; UI test with a fake microphone (Chromium flag).
-- [ ] 3. Real checks: WebKitGTK record/playback, Android emulator (emulator mic), docs.
+- [x] 3. Real checks: WebKitGTK record/playback, Android emulator (emulator mic), docs.
 
 ## Verification
 
@@ -60,3 +60,16 @@ Media button. Both are stored in the note like videos (user's choice for media, 
 
 - 2026-11-29: drafted from the user's request; waiting for approval.
 - 2026-11-29: approved by the user; recording starts on a second press inside the popover ("press twice").
+- 2026-11-29: done. Audio sniffing (MP3, M4A, FLAC, WAV; Ogg/WebM as before) with tests;
+  `audio` items with Mara's player; Record popover (press twice). Tauri 2.12 has
+  `Builder::on_permission_request`: microphone allowed, nothing else (WebKitGTK denied it
+  before). Android: `RECORD_AUDIO` + `MODIFY_AUDIO_SETTINGS` patched in by
+  `scripts/android-variant.sh`. Format: started with MediaRecorder; WebKitGTK's WebM
+  misreported its length (0.41 s for 2 s) and couldn't seek, its Ogg refused to start, so
+  recordings are WAV via Web Audio (ADR 0020). Found on Android: `fetch` of `mara:` was
+  blocked by the CSP (no `connect-src`), breaking audio/video and cross-note image copies
+  in every CSP-enforcing build; fixed (commit "fix(csp)"). Verified: Rust tests; UI tests
+  (upload WAV → play to the end; record with Chromium's fake mic → length shown; cancel);
+  real WebKitGTK (dev): record 2 s from the microphone, length right, seek to 75 %, plays;
+  Linux release: video plays, no CSP violations; Android emulator: record → play.
+  Not verified: Windows (WebView2 prompt).

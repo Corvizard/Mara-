@@ -1,6 +1,7 @@
 // Ways to add media (images, videos) and links besides dropping them on the canvas:
 // paste and the toolbar buttons. The Link button opens a small popover above it (no
 // dialog window).
+import { initRecorder } from "./audio";
 import { addLink, addMedia } from "./canvas";
 import { $ } from "./dom";
 
@@ -12,6 +13,8 @@ export function initImages(): void {
     input.value = ""; // so picking the same file again still fires
     if (files.length) void addMedia(files);
   });
+
+  initRecorder((file, seconds) => void addMedia([file], undefined, seconds));
 
   const button = $("add-link");
   const panel = $<HTMLFormElement>("link-panel");
@@ -45,7 +48,7 @@ export function initImages(): void {
 
   // Ctrl+V with image or video data on the clipboard. Plain text pastes go to the text box as usual.
   window.addEventListener("paste", (e) => {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => /^(image|video)\//.test(f.type));
+    const files = [...(e.clipboardData?.files ?? [])].filter((f) => /^(image|video|audio)\//.test(f.type));
     if (!files.length) return;
     e.preventDefault();
     void addMedia(files);
