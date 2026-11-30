@@ -60,7 +60,7 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Next step: `docs/plans/0016-url-attachments.md` step 1 after the dependency OK.
 - Pointers: `app/src/colorpanel.ts`; `app/src/canvas.ts` `startTurn`/`previewTurn` and gesture `turn`; `app/src/ink.ts` `rotateStrokes`.
 - KB: nothing transferable.
-- Later topic (user, 2026-11-29): a hosting-as-a-service strategy kept separate from the core app (size limits, abuse by people piling up data). Pending discussion (user paused it 2026-11-29, wants a dialogue first): Markdown-style formatting inside one text box (inline, lists, indentation), not enforced across the note. Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
+- Later topic (user, 2026-11-29): a hosting-as-a-service strategy kept separate from the core app (size limits, abuse by people piling up data). New plans 2026-11-29 (drafts, awaiting approval + dependencies): `docs/plans/0017-audio.md` (record audio, audio in Media) and `docs/plans/0018-markdown-text.md` (Markdown per text box, live styling; user's answers recorded there). Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
 
 ### 2026-11-29 (after the power cut): Claude Code / claude-opus-5-5
 

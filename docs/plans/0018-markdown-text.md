@@ -1,0 +1,80 @@
+# Plan: Markdown inside a text box (live styling, markers kept)
+
+- status: draft
+- owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
+
+## Goal
+
+The user (2026-11-29, for 1.0): a single text box follows standard Markdown (inline styles,
+headings, lists with indentation, checklists, quotes, code blocks, rules, tables), so one
+box can be a word-processor-like document, while other boxes stay independent. Not
+enforced across the note: each box is its own document.
+
+## User decisions (2026-11-29)
+
+- **Live styling, markers kept** (like Obsidian's source mode): `**bold**` shows bold
+  with dimmed `**`; nothing jumps while typing.
+- **Enter is a newline** (never "submit"); in a list it continues the list, on an empty
+  item it ends it. Tab / Shift+Tab indent and outdent list items.
+- **Features:** inline (bold, italic, strikethrough, inline code, links), structure
+  (headings, bullet/numbered lists, indentation, quotes), checklists (`- [ ]`, click to
+  tick), blocks (code blocks, horizontal rules, tables).
+- **Stored as Markdown text** in the existing `Y.Text` (no migration; copies out as
+  Markdown; merges per character).
+- **Toolbar:** with words selected while typing, B/I/U and Ctrl+B/I/U wrap them in
+  Markdown (`**`, `*`, and `<u>` for underline, Markdown has none); with the box selected
+  (not typing), they style the whole box as today. Font, size, colour stay whole-box.
+
+## Context and constraints
+
+- Builds: **mara** and **mara-sync** (shared UI). No Rust or sync changes.
+- Text boxes are `<textarea>`s bound to `Y.Text` (`text.ts`); whole-box styles (ADR 0015),
+  arcs (ADR 0017), autosize, focus rules and many UI tests rely on the textarea.
+- Undo: Mara has one `Y.UndoManager` per note; typing must stay in it (one step per
+  typing burst, `endStep` on leaving the box).
+
+## Approach
+
+- **Editor: CodeMirror 6** (`@codemirror/state`, `view`, `commands`, `language`,
+  `lang-markdown` with GFM: tables, strikethrough, task lists) bound to the box's `Y.Text`
+  by **`y-codemirror.next`** using the note's own undo manager. All MIT. (Dependencies:
+  need the user's OK; size to be measured, expected a few hundred KB unminified.)
+- **Only the box being typed in has an editor.** Other boxes render the same Markdown
+  statically: the same Lezer parse and the same CSS classes, so a box looks identical
+  with and without its editor (markers kept and dimmed in both). One editor at a time
+  keeps notes with many boxes fast.
+- Checkbox clicks in a static box toggle `[ ]`/`[x]` in the `Y.Text` (one undo step).
+- Links: Ctrl/Cmd+click opens them (with the opener plugin, plan 0016); a plain click
+  edits.
+- Bent boxes (ADR 0017) draw the text without Markdown markers.
+- Whole-box styles become the editor's base font, size, colour and alignment.
+
+## Steps
+
+- [ ] 1. Dependencies (on approval); a Markdown renderer for static boxes (parser +
+      classes) and its CSS; ADR 0019.
+- [ ] 2. Editor on focus: CodeMirror bound to `Y.Text` and the note's undo; Enter/list
+      continuation, Tab indent; autosize; focus and blur rules carried over (empty box
+      dropped, `endStep`).
+- [ ] 3. Toolbar and shortcuts: inline B/I/U on a selection, whole-box otherwise;
+      checklists clickable; links; arcs without markers.
+- [ ] 4. Port the UI tests from `textarea` to the new boxes; new tests per feature;
+      real WebKitGTK and Android checks (IME/keyboard on Android, selection handles);
+      docs.
+
+## Verification
+
+`just check` (ported + new UI tests); real WebKitGTK: typing, lists, Tab, checklists,
+undo; Android emulator: on-screen keyboard typing, Enter, selection; a note with 100
+boxes stays responsive (measure open time).
+
+## Risks and open questions
+
+1. **Dependencies:** CodeMirror 6 packages + `y-codemirror.next` (MIT). OK?
+2. Android on-screen keyboards with CodeMirror: generally good, but needs the emulator
+   check (step 4).
+3. Underline isn't Markdown: `<u>…</u>` is the common convention. OK?
+
+## Log
+
+- 2026-11-29: drafted from the user's answers; waiting for approval.
