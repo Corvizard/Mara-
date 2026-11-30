@@ -564,9 +564,18 @@ header {
   text-decoration: underline;
 }
 
-.text-body .md-mark,
-.text-body .md-url {
+.text-body .md-mark {
   opacity: 0.45;
+}
+
+/* Live preview (user, 2026-11-30): markup hidden away from the caret; a line holding only
+   markup (a code fence) keeps its height. */
+.text-body .md-hide {
+  display: none;
+}
+
+.text-body .md-line {
+  min-height: 1lh;
 }
 
 .text-body .md-listmark {

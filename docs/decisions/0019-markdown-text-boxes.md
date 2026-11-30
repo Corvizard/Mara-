@@ -1,4 +1,4 @@
-# 0019: Text boxes hold Markdown, styled live with the markers kept
+# 0019: Text boxes hold Markdown, shown as a live preview
 
 - Date: 2026-11-29
 - Status: accepted
@@ -18,8 +18,12 @@ is its own document. A `<textarea>` can't style parts of its text.
 - **A box's `Y.Text` holds Markdown** (CommonMark + GitHub tables, strikethrough, task
   lists, autolinks). No migration: old boxes are already valid Markdown. Underline, which
   Markdown lacks, is `<u>…</u>`.
-- **Live styling with the markers kept** (like Obsidian's source mode): `**bold**` shows
-  bold with dimmed `**`. Enter is a newline and continues or ends a list; Tab/Shift+Tab
+- **Live preview** (like Obsidian's): markup that only marks formatting (`**`, `*`, `~~`,
+  backticks, `#`, `>`, `<u>`, a link's `(url)`, code fences) is hidden except on the line
+  the caret or a selection is on, where it shows dimmed; outside the editor it is all
+  hidden. List bullets, checkboxes and table pipes stay visible. Changed 2026-11-30 from
+  "markers kept" after the user tried it on Windows (they wanted the symbols out of the
+  way); the stored text is unchanged. Enter is a newline and continues or ends a list; Tab/Shift+Tab
   nest list items (4 spaces).
 - **One editor at a time.** Boxes not being typed in are rendered statically
   (`markdown.ts`: Lezer parse → line classes + marked ranges, built with `textContent`,

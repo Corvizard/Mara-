@@ -97,3 +97,11 @@ boxes stays responsive (measure open time).
   tests, Android's input path didn't. Enter now falls back to `insertNewlineAndIndent`.
   After the fix on Android: new lines, list continuation, Enter on an empty item ends the
   list, `**bold**` styled with dimmed markers (screenshot checked).
+- 2026-11-30: the user tried 0.3.0 on Windows: formatting worked but the symbols stayed
+  visible; they chose **live preview** (symbols hidden except on the caret's line).
+  `markdown.ts` marks markup `md-hide` (with the space after `#`/`>`; a link's URL but not
+  a bare one); the editor replaces those ranges on lines without the caret or a selection
+  (re-decorated on selection changes), the static view hides them with CSS. Empty-looking
+  lines keep `min-height: 1lh` (`1.4em` made headings 2.9 px taller). Verified: UI tests
+  (hidden away from the caret, shown on its line, no jump when leaving); real WebKitGTK:
+  typing line shows its markup, after leaving "Heading with bold and under" at heading size.

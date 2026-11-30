@@ -1,7 +1,8 @@
-// Markdown inside a text box (plan 0018, ADR 0019): live styling with the markers kept.
-// One function turns a box's text into line classes and marked ranges; the editor
-// (textbox.ts) and the static view of every other box both use it, so a box looks the
-// same whether or not you are typing in it.
+// Markdown inside a text box (plan 0018, ADR 0019): live preview. One function turns a
+// box's text into line classes and marked ranges; the editor (editor.ts) and the static
+// view of every other box both use it. Markup that only marks formatting (`md-hide`:
+// `**`, `#`, `>`, a link's URL...) is hidden, except on the line being typed on
+// (user, 2026-11-30); list bullets, checkboxes and table pipes stay visible.
 import type { Tree } from "@lezer/common";
 import { GFM, parser as commonmark } from "@lezer/markdown";
 
@@ -9,7 +10,8 @@ import { GFM, parser as commonmark } from "@lezer/markdown";
  *  styles with this same parser, so both views always agree. */
 const parser = commonmark.configure(GFM);
 
-/** Inline nodes → a class on their text. Markers get `md-mark` (dimmed, still there). */
+/** Inline nodes → a class on their text. `md-hide`: markup hidden in the preview;
+ *  `md-mark`: markup that stays, dimmed. */
 const MARK: Record<string, string> = {
   Emphasis: "md-em",
   StrongEmphasis: "md-strong",
@@ -18,18 +20,22 @@ const MARK: Record<string, string> = {
   Link: "md-link",
   Autolink: "md-link",
   URL: "md-url",
-  HeaderMark: "md-mark",
-  EmphasisMark: "md-mark",
-  StrikethroughMark: "md-mark",
-  CodeMark: "md-mark",
-  CodeInfo: "md-mark",
-  LinkMark: "md-mark",
-  QuoteMark: "md-mark",
+  HeaderMark: "md-hide",
+  EmphasisMark: "md-hide",
+  StrikethroughMark: "md-hide",
+  CodeMark: "md-hide",
+  CodeInfo: "md-hide",
+  LinkMark: "md-hide",
+  LinkTitle: "md-hide",
+  QuoteMark: "md-hide",
+  HTMLTag: "md-hide",
   TableDelimiter: "md-mark",
-  HTMLTag: "md-mark",
   ListMark: "md-listmark",
   TaskMarker: "md-task",
 };
+
+/** Hidden markers that take the space after them along (`# `, `> `). */
+const WITH_SPACE = new Set(["HeaderMark", "QuoteMark"]);
 
 /** Block nodes → a class on every line they span. */
 const LINE: Record<string, string> = {
@@ -86,8 +92,12 @@ export function styleMarkdown(text: string, tree: Tree = parseMarkdown(text)): S
     enter: (n) => {
       const l = LINE[n.name];
       if (l) for (let k = lineAt(n.from); k <= lineAt(Math.max(n.from, n.to - 1)); k++) lines[k].push(l);
-      const m = MARK[n.name];
-      if (m && n.to > n.from) marks.push({ from: n.from, to: n.to, cls: m });
+      let m = MARK[n.name];
+      // A link's own URL is markup ([text](url)); a bare URL is the content.
+      if (n.name === "URL" && n.node.parent?.name === "Link") m = "md-hide";
+      if (!m || n.to <= n.from) return;
+      const to = WITH_SPACE.has(n.name) && text[n.to] === " " ? n.to + 1 : n.to;
+      marks.push({ from: n.from, to, cls: m });
     },
   });
   // Markdown has no underline; <u>…</u> is the common convention (user, 2026-11-29).
@@ -146,7 +156,7 @@ export function renderMarkdown(el: HTMLElement, text: string): void {
 /** The text without its Markdown markers (for text bent on an arc). */
 export function plainMarkdown(text: string): string {
   const cut = styleMarkdown(text)
-    .marks.filter((m) => m.cls === "md-mark")
+    .marks.filter((m) => m.cls === "md-hide")
     .sort((a, b) => a.from - b.from);
   let out = "";
   let pos = 0;

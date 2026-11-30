@@ -17,7 +17,18 @@ function decorations(view: EditorView): DecorationSet {
   for (let k = 0; k < lines.length; k++) {
     if (lines[k].length) ranges.push(Decoration.line({ class: lines[k].join(" ") }).range(view.state.doc.line(k + 1).from));
   }
+  // Live preview: markup shows (dimmed) only on the lines the caret or a selection is on.
+  const doc = view.state.doc;
+  const active = new Set<number>();
+  for (const r of view.state.selection.ranges) {
+    for (let k = doc.lineAt(r.from).number; k <= doc.lineAt(r.to).number; k++) active.add(k);
+  }
   for (const m of marks) {
+    if (m.cls === "md-hide") {
+      if (active.has(doc.lineAt(m.from).number)) ranges.push(Decoration.mark({ class: "md-mark" }).range(m.from, m.to));
+      else ranges.push(Decoration.replace({}).range(m.from, m.to));
+      continue;
+    }
     const attributes = m.cls === "md-task" ? { "data-pos": String(m.from) } : undefined;
     ranges.push(Decoration.mark({ class: m.cls, attributes }).range(m.from, m.to));
   }
@@ -32,7 +43,7 @@ const styling = ViewPlugin.fromClass(
       this.decorations = decorations(view);
     }
     update(u: ViewUpdate): void {
-      if (u.docChanged) this.decorations = decorations(u.view);
+      if (u.docChanged || u.selectionSet || u.focusChanged) this.decorations = decorations(u.view);
     }
   },
   { decorations: (v) => v.decorations },

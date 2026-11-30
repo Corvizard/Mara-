@@ -1454,11 +1454,20 @@ await settle();
       JSON.stringify(valueOf()),
     );
     const live = await box().evaluate((el) => ({
-      h1: !!el.querySelector(".cm-line.md-h1"),
+      h1: el.querySelector(".cm-line.md-h1")?.textContent,
       strong: el.querySelector(".md-strong")?.textContent,
-      marks: el.querySelectorAll(".md-mark").length,
     }));
-    check("the editor styles it, markers kept", live.h1 && live.strong === "**bold**" && live.marks >= 5, JSON.stringify(live));
+    check("live preview: away from the caret the markup is hidden", live.h1 === "Plan" && live.strong === "bold", JSON.stringify(live));
+    await page.keyboard.press("Control+Home");
+    await page.keyboard.press("ArrowDown"); // the caret on the "Some **bold**…" line
+    await settle();
+    const here = await box().evaluate((el) => ({
+      strong: el.querySelector(".md-strong")?.textContent,
+      h1: el.querySelector(".cm-line.md-h1")?.textContent,
+    }));
+    check("…and shown on the caret's line", here.strong === "**bold**" && here.h1 === "Plan", JSON.stringify(here));
+    await page.keyboard.press("Control+End");
+    await settle();
     const editingH = (await box().boundingBox()).height;
     await page.keyboard.press("Escape");
     await settle();
