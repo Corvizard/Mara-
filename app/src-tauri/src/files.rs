@@ -264,11 +264,18 @@ pub async fn choose_media_folder(
     files: tauri::State<'_, Files>,
 ) -> Result<String, String> {
     // Pick first, then lock: other file commands keep working while the dialog is open.
+    // Mobile has no folder picker (and 1.0 links local files on desktop only).
+    #[cfg(desktop)]
     let picked = app
         .dialog()
         .file()
         .blocking_pick_folder()
         .and_then(|p| p.into_path().ok());
+    #[cfg(mobile)]
+    let picked: Option<PathBuf> = {
+        let _ = app;
+        None
+    };
     let mut inner = files.0.lock().unwrap();
     if let Some(dir) = picked {
         inner.media = dir;
