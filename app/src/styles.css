@@ -1318,7 +1318,9 @@ header {
 }
 
 #tools button {
-  padding: 6px 10px;
+  /* 8 px sides: the drawing toolbar must fit a 1200 px window with the note list open,
+     with room for font differences (CI's font made it 5 px too wide at 10 px). */
+  padding: 6px 8px;
   border-radius: 6px;
   color: var(--muted);
 }
