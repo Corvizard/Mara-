@@ -1,23 +1,25 @@
 # Status
 
-_Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
 - Works (mara): canvas (text, ink, images, pan/zoom, **rotation** (handle; two-finger twist on touch; snaps to 90°), two-finger pan/pinch, undo/redo/delete buttons for touch, autosave); Linux and Android. Phone note list closes on outside tap. **Optional page size per note** (Page panel: presets or W × H; ADR 0012) and **fit to screen** (Fit button, `F`, automatic on open on phones). Test APK v2 (`just apk-test`) sent to the user 2026-11-21. Release 5.97 MB.
 - Works (mara-sync + mara-server): sync with **optional end-to-end encryption** (plans 0005, 0006; ADR 0010, 0011). Verified by automated two-device tests (plain and encrypted, plaintext scan) and real-app checks. **Phase 3** (plan 0008, ADR 0013): password change, recovery code (encrypted accounts), client-side snapshot compaction of server logs; two-device tests cover all three. Checked in the real app too: two instances driven via `scripts/dev/wk-eval.mjs` (plan 0008 Log).
 - Works (canvas editing, plan 0011): box select (mouse drag on empty canvas; pan with wheel, Space or middle drag), Shift+click, Ctrl+A, drawings selectable; group move, nudge and delete as one undo step; Ctrl+C/X/V/D within and between notes (system clipboard gets plain text; other apps' text pastes as a box); Ctrl+=/-/0 and zoom readout; Ctrl+N, Ctrl+\ (note list), Ctrl+F; empty-note hint.
-- Works (Markdown text boxes, plan 0018; ADR 0019): each box is Markdown, styled live with markers kept (headings, inline styles, lists with Enter/Tab, click-to-tick checklists, quotes, code, tables, `<u>`); one CodeMirror editor at a time, other boxes static; B/I/U on highlighted words inline, otherwise whole box.
+- Works (Markdown text boxes, plan 0018; ADR 0019): each box is Markdown, shown as a **live preview** (markup hidden except on the caret's line; user, 2026-11-30) (headings, inline styles, lists with Enter/Tab, click-to-tick checklists, quotes, code, tables, `<u>`); one CodeMirror editor at a time, other boxes static; B/I/U on highlighted words inline, otherwise whole box.
 - Works (audio, plan 0017; ADR 0020): Record popover (press twice) → 16 kHz WAV audio note; Media takes audio files; Mara's own player. Microphone permission on Linux (Tauri hook) and Android (`RECORD_AUDIO`).
 - Works (text styling, plan 0012; ADR 0015): font (four bundled, Inter default; plus installed fonts via "More fonts…"), size presets and custom 8–200, colour (swatches), alignment, B/I/U and Ctrl+B/I/U, on every selected text box; the toolbar swaps to text controls while only text is selected.
-- Works (web links, plan 0016 part; ADR 0018): paste/drop a URL or use the Link popover; images, videos, YouTube (player on play), Vimeo shown live, a URL card when offline or unloadable; "Open ↗" in the browser (opener, http/https only).
+- Works (local files, plan 0016; ADR 0018): "Link a file on this device…" stores a reference (fid, path inside the media folder, name, size); each device resolves it or shows Locate…; Open in its app. Desktop only.
+- Works (media handling, 2026-11-30): a click on a video only selects/moves it; ▶ button on the selected video, double-click/tap, or K plays. Text boxes always above media; drawings above all. Text button in the toolbar.
+- Works (web links, plan 0016; ADR 0018): paste/drop a URL or use the Link popover; images, videos, YouTube (player on play), Vimeo shown live, a URL card when offline or unloadable; "Open ↗" in the browser (opener, http/https only).
 - Works (Media button, plan 0016): images and videos (MP4/MOV/WebM/Ogg, ≤ 100 MB) copied into the note; videos show a still + ▶ like YouTube links.
 - Works (canvas polish, plan 0015): custom colours from an in-app popover on the colour-wheel swatch (last 4 kept per device); one cycling alignment button; rotate a selection (handle on the dashed box, two-finger twist), drawings and boxes together; drawings always above images (tested).
 - Works (text on an arc, plan 0014; ADR 0017): a bend handle (diamond on a selected text box's top edge) arcs the text up to a full circle either way; straight while typing.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - In progress: nothing.
-- Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). First run 2026-11-29 passed (`v0.2.0` draft release, 9 files; Android skipped until the key secrets exist).
+- Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
@@ -27,12 +29,13 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
-  7. User requests 2026-11-29, **into 1.0** (user's choice): ~~0015 canvas polish~~, ~~0017 audio~~, ~~0018 Markdown~~ (one open check: 100-box timing) done; `docs/plans/0016-url-attachments.md` step 3 left: **linking local files** (media folder, per-device locate; plugins approved and added).
+  7. ~~User requests 2026-11-29, into 1.0~~ done: 0015 canvas polish, 0016 links + media + local files, 0017 audio, 0018 Markdown (open check: 100-box timing). User testing release candidate v0.3.2.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal (2026-11-29). Next code: `docs/plans/0016-url-attachments.md` step 3 (local files). The release workflow works (draft `v0.2.0`). Left, user actions: `just android-release-key` + 4 secrets (`docs/dev/WORKFLOW.md` "Release builds"); confirm ADR 0016/0017 (proposed). Then `just version 1.0.0`, commit, tag `v1.0.0`, publish the draft.
+- Version 1.0 is the user's goal. All requested features are built; the user is testing release candidate **v0.3.2** (draft release: Windows installers + debug-signed APKs). First: push `07e652b` (CI toolbar fix; user's OK pending) and check that **both** CI workflows are green (`gh run list`), not only `release`. Then the user's remaining items (Blocked below) → `just version 1.0.0`, commit, tag `v1.0.0`.
+- `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
 - `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
 - `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
@@ -48,6 +51,8 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
+- OK to push `07e652b` (CI: `check` has failed since `1942749` on a 5 px toolbar overflow with CI's font; `android` passes).
+- The user's test of `v0.3.2` (Windows; phone APKs are debug-signed: switching to the release key later needs one uninstall).
 - The Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
 - Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
 
@@ -55,6 +60,15 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-11-30 (release candidates, user feedback): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): local files (plan 0016 step 3, `files.rs`); release candidates v0.3.0–v0.3.2 (user-approved pushes/tags); from the user's Windows tests: video clicks move, ▶/double-click/K play, text above media, Text button, Markdown live preview (ADR 0019 changed); APKs for v0.3.2 (found + fixed an Android-only compile break, `a6547f7`); CI `android` type-check job.
+- Verified: `just check`; real WebKitGTK (video play paths, live preview, file commands); Android emulator (both arm64 APKs start); CI `android` job green. Not verified: native file dialogs (unclickable here), Windows (user), 100-box timing.
+- Next step: push `07e652b` and confirm `ci` is green; then the Blocked list.
+- Pointers: `docs/STATUS.md` "Blocked"; `.github/workflows/ci.yml` (`android`); `app/src/links.ts` `togglePlay`; `app/src/canvas.ts` `position` (`TEXT_LAYER`), `playButton`.
+- KB: added `tauri-2-apps.md` (desktop-only plugin APIs + Android CI check); used `codemirror.md`.
+- Gotchas: I watched only the release runs, so `ci` failed unnoticed for 3 pushes: check `gh run list` for every workflow. `pkill -f <pattern>` kills its own shell (pattern in its command line): use `pgrep -x` names. The canvas captures the pointer, so `dblclick`'s target is the canvas: hit-test with `elementsFromPoint`.
 
 ### 2026-11-29 (links, media, Markdown, audio): Claude Code / claude-opus-5-5
 
@@ -180,11 +194,3 @@ _Last updated: 2026-11-29 by Claude Code / claude-opus-5-5_
 - Next step: user feedback; draft sync phase-1 plan.
 - Pointers: plan 0003 Log, `app/src-tauri/src/notes.rs` (`body_bytes`, `serve_blob`), `crates/mara-core/src/{container,file}.rs`, `docs/dev/ANDROID.md`.
 - Gotchas: never call `get_or_insert_*` inside an open yrs write txn; verify on the real webview and on Android, since the stand-in and desktop hide platform IPC differences.
-
-### 2026-11-20 (canvas v1): Claude Code / claude-opus-5-5
-
-- Did: plan 0002 (build: mara): NoteStore + IPC commands + autosave in Rust; Yjs canvas UI (text, ink, pan/zoom, undo); ADR 0008. Fixed undo merging distinct actions.
-- Unfinished: hands-on test by the user. UI test now in repo (`app/tests/ui.test.mjs`, `just test-ui`).
-- Next step: user feedback, then media format plan.
-- Pointers: `app/src/canvas.ts`, `app/src-tauri/src/notes.rs`, `crates/mara-core/src/store.rs`, plan 0002 Log.
-- Gotchas: Yjs UndoManager groups edits within 500 ms; call `endStep()` after each action. Tauri's per-app-ID data dir would split mara/mara-sync notes; use `data_dir()/mara`.
