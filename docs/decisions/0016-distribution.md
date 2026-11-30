@@ -10,7 +10,7 @@
 
 ## Context
 
-Version 1.0 needs installable files for Linux, Windows and Android, and a server binary,
+Releases (betas now, 1.0 later) need installable files for Linux, Windows and Android, and a server binary,
 built the same way every time and verifiable by users.
 
 ## Decision
@@ -20,7 +20,7 @@ built the same way every time and verifiable by users.
   `Corvizard/Mara-` with `SHA256SUMS.txt`. A person publishes it; CI never does.
 - **Linux:** AppImage, `.deb` and `.rpm`. The AppImage is ~100 MB (it carries WebKitGTK),
   the packages ~3 MB. Flatpak later.
-- **Windows:** NSIS installer, per-user, **unsigned** for 1.0 (SmartScreen warns).
+- **Windows:** NSIS installer, per-user, **unsigned** for now (SmartScreen warns).
 - **Android:** arm64 APKs signed with a **release key the user creates and keeps**
   (`just android-release-key`); CI gets it as repository secrets and skips Android without
   them. Signing is done after the build (`scripts/sign-apk.sh`, zipalign + apksigner), so

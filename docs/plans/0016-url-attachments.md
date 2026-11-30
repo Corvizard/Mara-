@@ -5,7 +5,7 @@
 
 ## Goal
 
-The user (2026-11-29, for 1.0): attach URLs to a note, including local files. Online, a
+The user (2026-11-29, for the first beta): attach URLs to a note, including local files. Online, a
 URL shows its content (video, image, page); when it can't be reached, the URL itself shows.
 Attachments are references the device resolves, so the sync server never carries videos.
 Two devices must cope with a local file that lives in different places (or nowhere).
@@ -44,7 +44,7 @@ Two devices must cope with a local file that lives in different places (or nowhe
   seek), only for paths an attachment in the open note resolves to.
 - **Adding**: paste a URL (or drag a link) onto the canvas → a link item; a toolbar button
   "Link" asks for a URL or a file.
-- **Android**: web URLs as above (mara-sync; `mara` shows text). Local files: not in 1.0
+- **Android**: web URLs as above (mara-sync; `mara` shows text). Local files: not in the first beta
   (Android hands out content URIs, not paths); they show as cards with the name.
 
 ## Dependencies (need the user's OK)

@@ -5,7 +5,7 @@
 
 ## Goal
 
-Roadmap item 4 (STATUS "Next up"), toward version 1.0. A tagged commit produces
+Roadmap item 4 (STATUS "Next up"), toward the first releases (betas of mara; 1.0 once sync is finished, user 2026-11-30). A tagged commit produces
 installable builds of **mara** and **mara-sync** for Linux and Windows, plus the Android
 APKs and the **mara-server** binary, attached to a **draft** GitHub release that the user
 reviews and publishes.
@@ -87,13 +87,13 @@ user's Windows machine (item 5).
    any distro without installing. *Recommended: ship all three, label the AppImage as
    the large "runs anywhere" option.*
 2. **Windows signing:** ship unsigned (SmartScreen "unknown publisher" warning), or buy a
-   code-signing certificate / use a signing service? *Recommended: unsigned for 1.0,
+   code-signing certificate / use a signing service? *Recommended: unsigned for the betas,
    revisit if users hit it.*
 3. **Android release key:** create a release keystore now? It lives with you; CI gets it
    as encrypted GitHub secrets. Losing it means users must uninstall to update.
    *Recommended: yes, you keep a backup.*
 4. **Server packaging:** binary tarball only, or also a container image (GHCR)?
-   *Recommended: binary only for 1.0.*
+   *Recommended: binary only for now.*
 5. **Releases on GitHub** (`Corvizard/Mara-`), created as drafts by CI with the default
    `GITHUB_TOKEN`. OK?
 

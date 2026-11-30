@@ -1,11 +1,11 @@
-# Plan: canvas polish for 1.0 (colour picker, rotate drawings, resize hint, layering test)
+# Plan: canvas polish (colour picker, rotate drawings, resize hint, layering test)
 
 - status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
 
-The user's requests of 2026-11-29, for 1.0: more colours (a picker), rotating selected
+The user's requests of 2026-11-29, for the first beta: more colours (a picker), rotating selected
 drawings, a visible hint for Shift-resize on images (behaviour unchanged: proportional by
 default, Shift stretches; user's choice), and images always below drawings, kept true by
 a test.

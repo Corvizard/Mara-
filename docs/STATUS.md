@@ -29,12 +29,12 @@ _Last updated: 2026-11-30 by Claude Code / claude-opus-5-5_
   4. Release packaging (`docs/plans/0013-release-packaging.md`): CI release works (`v0.2.0` draft, 2026-11-29). Left: Android release key + secrets (user).
   5. ~~Windows check~~ done 2026-11-29: the user installed the `v0.2.0` NSIS build on Windows: "works beautifully".
   6. ~~Text on a path~~ done 2026-11-29 (plan 0014, bend to an arc); drawing a free path for text is a later idea.
-  7. ~~User requests 2026-11-29, into 1.0~~ done: 0015 canvas polish, 0016 links + media + local files, 0017 audio, 0018 Markdown (100 boxes render in ~32 ms). User testing release candidate v0.3.2.
+  7. ~~User requests 2026-11-29~~ done: 0015 canvas polish, 0016 links + media + local files, 0017 audio, 0018 Markdown (100 boxes render in ~32 ms). User testing release candidate v0.3.2.
   Then: user's phone test of both APKs (built 2026-11-28).
 
 ## Start here
 
-- Version 1.0 is the user's goal. All requested features are built; the user is testing release candidate **v0.3.2** (draft release: Windows installers + debug-signed APKs). First: push `07e652b` (CI toolbar fix; user's OK pending) and check that **both** CI workflows are green (`gh run list`), not only `release`. Then the user's remaining items (Blocked below) → `just version 1.0.0`, commit, tag `v1.0.0`.
+- Naming (user, 2026-11-30): the current builds are **betas of the local app (mara)**, not 1.0; 1.0 comes once sync is finished. All requested features are built; the user is testing beta **v0.3.2** (draft release: Windows installers + debug-signed APKs). First: push `07e652b` (CI toolbar fix; user's OK pending) and check that **both** CI workflows are green (`gh run list`), not only `release`. Then the user's remaining items (Blocked below).
 - `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
 - `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.
 - `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.

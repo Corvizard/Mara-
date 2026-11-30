@@ -5,7 +5,7 @@
 
 ## Goal
 
-The user (2026-11-29, for 1.0): record audio notes, and add audio files through the
+The user (2026-11-29, for the first beta): record audio notes, and add audio files through the
 Media button. Both are stored in the note like videos (user's choice for media, plan
 0016) and play on the canvas.
 

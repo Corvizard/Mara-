@@ -5,7 +5,7 @@
 
 ## Goal
 
-The user (2026-11-29, for 1.0): a single text box follows standard Markdown (inline styles,
+The user (2026-11-29, for the first beta): a single text box follows standard Markdown (inline styles,
 headings, lists with indentation, checklists, quotes, code blocks, rules, tables), so one
 box can be a word-processor-like document, while other boxes stay independent. Not
 enforced across the note: each box is its own document.
