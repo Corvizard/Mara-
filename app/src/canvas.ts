@@ -23,6 +23,7 @@ import { plainMarkdown, toggleTask } from "./markdown";
 import { editingId, showText, startEditing, stopEditing } from "./textbox";
 import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
+import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAudio } from "./audio";
 import { defaultSize, parseLink, showLink, showVideo } from "./links";
@@ -288,6 +289,29 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     el.append(body, open, handle, rotate);
     return { el, unbind: () => {} };
   }
+  if (m.get("kind") === "file") {
+    // A local file linked by reference (plan 0016): this device resolves it, or shows a
+    // card to find it; Open hands it to its own app.
+    el.classList.add("link", "file");
+    const body = document.createElement("div");
+    body.className = "link-body";
+    const open = document.createElement("button");
+    open.type = "button";
+    open.className = "link-open";
+    open.title = "Open in its app";
+    open.textContent = "Open ↗";
+    open.addEventListener("click", () => void invoke("open_file", fileRef(m)).catch((e) => toast(`Couldn't open it: ${e}`)));
+    el.append(body, open, handle, rotate);
+    const state = { gone: false, local: "" };
+    void showFile(m, body, state);
+    return {
+      el,
+      unbind: () => {
+        state.gone = true;
+        if (state.local) URL.revokeObjectURL(state.local);
+      },
+    };
+  }
   if (m.get("kind") === "audio") {
     // Audio (plan 0017): Mara's own compact player; width resizes, height is fixed.
     el.classList.add("audio");
@@ -354,6 +378,96 @@ function playFromNote(m: Item, body: HTMLElement, show: (src: string) => void): 
     gone = true;
     if (local) URL.revokeObjectURL(local);
   };
+}
+
+/** What identifies a linked file to Rust (files.rs). */
+function fileRef(m: Item): { fid: string; rel: string | null; size: number } {
+  return { fid: m.get("fid") as string, rel: (m.get("rel") as string | undefined) ?? null, size: m.get("size") as number };
+}
+
+const MB = (n: number): string => (n >= 1e6 ? `${(n / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1e3))} kB`);
+
+/** Show a linked file: inline if this device has it and it's a small enough image, video
+ *  or audio file; otherwise a card (with Locate… when it's missing here). */
+async function showFile(m: Item, body: HTMLElement, state: { gone: boolean; local: string }): Promise<void> {
+  const name = (m.get("name") as string) || "File";
+  const kind = m.get("fkind") as string;
+  const card = (note: string, locate: boolean): void => {
+    const c = document.createElement("div");
+    c.className = "link-card file-card";
+    const h = document.createElement("strong");
+    h.textContent = name;
+    const u = document.createElement("span");
+    u.textContent = `${MB(m.get("size") as number)} · ${note}`;
+    c.append(h, u);
+    if (locate) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = "Locate…";
+      b.addEventListener("click", () =>
+        void invoke<boolean>("locate_file", { fid: m.get("fid"), size: m.get("size") })
+          .then((found) => {
+            if (found) void showFile(m, body, state);
+          })
+          .catch((e) => toast(String(e))),
+      );
+      c.append(b);
+    }
+    body.replaceChildren(c);
+  };
+  let status: string;
+  try {
+    status = await invoke<string>("file_status", fileRef(m));
+  } catch {
+    status = "missing";
+  }
+  if (state.gone) return;
+  if (status === "missing") return card("not on this device", true);
+  if (status === "large" || kind === "other") return card(status === "large" ? "too large to show here: Open it" : "Open it in its app", false);
+  try {
+    const bytes = await invoke<ArrayBuffer>("read_file", fileRef(m));
+    if (state.gone) return;
+    state.local = URL.createObjectURL(new Blob([bytes]));
+  } catch {
+    return card("couldn't be read", false);
+  }
+  if (kind === "image") {
+    const img = document.createElement("img");
+    img.draggable = false;
+    img.alt = "";
+    img.src = state.local;
+    body.replaceChildren(img);
+  } else if (kind === "audio") {
+    body.classList.add("audio-body");
+    showAudio(body, state.local, name.replace(/\.[^.]+$/, ""));
+  } else {
+    showVideo(body, state.local);
+  }
+}
+
+/** Size of a new linked-file item, by kind. */
+const FILE_SIZE: Record<string, { w: number; h: number }> = {
+  image: { w: 320, h: 240 },
+  video: { w: 480, h: 270 },
+  audio: { w: 300, h: 56 },
+  other: { w: 320, h: 72 },
+};
+
+/** Link a file on this device (Rust's file dialog), centred in the view. */
+export async function linkLocalFile(): Promise<void> {
+  if (!note) return;
+  const n = note;
+  let f: { fid: string; rel: string | null; name: string; size: number; kind: string } | null;
+  try {
+    f = await invoke("link_file");
+  } catch (e) {
+    toast(`Couldn't link the file: ${e}`);
+    return;
+  }
+  if (!f || note !== n) return;
+  const { w, h } = FILE_SIZE[f.kind] ?? FILE_SIZE.other;
+  const c = viewCenter();
+  insertElements([{ kind: "file", x: c.x - w / 2, y: c.y - h / 2, w, h, file: f }], []);
 }
 
 /** What each static text view shows, so render() redraws only changed boxes. */
@@ -666,6 +780,8 @@ export interface NewItem {
   blob?: string;
   /** Links (plan 0016): the URL. */
   url?: string;
+  /** Linked local files (plan 0016): the reference (no path; files.rs resolves it). */
+  file?: { fid: string; rel: string | null; name: string; size: number; kind: string };
   /** Audio (plan 0017): its label, and a recording's length in seconds. */
   name?: string;
   dur?: number;
@@ -696,6 +812,10 @@ export function selectedForCopy(): { note: NoteDoc; items: NewItem[]; strokes: S
         blob: kind === "image" || kind === "video" || kind === "audio" ? (m.get("blob") as string) : undefined,
         name: kind === "audio" ? (m.get("name") as string | undefined) : undefined,
         dur: kind === "audio" ? (m.get("dur") as number | undefined) : undefined,
+        file:
+          kind === "file"
+            ? { ...fileRef(m), name: m.get("name") as string, kind: m.get("fkind") as string }
+            : undefined,
         url: kind === "link" ? (m.get("url") as string) : undefined,
       };
     });
@@ -743,6 +863,14 @@ export function insertElements(items: NewItem[], strokes: Stroke[]): void {
       }
       if (it.kind === "audio" && it.name) m.set("name", it.name);
       if (it.kind === "audio" && it.dur) m.set("dur", it.dur);
+      if (it.kind === "file" && it.file) {
+        m.set("h", Math.round(it.h));
+        m.set("fid", it.file.fid);
+        if (it.file.rel) m.set("rel", it.file.rel);
+        m.set("name", it.file.name);
+        m.set("size", it.file.size);
+        m.set("fkind", it.file.kind);
+      }
       if (it.kind === "link") {
         m.set("h", Math.round(it.h));
         m.set("url", it.url);
@@ -1202,7 +1330,7 @@ surface.addEventListener("pointerdown", (e) => {
   }
   // A selected link's own controls (play, video controls, its URL text) work as usual.
   if (
-    target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open, .item.audio.selected :is(button, .audio-track)") &&
+    target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open, .item.audio.selected :is(button, .audio-track), .item.file.selected .audio-track") &&
     !surface.classList.contains("multi")
   )
     return;

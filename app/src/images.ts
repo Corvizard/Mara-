@@ -2,7 +2,8 @@
 // paste and the toolbar buttons. The Link button opens a small popover above it (no
 // dialog window).
 import { initRecorder } from "./audio";
-import { addLink, addMedia } from "./canvas";
+import { invoke } from "@tauri-apps/api/core";
+import { addLink, addMedia, linkLocalFile } from "./canvas";
 import { $ } from "./dom";
 
 export function initImages(): void {
@@ -23,8 +24,20 @@ export function initImages(): void {
     panel.hidden = true;
     field.value = "";
   };
+  // Local files (plan 0016): desktop only for 1.0 (Android gives no file paths).
+  const local = !/Android/i.test(navigator.userAgent);
+  panel.querySelector<HTMLElement>(".local-files")!.hidden = !local;
+  const mediaPath = $("media-path");
+  $("link-file").addEventListener("click", () => {
+    close();
+    void linkLocalFile();
+  });
+  $("media-change").addEventListener("click", () => {
+    void invoke<string>("choose_media_folder").then((p) => (mediaPath.textContent = p));
+  });
   button.addEventListener("click", () => {
     if (!panel.hidden) return close();
+    if (local) void invoke<string>("media_folder").then((p) => (mediaPath.textContent = p));
     panel.hidden = false;
     const b = button.getBoundingClientRect();
     panel.style.left = `${Math.max(8, Math.min(innerWidth - panel.offsetWidth - 8, b.left))}px`;

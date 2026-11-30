@@ -25,6 +25,7 @@ const setFolder = (id, f) => {
   markEdited(id);
 };
 const opened = []; // URLs the app asked the system to open (opener plugin)
+const localFiles = { media: "/home/u/Mara media", here: new Set(), pick: [] };
 const emptyFolders = new Set();
 const folderName = (name) => {
   const n = name.trim();
@@ -94,6 +95,25 @@ function rust(cmd, args, headers) {
       blobs.set(`${openId}/${id}`, data);
       return id;
     }
+    // Linked local files (plan 0016): a pretend device with two files.
+    case "media_folder":
+      return localFiles.media;
+    case "choose_media_folder":
+      localFiles.media = "/home/u/Other media";
+      return localFiles.media;
+    case "link_file":
+      return localFiles.pick.shift() ?? null;
+    case "file_status":
+      return localFiles.here.has(args.fid) ? "ok" : "missing";
+    case "read_file":
+      if (!localFiles.here.has(args.fid)) throw new Error("not on this device");
+      return { bytes: [...png] };
+    case "open_file":
+      opened.push(`file:${args.fid}`);
+      return null;
+    case "locate_file":
+      localFiles.here.add(args.fid);
+      return true;
     case "plugin:opener|open_url":
       opened.push(args.url);
       return null;
@@ -1274,6 +1294,42 @@ await settle();
       await page.click("#rec-cancel");
       await settle();
       check("Cancel discards a recording", aud().length === 2);
+    }
+
+    // Linked local files (plan 0016): by reference; this device resolves, or Locate….
+    {
+      const files = () => itemsOf(cur()).filter((m) => m.get("kind") === "file");
+      await page.click("#add-link");
+      check("the Link popover offers local files and names the media folder", (await page.textContent("#media-path")) === "/home/u/Mara media");
+      await page.click("#media-change");
+      await page.waitForFunction(() => document.getElementById("media-path").textContent === "/home/u/Other media");
+      check("…which can be changed", true);
+      localFiles.pick.push({ fid: "f1", rel: "trip/cat.png", name: "cat.png", size: png.length, kind: "image" });
+      localFiles.here.add("f1");
+      await page.click("#link-file");
+      await page.waitForFunction(() => document.querySelector(".item.file img")?.naturalWidth > 0);
+      const f1 = files()[0];
+      check(
+        "a linked image shows, stored as a reference (no path)",
+        f1?.get("fid") === "f1" && f1.get("rel") === "trip/cat.png" && f1.get("name") === "cat.png" && !f1.has("blob") && !f1.has("path"),
+        JSON.stringify(f1?.toJSON()),
+      );
+      await page.locator(".item.file").first().click({ position: { x: 4, y: 4 } });
+      await page.locator(".item.file .link-open").first().click();
+      check("Open ↗ hands a linked file to its app", opened.at(-1) === "file:f1");
+      await page.keyboard.press("Escape");
+      localFiles.pick.push({ fid: "f2", rel: null, name: "plan.pdf", size: 52000, kind: "other" });
+      await page.click("#add-link");
+      await page.click("#link-file");
+      await page.waitForFunction(() => document.querySelectorAll(".item.file").length === 2);
+      const second = page.locator(".item.file").nth(1);
+      await page.waitForFunction(() => document.querySelectorAll(".item.file")[1]?.textContent.includes("not on this device"));
+      check("a file this device lacks shows its name and Locate…", (await second.textContent()).includes("plan.pdf"));
+      await second.click({ position: { x: 4, y: 4 } });
+      await second.locator("button", { hasText: "Locate…" }).click();
+      await page.waitForFunction(() => document.querySelectorAll(".item.file")[1]?.textContent.includes("Open it in its app"));
+      check("…and once located it can be opened", true);
+      await page.keyboard.press("Escape");
     }
 
     // Offline: the card; back online: the image.

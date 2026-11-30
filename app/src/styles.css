@@ -888,7 +888,8 @@ header {
   position: fixed;
   z-index: 20;
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 8px;
   width: min(360px, calc(100% - 16px));
   padding: 8px;
   background: var(--panel);
@@ -899,6 +900,37 @@ header {
 
 #link-panel[hidden] {
   display: none;
+}
+
+#link-panel .row {
+  display: flex;
+  gap: 6px;
+}
+
+#link-panel .local-files p {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#link-panel .linkish {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+#media-path {
+  font-family: ui-monospace, monospace;
+  overflow-wrap: anywhere;
+}
+
+/* Linked local files (plan 0016): a card when missing, too large or not media. */
+.file-card button {
+  align-self: start;
+  margin-top: 4px;
 }
 
 #link-url {

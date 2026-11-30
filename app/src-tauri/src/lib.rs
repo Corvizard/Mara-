@@ -3,6 +3,7 @@
 //! The UI holds the live Yjs doc and streams each update here; Rust keeps a `yrs` copy of
 //! the open note and saves it after a short pause in editing (ADR 0008).
 
+mod files;
 mod fonts;
 mod notes;
 #[cfg(feature = "sync")]
@@ -37,6 +38,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::rename_folder,
         notes::delete_folder,
         fonts::list_fonts,
+        files::link_file,
+        files::file_status,
+        files::read_file,
+        files::open_file,
+        files::locate_file,
+        files::media_folder,
+        files::choose_media_folder,
     ]
 }
 
@@ -55,6 +63,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         notes::rename_folder,
         notes::delete_folder,
         fonts::list_fonts,
+        files::link_file,
+        files::file_status,
+        files::read_file,
+        files::open_file,
+        files::locate_file,
+        files::media_folder,
+        files::choose_media_folder,
         sync::sync_status,
         sync::sync_connect,
         sync::sync_now,
@@ -93,6 +108,9 @@ pub fn run() {
         .setup(|app| {
             let base = data_root(app)?;
             let state = notes::State::open(base.join("notes"))?;
+            // Local files (plan 0016): desktop only for 1.0; no home folder (Android) is fine.
+            let home = app.path().home_dir().unwrap_or_else(|_| base.clone());
+            app.manage(files::Files::open(&base, &home));
             notes::spawn_autosave(state.clone());
             app.manage(state);
             #[cfg(feature = "sync")]

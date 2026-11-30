@@ -1,6 +1,6 @@
 # Plan: URL attachments (web links and linked local files)
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-11-29
 
 ## Goal
@@ -55,11 +55,11 @@ Two devices must cope with a local file that lives in different places (or nowhe
 
 ## Steps
 
-- [ ] 1. ADR 0018 (webview may load user-added URLs; media folder; no absolute paths
+- [x] 1. ADR 0018 (webview may load user-added URLs; media folder; no absolute paths
       synced); CSP; dependencies.
-- [ ] 2. `link` item for web URLs: rendering by kind, card fallback, open in browser,
+- [x] 2. `link` item for web URLs: rendering by kind, card fallback, open in browser,
       paste/drag a URL, toolbar button. UI tests.
-- [ ] 3. Local files: media-folder setting, relative paths, per-device locate, `mara://`
+- [x] 3. Local files: media-folder setting, relative paths, per-device locate, `mara://`
       route with Range; Rust tests for the route and path checks.
 - [ ] 4. Checks: real WebKitGTK (YouTube, mp4, local video seek, offline fallback),
       Windows via the release build, Android emulator; docs.
@@ -118,3 +118,14 @@ sync check that a relative media file resolves on both and a missing one shows L
   reveal-in-folder). Selected link items show "Open ↗". Verified: UI test (stand-in
   records the URL); real app refuses `file:///etc/passwd`. Not opened a real page here
   (it would pop a browser on the user's desktop). Left: step 3 (local files).
+- 2026-11-29: step 3 done (and step 4's checks as far as possible). `files.rs`: Rust opens
+  the dialogs itself (the page never passes a path); per-device `local-files.tsv` (media
+  folder + fid → path; never synced); a note stores `fid`, `rel` (inside the media folder),
+  `name`, `size`, `fkind`; resolve by the list, else by media folder + `rel`, size must
+  match; `rel` can't step outside the folder; inline up to 200 MB (the page must hold it:
+  WebKit bug 146351), else a card with Open. UI: "Link a file on this device…" and the
+  media folder in the Link popover (hidden on Android); `file` items; Locate… on a missing
+  file. Verified: Rust tests (relative paths, escapes, reopen, resolve by size); UI tests
+  with a stand-in device; real app: the commands resolve, refuse a wrong size, refuse
+  `../`, read only known files. Not verified: the native dialogs themselves (can't click
+  them here; the user can), Windows.

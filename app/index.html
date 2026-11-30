@@ -96,8 +96,14 @@
         <button id="rec-cancel" type="button">Cancel</button>
       </div>
       <form id="link-panel" class="panel" hidden role="dialog" aria-label="Add a link">
-        <input id="link-url" type="url" placeholder="Paste a link (https://…)" autocomplete="off" spellcheck="false" />
-        <button type="submit">Add</button>
+        <div class="row">
+          <input id="link-url" type="url" placeholder="Paste a link (https://…)" autocomplete="off" spellcheck="false" />
+          <button type="submit">Add</button>
+        </div>
+        <div class="local-files">
+          <button id="link-file" type="button">Link a file on this device…</button>
+          <p>Files in <span id="media-path"></span> open on all your devices that have them there. <button id="media-change" type="button" class="linkish">Change folder</button></p>
+        </div>
       </form>
       <div id="color-panel" class="panel" hidden role="dialog" aria-label="Custom colour">
         <div id="cp-sv"><div id="cp-dot"></div></div>
