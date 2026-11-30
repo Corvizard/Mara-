@@ -888,8 +888,9 @@ await settle();
     await page.keyboard.press("Escape");
     await settle();
 
-    // A plain box keeps no style keys (so older notes are unchanged).
-    await page.mouse.dblclick(at(200, 450).x, at(200, 450).y);
+    // A plain box keeps no style keys (so older notes are unchanged). On empty canvas:
+    // a double-click on an existing box edits it rather than making a new one.
+    await page.mouse.dblclick(sb.x + sb.width - 150, sb.y + sb.height - 160);
     await page.keyboard.type("plain");
     await page.keyboard.press("Escape");
     await settle();
@@ -1131,6 +1132,15 @@ await settle();
     for (const c of ["#111111", "#222222", "#333333"]) await pick(c);
     const recent = await page.$$eval("#recent-colors .swatch", (bs) => bs.map((b) => b.dataset.color));
     check("the last 4 picked colours are kept", JSON.stringify(recent) === '["#333333","#222222","#111111","#123456"]', JSON.stringify(recent));
+    await page.keyboard.press("Escape");
+    await page.mouse.click(sb.x + 30, sb.y + sb.height - 120);
+    check(
+      "the drawing toolbar fits too",
+      await page.$eval("#tools", (el) => el.scrollWidth <= el.clientWidth + 1),
+      String(await page.$eval("#tools", (el) => `${el.scrollWidth} > ${el.clientWidth}`)),
+    );
+    await page.mouse.click(sb.x + 120, sb.y + sb.height - 200); // the text box again
+    await page.mouse.click(sb.x + 120, sb.y + sb.height - 200);
     check(
       "the text toolbar still fits with 4 custom colours",
       await page.$eval("#tools", (el) => el.scrollWidth <= el.clientWidth + 1),
@@ -1176,13 +1186,26 @@ await settle();
     await pasteText("  https://www.youtube.com/watch?v=dQw4w9WgXcQ  ");
     await settle();
     check("a YouTube link shows its thumbnail and a play button", (await last().locator(".link-play").count()) === 1);
-    await last().click({ position: { x: 4, y: 4 } }); // select it
-    await last().locator(".link-play").click();
+    await last().click({ position: { x: 40, y: 40 } }); // select it
+    await last().click({ position: { x: 40, y: 40 } }); // a click on a selected video: still no player
+    check("a single click doesn't play a video", (await last().locator("iframe").count()) === 0);
+    await last().dblclick({ position: { x: 40, y: 40 } });
     await page.waitForSelector(".item.link iframe");
     check(
-      "play loads the privacy-enhanced player",
-      (await page.getAttribute(".item.link iframe", "src")) === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1",
+      "a double-click loads the privacy-enhanced player",
+      (await page.getAttribute(".item.link iframe", "src")) === "https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?autoplay=1&enablejsapi=1",
     );
+    {
+      // A playing video still drags: the player takes no clicks.
+      const b0 = await last().boundingBox();
+      await page.mouse.move(b0.x + 60, b0.y + 60);
+      await page.mouse.down();
+      await page.mouse.move(b0.x + 120, b0.y + 90, { steps: 5 });
+      await page.mouse.up();
+      await settle();
+      const b1 = await last().boundingBox();
+      check("a playing video drags like anything else", Math.round(b1.x - b0.x) === 60 && Math.round(b1.y - b0.y) === 30, JSON.stringify([b0, b1]));
+    }
 
     await page.keyboard.press("Escape");
     await pasteText("see https://example.test/cat.png");
@@ -1239,10 +1262,42 @@ await settle();
       check("an uploaded video is stored in the note", !!vid && blobs.has(`${cur() && [...notes.keys()].at(-1)}/${vid.get("blob")}`));
       check("…keeping its proportions (16:9)", vid && Math.abs(vid.get("w") / vid.get("h") - 16 / 9) < 0.02, `${vid?.get("w")}x${vid?.get("h")}`);
       check("…and shows a play button over its first frame", (await page.locator(".item.video .link-play").count()) === 1);
-      await page.locator(".item.video").click({ position: { x: 4, y: 4 } });
-      await page.locator(".item.video .link-play").click();
+      // A point on the video that no text box covers (text stays above media).
+      const onVideo = await page.evaluate(() => {
+        const r = document.querySelector(".item.video").getBoundingClientRect();
+        for (let y = r.top + 5; y < r.bottom; y += 5)
+          for (let x = r.left + 5; x < r.right; x += 5)
+            if (document.elementFromPoint(x, y)?.closest(".item.video")) return { x, y };
+        return null;
+      });
+      await page.mouse.click(onVideo.x, onVideo.y);
+      check("a click selects a video without playing it", await page.evaluate(() => document.querySelector(".item.video video").paused));
+      await page.keyboard.press("k");
       await page.waitForFunction(() => document.querySelector(".item.video video").controls);
-      check("play starts it with controls", await page.evaluate(() => !document.querySelector(".item.video video").paused || document.querySelector(".item.video video").ended));
+      check("K plays the selected video", await page.evaluate(() => !document.querySelector(".item.video video").paused || document.querySelector(".item.video video").ended));
+      await page.keyboard.press("k");
+      check("…and K again pauses it", await page.evaluate(() => document.querySelector(".item.video video").paused));
+      check("a selected video shows a ▶ button", (await page.isVisible(".item.video .media-play")) && (await page.textContent(".item.video .media-play")) === "▶");
+      await page.click(".item.video .media-play");
+      await page.waitForFunction(() => !document.querySelector(".item.video video").paused || document.querySelector(".item.video video").ended);
+      check("…which plays it", true);
+      await page.waitForFunction(() => document.querySelector(".item.video .media-play").textContent === "▶", null, { timeout: 5000 });
+      check("…and turns back to ▶ when it ends", true);
+      check("a picture has no ▶ button", !(await page.isVisible(".item.link:not(.video):has(img) .media-play")));
+      // Media stays under text, even when moved (raised) after the text was written.
+      await page.mouse.dblclick(sb.x + 60, sb.y + 60);
+      await page.keyboard.type("on top");
+      await page.keyboard.press("Escape");
+      await settle();
+      const vb = await page.locator(".item.video").boundingBox();
+      const tb = await page.locator(".item:has(.text-body)").last().boundingBox();
+      await page.mouse.move(vb.x + 30, vb.y + 30);
+      await page.mouse.down();
+      await page.mouse.move(tb.x + 10, tb.y + 5, { steps: 6 }); // drag the video over the text
+      await page.mouse.up();
+      await settle();
+      const onTop = await page.evaluate(({ x, y }) => !!document.elementFromPoint(x, y)?.closest(".item:has(.text-body)"), { x: tb.x + tb.width / 2, y: tb.y + tb.height / 2 });
+      check("text stays above a video moved onto it", onTop);
       await page.keyboard.press("Escape");
     }
 
@@ -1330,6 +1385,18 @@ await settle();
       await page.waitForFunction(() => document.querySelectorAll(".item.file")[1]?.textContent.includes("Open it in its app"));
       check("…and once located it can be opened", true);
       await page.keyboard.press("Escape");
+    }
+
+    // The toolbar's Text button: a box in the middle of the view, ready to type.
+    {
+      const n0 = itemsOf(cur()).filter((m) => m.get("kind") === "text").length;
+      await page.keyboard.press("Escape");
+      await page.click("#add-text");
+      await page.keyboard.type("from the button");
+      await page.keyboard.press("Escape");
+      await settle();
+      const added = itemsOf(cur()).filter((m) => m.get("kind") === "text");
+      check("the Text button adds a box ready to type", added.length === n0 + 1 && added.some((m) => m.get("text").toString() === "from the button"));
     }
 
     // Offline: the card; back online: the image.

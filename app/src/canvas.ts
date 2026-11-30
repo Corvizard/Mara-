@@ -26,7 +26,7 @@ import { drawArc, snapBend } from "./arc";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAudio } from "./audio";
-import { defaultSize, parseLink, showLink, showVideo } from "./links";
+import { defaultSize, parseLink, showLink, showVideo, togglePlay } from "./links";
 import { tools } from "./tools";
 
 type Point = { x: number; y: number };
@@ -222,10 +222,16 @@ function position(el: HTMLDivElement, m: Item): void {
   el.style.top = `${m.get("y")}px`;
   el.style.width = `${m.get("w")}px`;
   if (m.get("kind") !== "text") el.style.height = `${m.get("h")}px`;
-  el.style.zIndex = String(m.get("z") ?? 0);
+  // Media (images, videos, links, audio, files) always under text boxes (user,
+  // 2026-11-30); `z` orders items within their layer. Drawings are above both.
+  const z = (m.get("z") as number | undefined) ?? 0;
+  el.style.zIndex = String(m.get("kind") === "text" ? TEXT_LAYER + z : z);
   const r = (m.get("r") as number | undefined) ?? 0;
   el.style.transform = r ? `rotate(${r}deg)` : "";
 }
+
+/** Text boxes stack above all media: their z-index starts here. */
+const TEXT_LAYER = 1_000_000;
 
 const rotationOf = (m: Item | undefined): number => (m?.get("r") as number | undefined) ?? 0;
 const deg = (rad: number): number => (rad * 180) / Math.PI;
@@ -279,6 +285,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     body.className = "link-body";
     const url = m.get("url") as string;
     showLink(body, url);
+    const play = playButton(body);
     // Shown while selected: the original in the system browser (http/https only).
     const open = document.createElement("button");
     open.type = "button";
@@ -286,7 +293,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     open.title = "Open in your browser";
     open.textContent = "Open ↗";
     open.addEventListener("click", () => void openUrl(url).catch((e) => toast(`Couldn't open the link: ${e}`)));
-    el.append(body, open, handle, rotate);
+    el.append(body, play, open, handle, rotate);
     return { el, unbind: () => {} };
   }
   if (m.get("kind") === "file") {
@@ -301,7 +308,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     open.title = "Open in its app";
     open.textContent = "Open ↗";
     open.addEventListener("click", () => void invoke("open_file", fileRef(m)).catch((e) => toast(`Couldn't open it: ${e}`)));
-    el.append(body, open, handle, rotate);
+    el.append(body, playButton(body), open, handle, rotate);
     const state = { gone: false, local: "" };
     void showFile(m, body, state);
     return {
@@ -327,7 +334,7 @@ function makeEl(id: string, m: Item): { el: HTMLDivElement; unbind: () => void }
     el.classList.add("link", "video");
     const body = document.createElement("div");
     body.className = "link-body";
-    el.append(body, handle, rotate);
+    el.append(body, playButton(body), handle, rotate);
     return { el, unbind: playFromNote(m, body, (src) => showVideo(body, src)) };
   }
   if (m.get("kind") === "image") {
@@ -378,6 +385,23 @@ function playFromNote(m: Item, body: HTMLElement, show: (src: string) => void): 
     gone = true;
     if (local) URL.revokeObjectURL(local);
   };
+}
+
+/** The ▶ / ❚❚ button of a selected video (user, 2026-11-30): a click on the video itself
+ *  only selects and moves it. Shown only while the body has a player (links.ts). */
+function playButton(body: HTMLElement): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = "media-play";
+  const show = (playing: boolean): void => {
+    b.textContent = playing ? "❚❚" : "▶";
+    b.title = playing ? "Pause (K)" : "Play (K, or double-click the video)";
+  };
+  show(false);
+  b.addEventListener("click", () => void togglePlay(body));
+  // Every way of playing (this button, double-click, K, a video ending) reports here.
+  body.addEventListener("playstate", (e) => show((e as CustomEvent<boolean>).detail));
+  return b;
 }
 
 /** What identifies a linked file to Rust (files.rs). */
@@ -1023,6 +1047,12 @@ export function viewCenter(): Point {
   return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
 }
 
+/** The toolbar's Text button: a new box in the middle of the view, ready to type. */
+export function addTextBox(): void {
+  const c = viewCenter();
+  createText({ x: c.x - 120, y: c.y });
+}
+
 function createText(p: Point): void {
   if (!note) return;
   const n = note;
@@ -1330,7 +1360,7 @@ surface.addEventListener("pointerdown", (e) => {
   }
   // A selected link's own controls (play, video controls, its URL text) work as usual.
   if (
-    target.closest(".item.link.selected :is(button, video, .link-card span), .item.selected > .link-open, .item.audio.selected :is(button, .audio-track), .item.file.selected .audio-track") &&
+    target.closest(".item.link.selected .link-card :is(span, button), .item.selected > .link-open, .item.selected > .media-play, .item.audio.selected :is(button, .audio-track), .item.file.selected :is(.audio-play, .audio-track)") &&
     !surface.classList.contains("multi")
   )
     return;
@@ -1563,9 +1593,26 @@ surface.addEventListener("pointerup", pointerEnd);
 surface.addEventListener("pointercancel", pointerEnd);
 
 surface.addEventListener("dblclick", (e) => {
-  if (tools.tool !== "select" || (e.target as HTMLElement).closest(".item")) return;
+  if (tools.tool !== "select") return;
+  // The canvas captures the pointer on press, so the event's target may be the canvas
+  // itself: find the item under the pointer instead.
+  const item = document.elementsFromPoint(e.clientX, e.clientY).find((el) => el.closest(".item"))?.closest<HTMLElement>(".item");
+  // On a video (or any player): play / pause. A single click only selects and moves it.
+  if (item) {
+    const body = item.querySelector<HTMLElement>(".link-body");
+    if (body) togglePlay(body);
+    return;
+  }
   createText(toCanvas(e.clientX, e.clientY));
 });
+
+/** K: play / pause the one selected video (YouTube's key; Space pans). */
+function playSelected(): boolean {
+  const { items, strokes } = selectedParts();
+  if (items.length !== 1 || strokes.size) return false;
+  const body = els.get(items[0])?.el.querySelector<HTMLElement>(".link-body");
+  return !!body && togglePlay(body) !== null;
+}
 
 // Files dropped on the canvas (Tauri's own drop handler is off: dragDropEnabled=false).
 surface.addEventListener("dragover", (e) => {
@@ -1635,6 +1682,7 @@ export function canvasKey(e: KeyboardEvent): boolean {
     setSelection([]);
     return true;
   }
+  if ((e.key === "k" || e.key === "K") && !isTyping() && !e.ctrlKey && !e.metaKey && !e.altKey && playSelected()) return true;
   if ((e.key === "Delete" || e.key === "Backspace") && !isTyping() && selection.size && note) {
     deleteSelected();
     return true;

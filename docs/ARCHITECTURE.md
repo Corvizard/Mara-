@@ -44,7 +44,10 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 - Notes live in `<data dir>/mara/notes/<id>.mara` for every build (not per-app-ID dirs). IDs are lowercase alphanumerics only (path-safe). Folders are `meta.folder` inside each note, not directories; `index.tsv` (rebuildable cache, validated by file size and mtime) and `folders.txt` (empty folders, local) sit beside the notes (ADR 0014).
 - Drawings are always above items (images, text): `#items` is its own stacking context
   (`z-index: 0`) placed before `#ink` in `#world`, so an item's `z` orders items only. A
-  UI test checks it (plan 0015).
+  UI test checks it (plan 0015). Among items, text boxes are always above media (images,
+  videos, links, audio, files): their z-index is offset by `TEXT_LAYER` (`canvas.ts`
+  `position`; user, 2026-11-30). Videos and players never take clicks: a click selects
+  and moves; ▶ on the selected item, a double-click or K plays (`links.ts` `togglePlay`).
 - Text styles are optional item keys; defaults are never stored, so a missing key means the default (ADR 0015).
 - Undo is per action: finished actions call `NoteDoc.endStep()`; only typing groups (Yjs captures 500 ms).
 - Note files: `"MARA"` + records (Yjs updates, SHA-256-addressed blobs); torn tails ignored; compaction on open (ADR 0009).

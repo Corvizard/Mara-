@@ -798,6 +798,13 @@ header {
   pointer-events: none;
 }
 
+/* Players never take clicks: a click selects and moves, a double-click or K plays. */
+.link-body video,
+.link-body iframe,
+.link-play {
+  pointer-events: none;
+}
+
 .link-body img,
 .link-body video,
 .link-body iframe {
@@ -815,6 +822,8 @@ header {
 }
 
 .link-play {
+  display: grid;
+  place-items: center;
   position: absolute;
   left: 50%;
   top: 50%;
@@ -826,7 +835,6 @@ header {
   background: rgb(0 0 0 / 0.7);
   color: #fff;
   font-size: 20px;
-  cursor: pointer;
 }
 
 .link-missing {
@@ -852,6 +860,31 @@ header {
 
 .item.link.selected > .link-open {
   display: block;
+}
+
+/* Play / pause on a selected video: clicks on the video itself only move it. */
+.media-play {
+  display: none;
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  z-index: 1;
+  min-width: 34px;
+  padding: 3px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--fg);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.item.selected:has(> .link-body.playable) > .media-play {
+  display: block;
+}
+
+#surface.multi .item .media-play {
+  display: none;
 }
 
 #surface.multi .item .link-open {
@@ -1354,6 +1387,7 @@ header {
 #tools.text-mode .ink-only,
 #tools.text-mode #add-media,
 #tools.text-mode #add-link,
+#tools.text-mode #add-text,
 #tools.text-mode #record,
 #tools.text-mode #zoom {
   display: none;
