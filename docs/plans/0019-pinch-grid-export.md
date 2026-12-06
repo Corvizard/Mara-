@@ -141,5 +141,5 @@ Holding Alt skips snapping for one drag.
   CDP touch on the WebView: width 240 → 480, font 16 → 32 px. Keyboard hints hidden on
   touch screens. `just check` passes. Done.
 - 2026-12-06 (after merge): user feedback on the real app: the dots were excessive, and a
-  dragged box left trails on WebKitGTK (likely the dot background; user to confirm gone). Dots removed; a snapped drag now shows guide
+  dragged box left trails on WebKitGTK (the dot background: gone once removed, user confirmed). Dots removed; a snapped drag now shows guide
   lines at the edge it landed on (`canvas.ts` `guides()`, `#snap-x`/`#snap-y`).

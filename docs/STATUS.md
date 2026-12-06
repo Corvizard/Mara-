@@ -35,7 +35,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- Plan 0019 (ADR 0021) is in `main`. Open: does the drag trail on WebKitGTK stay gone now that the grid dots are removed (plan 0019 Log, last entry)? The user should still try pinch on a phone (`just apk-test`) and both exports. Code: `app/src/export.ts`, `app/src-tauri/src/export.rs`, `app/src/notemenu.ts`, `app/src/grid.ts`, `canvas.ts` `scaleItem`/`pinchScale`.
+- Plan 0019 (ADR 0021) is in `main`. The grid dots are gone (they caused a drag trail on WebKitGTK). The user should still try pinch on a phone (`just apk-test`) and both exports. Code: `app/src/export.ts`, `app/src-tauri/src/export.rs`, `app/src/notemenu.ts`, `app/src/grid.ts`, `canvas.ts` `scaleItem`/`pinchScale`.
 - Next with the user: their first **sync test**, `docs/SYNC-TEST.md` (server on this PC via `just server-lan`; Windows + phone Mara Sync from the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
 - `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
 - `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.

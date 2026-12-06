@@ -23,7 +23,8 @@ ink in SVG), so a picture of it needs a renderer that matches what the webview d
   part of the note: it's how this person works on this device, not content. 20-unit grid,
   not drawn: a drag shows a guide line across the canvas where the item's edge snapped
   (a standing dot grid was tried first; the user found it excessive, and trails appeared
-  behind dragged boxes on WebKitGTK, likely the dot background repainting, 2026-12-06); moves, group moves, resizes (unrotated items), arrow keys and new
+  behind dragged boxes on WebKitGTK from the dot background repainting; gone once
+  removed, 2026-12-06); moves, group moves, resizes (unrotated items), arrow keys and new
   text boxes snap; Alt during a drag places freely. Pinch and rotation don't snap to it
   (pinch stays smooth; rotation already snaps to quarter turns).
 - **PNG is drawn by the webview itself**: a copy of `#items` and `#ink` inside an SVG
