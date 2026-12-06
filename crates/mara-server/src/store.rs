@@ -5,8 +5,8 @@
 //! <data>/users/<user>.json              {"salt", "auth_hash", "key"?, "recovery"?} (hex)
 //! <data>/users/<user>.key               legacy place of "key" (read; moved on next write)
 //! <data>/notes/<user>/<note>/records    ["MRL1" · first (u64 LE)] · frames: len (u32 LE) · record
-//! <data>/notes/<user>/<note>/deleted    present = note deleted (until edited again)
-//! <data>/blobs/<user>/<sha256>          image bytes
+//! <data>/notes/<user>/<note>/deleted    present = note deleted (records freed; until edited again)
+//! <data>/blobs/<user>/<sha256>          image bytes; mtime = last upload or report of use
 //! ```
 //!
 //! The server never interprets record contents; Yjs merges them on the devices.
@@ -176,6 +176,8 @@ pub struct Usage {
     pub bytes: u64,
     pub notes: usize,
     pub blobs: usize,
+    /// Deleted notes' markers (no records), capped by [`MAX_TOMBSTONES`].
+    pub tombstones: usize,
 }
 
 /// Records one note's log may hold. Devices compact at 200 (`engine::COMPACT_AT`), so only
@@ -184,6 +186,11 @@ pub const MAX_RECORDS_PER_NOTE: usize = 20_000;
 /// The note-index cache keeps at most this many records in all (about 50 bytes each);
 /// least recently used notes are dropped and read again when needed.
 const CACHE_RECORDS: usize = 2_000_000;
+/// Deleted notes remembered per account; past this the oldest markers go (a device that
+/// still has such a note then sends it again: nothing is lost, it may come back).
+pub const MAX_TOMBSTONES: usize = 50_000;
+/// An image that no device reported in use for this long is deleted (plan 0021 step 3c).
+pub const BLOB_GRACE: Duration = Duration::from_secs(30 * 24 * 3600);
 
 fn over_quota(what: &str) -> io::Error {
     io::Error::new(
@@ -490,8 +497,13 @@ impl Store {
             .flatten()
             .flatten()
         {
-            u.notes += 1;
-            u.bytes += size(e.path().join("records"));
+            let records = e.path().join("records");
+            if records.exists() {
+                u.notes += 1;
+                u.bytes += size(records);
+            } else {
+                u.tombstones += 1;
+            }
         }
         for e in fs::read_dir(self.dir.join("blobs").join(user))
             .into_iter()
@@ -532,12 +544,17 @@ impl Store {
 
     /// Record a change in what `user` stores (after it was written).
     fn add_usage(&self, user: &str, bytes: i64, notes: isize, blobs: isize) {
+        self.add_usage_tomb(user, bytes, notes, blobs, 0);
+    }
+
+    fn add_usage_tomb(&self, user: &str, bytes: i64, notes: isize, blobs: isize, tombs: isize) {
         let current = self.usage(user);
         let mut map = self.usage.lock().unwrap();
         let u = map.entry(user.to_owned()).or_insert(current);
         u.bytes = u.bytes.saturating_add_signed(bytes);
         u.notes = u.notes.saturating_add_signed(notes);
         u.blobs = u.blobs.saturating_add_signed(blobs);
+        u.tombstones = u.tombstones.saturating_add_signed(tombs);
     }
 
     fn note_dir(&self, user: &str, note: &str) -> PathBuf {
@@ -581,6 +598,11 @@ impl Store {
             }
             let (count, first) = self.with_log(user, &id, |log| Ok((log.count(), log.first)))?;
             let deleted = dir.join(&id).join("deleted").exists();
+            if deleted && count > 0 {
+                // Deleted before records were freed on delete (older servers).
+                self.free_note(user, &id)?;
+            }
+            let (count, first) = if deleted { (0, 0) } else { (count, first) };
             out.push(NoteSummary {
                 id,
                 count,
@@ -614,7 +636,7 @@ impl Store {
             if log.records.len() + fresh.len() > MAX_RECORDS_PER_NOTE {
                 return Err(over_quota("this note has too many unmerged changes"));
             }
-            new_note = !log.path.parent().unwrap().exists();
+            new_note = !log.path.exists();
             let bytes: u64 = fresh.iter().map(|r| 4 + r.len() as u64).sum();
             self.check_room(user, bytes, new_note as usize, 0)?;
             grew = bytes;
@@ -638,10 +660,9 @@ impl Store {
             Ok((log.count(), log.count() - before))
         })?;
         if grew > 0 {
-            self.add_usage(user, grew as i64, new_note as isize, 0);
-        }
-        if !records.is_empty() {
-            let _ = fs::remove_file(self.note_dir(user, note).join("deleted"));
+            // Editing a deleted note brings it back: its marker is no longer a tombstone.
+            let revived = fs::remove_file(self.note_dir(user, note).join("deleted")).is_ok();
+            self.add_usage_tomb(user, grew as i64, new_note as isize, 0, -(revived as isize));
         }
         Ok((count, accepted))
     }
@@ -765,7 +786,107 @@ impl Store {
         if !dir.is_dir() {
             return Ok(());
         }
-        fs::write(dir.join("deleted"), b"")
+        self.free_note(user, note)
+    }
+
+    /// Mark a note deleted and free its records at once (plan 0021 step 3c). A device that
+    /// still edits it sees fewer records than it pulled and sends its whole copy again
+    /// (`engine::sync_once`), so freeing early loses nothing.
+    fn free_note(&self, user: &str, note: &str) -> io::Result<()> {
+        let dir = self.note_dir(user, note);
+        let records = dir.join("records");
+        {
+            // Under the index lock, so no push to this note runs meanwhile.
+            let mut cache = self.logs.lock().unwrap();
+            let freed = fs::metadata(&records).ok().map(|m| m.len());
+            let was_tomb = freed.is_none() && dir.join("deleted").exists();
+            fs::write(dir.join("deleted"), b"")?;
+            if let Some(len) = freed {
+                fs::remove_file(&records)?;
+                cache.map.remove(&(user.to_owned(), note.to_owned()));
+                drop(cache);
+                self.add_usage_tomb(user, -(len as i64), -1, 0, 1);
+            } else if !was_tomb {
+                drop(cache);
+                self.add_usage_tomb(user, 0, 0, 0, 1);
+            }
+        }
+        if self.usage(user).tombstones > MAX_TOMBSTONES {
+            self.drop_oldest_tombstones(user, MAX_TOMBSTONES);
+        }
+        Ok(())
+    }
+
+    /// Forget the oldest deleted notes until at most `cap` remain (rare: a full scan, which
+    /// also corrects the tracked count).
+    fn drop_oldest_tombstones(&self, user: &str, cap: usize) {
+        let base = self.dir.join("notes").join(user);
+        let mut tombs: Vec<(std::time::SystemTime, PathBuf)> = fs::read_dir(&base)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| !p.join("records").exists())
+            .filter_map(|p| Some((fs::metadata(p.join("deleted")).ok()?.modified().ok()?, p)))
+            .collect();
+        tombs.sort();
+        let extra = tombs.len().saturating_sub(cap);
+        let mut left = tombs.len();
+        for (_, p) in tombs.into_iter().take(extra) {
+            if fs::remove_dir_all(p).is_ok() {
+                left -= 1;
+            }
+        }
+        let current = self.usage(user);
+        self.usage.lock().unwrap().insert(
+            user.to_owned(),
+            Usage {
+                tombstones: left,
+                ..current
+            },
+        );
+    }
+
+    /// A device's report of the images its notes use (plan 0021 step 3c): those are kept
+    /// (their time is renewed); images no report named for [`BLOB_GRACE`] are deleted.
+    /// Returns the reported images this server doesn't have, so the device sends them.
+    /// An upload counts as a report, so an image is never deleted before its note
+    /// arrives; and while no device reports, nothing is deleted.
+    pub fn blobs_in_use(&self, user: &str, used: &[String]) -> io::Result<Vec<String>> {
+        let now = std::time::SystemTime::now();
+        let mut missing = Vec::new();
+        for hash in used {
+            let Some(path) = self.blob_path(user, hash) else {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad blob id"));
+            };
+            match OpenOptions::new().write(true).open(&path) {
+                Ok(f) => f.set_modified(now)?,
+                Err(e) if e.kind() == io::ErrorKind::NotFound => missing.push(hash.clone()),
+                Err(e) => return Err(e),
+            }
+        }
+        let cutoff = now - BLOB_GRACE;
+        let (mut bytes, mut count) = (0i64, 0isize);
+        for e in fs::read_dir(self.dir.join("blobs").join(user))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let Ok(meta) = e.metadata() else { continue };
+            let stale = meta.modified().is_ok_and(|t| t < cutoff);
+            if e.file_name().len() == 64
+                && meta.is_file()
+                && stale
+                && fs::remove_file(e.path()).is_ok()
+            {
+                bytes += meta.len() as i64;
+                count += 1;
+            }
+        }
+        if count > 0 {
+            self.add_usage(user, -bytes, 0, -count);
+        }
+        Ok(missing)
     }
 
     fn blob_path(&self, user: &str, hash: &str) -> Option<PathBuf> {
@@ -961,7 +1082,8 @@ mod tests {
             Usage {
                 bytes: 44 + 5 + 3,
                 notes: 2,
-                blobs: 1
+                blobs: 1,
+                tombstones: 0
             }
         );
     }
@@ -1014,6 +1136,86 @@ mod tests {
                 .map
                 .contains_key(&("alice".to_owned(), "a2".to_owned()))
         );
+    }
+
+    #[test]
+    fn deleting_frees_records_and_an_edit_brings_the_note_back() {
+        let s = temp_store("free");
+        s.push("alice", "n1", &[vec![7; 100], vec![8; 100]])
+            .unwrap();
+        s.delete("alice", "n1").unwrap();
+        let n = &s.list("alice").unwrap()[0];
+        assert!(n.deleted && n.count == 0);
+        assert_eq!(
+            s.usage("alice"),
+            Usage {
+                tombstones: 1,
+                ..Usage::default()
+            }
+        );
+        assert_eq!(s.usage("alice"), s.count_usage("alice"));
+        // A device that kept editing sends its whole copy: the note is back, complete.
+        s.push("alice", "n1", &[vec![7; 100], vec![8; 100], vec![9; 10]])
+            .unwrap();
+        let n = &s.list("alice").unwrap()[0];
+        assert!(!n.deleted && n.count == 3);
+        assert_eq!(s.usage("alice"), s.count_usage("alice"));
+        assert_eq!(s.usage("alice").tombstones, 0);
+    }
+
+    #[test]
+    fn notes_deleted_by_older_servers_are_freed_when_listed() {
+        let s = temp_store("legacy-delete");
+        s.push("alice", "n1", &[b"a".to_vec()]).unwrap();
+        fs::write(s.note_dir("alice", "n1").join("deleted"), b"").unwrap();
+        let n = &s.list("alice").unwrap()[0];
+        assert!(n.deleted && n.count == 0);
+        assert!(!s.note_dir("alice", "n1").join("records").exists());
+    }
+
+    #[test]
+    fn unreported_images_are_collected_after_the_grace_period() {
+        let s = temp_store("blob-gc");
+        let (used, unused, old_used) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
+        for b in [&used, &unused, &old_used] {
+            s.put_blob("alice", b, b"img").unwrap();
+        }
+        let long_ago = std::time::SystemTime::now() - BLOB_GRACE - Duration::from_secs(60);
+        for b in [&unused, &old_used] {
+            let f = OpenOptions::new()
+                .write(true)
+                .open(s.blob_path("alice", b).unwrap())
+                .unwrap();
+            f.set_modified(long_ago).unwrap();
+        }
+        let missing = "dd".repeat(32);
+        let reply = s
+            .blobs_in_use("alice", &[used.clone(), old_used.clone(), missing.clone()])
+            .unwrap();
+        assert_eq!(reply, vec![missing], "used but absent: the device sends it");
+        assert!(s.has_blob("alice", &used));
+        assert!(s.has_blob("alice", &old_used), "reported: kept and renewed");
+        assert!(
+            !s.has_blob("alice", &unused),
+            "unreported for 30 days: gone"
+        );
+        assert_eq!(s.usage("alice"), s.count_usage("alice"));
+        assert!(s.blobs_in_use("alice", &["../x".into()]).is_err());
+    }
+
+    #[test]
+    fn oldest_tombstones_go_past_the_cap_and_the_count_is_corrected() {
+        let s = temp_store("tombs");
+        for n in ["t1", "t2", "t3"] {
+            s.push("alice", n, &[b"x".to_vec()]).unwrap();
+            s.delete("alice", n).unwrap();
+            std::thread::sleep(Duration::from_millis(20)); // distinct marker times
+        }
+        s.usage.lock().unwrap().get_mut("alice").unwrap().tombstones = 99; // drifted
+        s.drop_oldest_tombstones("alice", 2);
+        assert!(!s.note_dir("alice", "t1").exists(), "oldest forgotten");
+        assert!(s.note_dir("alice", "t2").exists() && s.note_dir("alice", "t3").exists());
+        assert_eq!(s.usage("alice"), s.count_usage("alice"));
     }
 
     #[test]

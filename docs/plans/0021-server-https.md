@@ -138,8 +138,8 @@ this list, recorded in the Log.
 
 - [x] 1. ACME + TLS serving (`tls.rs`), `serve --https` (done, see Log).
 - [x] 2. UPnP (`upnp.rs`) (done; low-port refusal found, see Log).
-- [ ] 3a. Hardening of the existing server (Security 1–6), with tests.
-- [ ] 3c. Storage lifecycle (Security 7): counts in quotas, unknown-note deletes, image
+- [x] 3a. Hardening of the existing server (Security 1–6), with tests.
+- [x] 3c. Storage lifecycle (Security 7): counts in quotas, unknown-note deletes, image
   collection (server endpoint + mara-sync engine report), purge of deleted notes; tests.
 - [ ] 3. Settings + accounts: `config.json`, account states (pending), invites,
   `/v1/signup`, login answers for pending accounts; tests in `crates/mara-server/tests/`.
@@ -228,3 +228,16 @@ Windows/macOS).
   big pushes of different accounts run one at a time (pre-existing; fine at home scale,
   revisit if a server has many active users). Free-disk floor not done: std has no
   free-space call and a crate is a new dependency; the server-wide limit covers it.
+- 2026-12-06: step 3c (Security 7). Deleting a note frees its records at once (marker kept;
+  50 000 markers per account, oldest dropped); notes deleted by older servers are freed when
+  listed. Engine rule: when the server holds fewer records than a device pulled, the device
+  resets that note and sends all of it (covers freed notes and restored backups); the
+  strengthened `edit_beats_delete` test fails without the rule (checked). Images: devices
+  report the images in use after a complete pass, daily (`POST /v1/blobs-in-use`, 4 MiB
+  limit); reported ones get their mtime renewed, ones not renewed for 30 days are deleted,
+  and the reply names used images the server lacks, which the device uploads again
+  (self-healing). Uploads set the mtime, so new images are safe for 30 days. Audit notes:
+  the server learns which image IDs are still in use (it already knew all IDs; on
+  encrypted accounts they stay opaque); a client that reports an incomplete list only
+  harms its own account; **older clients + this server** lose earlier content in the
+  edit-after-delete case, so devices must be updated with the server (SELF_HOSTING.md).

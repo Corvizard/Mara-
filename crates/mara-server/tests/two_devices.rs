@@ -267,9 +267,19 @@ fn edit_beats_delete(name: &str, encrypted: bool) {
     let mut b = device(&dir, "b", &base, encrypted);
     let (id, _) = a.local.store.create("Keep me").unwrap();
     let id = id.as_str().to_owned();
+    edit(&a, &id, |items, t| {
+        add_item(
+            items,
+            t,
+            "early",
+            "text",
+            ("note", "before the delete".into()),
+        )
+    });
     a.sync_once().unwrap();
     b.sync_once().unwrap();
-    // B deletes; meanwhile A edits before hearing about it.
+    // B deletes (the server frees the note's records); meanwhile A edits before hearing
+    // about it, so A must send its whole note again, not just the new edit.
     b.local.store.delete(&NoteId::parse(&id).unwrap()).unwrap();
     b.sync_once().unwrap();
     edit(&a, &id, |items, t| {
@@ -279,7 +289,70 @@ fn edit_beats_delete(name: &str, encrypted: bool) {
     assert!(ra.deleted.is_empty(), "A's unsent edit must win: {ra:?}");
     let rb = b.sync_once().unwrap();
     assert_eq!(rb.created, vec![id.clone()]);
-    assert_eq!(item_keys(&load(&b, &id)), vec!["late"]);
+    assert_eq!(item_keys(&load(&b, &id)), vec!["early", "late"]);
+}
+
+/// Images on the server (plan 0021 step 3c): ones in use are kept and, if lost, sent again;
+/// ones no device names are deleted once 30 days old.
+fn image_collection(name: &str, encrypted: bool) {
+    let dir = temp(name);
+    let base = server(&dir);
+    let mut a = device(&dir, "a", &base, encrypted);
+    a.report_blobs_every = std::time::Duration::ZERO;
+    let (id, _) = a.local.store.create("Pictures").unwrap();
+    let id = id.as_str().to_owned();
+    let (note, mut file) = a
+        .local
+        .store
+        .open_file(&NoteId::parse(&id).unwrap())
+        .unwrap();
+    let blob = file.put_blob(IMAGE).unwrap();
+    let sv = note.doc().transact().state_vector();
+    let items = note.doc().get_or_insert_map("items");
+    add_item(
+        &items,
+        &mut note.doc().transact_mut(),
+        "img",
+        "image",
+        ("blob", blob.to_hex()),
+    );
+    file.push_update(note.doc().transact().encode_state_as_update_v1(&sv));
+    file.flush().unwrap();
+    drop((note, file));
+    a.sync_once().unwrap();
+
+    let blobs = dir.join("server").join("blobs").join("alice");
+    let on_server = || std::fs::read_dir(&blobs).unwrap().count();
+    assert_eq!(on_server(), 1);
+    // Lost on the server: the next report finds it missing and A sends it again.
+    for e in std::fs::read_dir(&blobs).unwrap() {
+        std::fs::remove_file(e.unwrap().path()).unwrap();
+    }
+    a.sync_once().unwrap();
+    assert_eq!(on_server(), 1, "re-sent");
+    // An image nobody uses, uploaded long ago: collected at the next report.
+    let stray = blobs.join("ee".repeat(32));
+    std::fs::write(&stray, b"stray").unwrap();
+    let old = std::time::SystemTime::now() - mara_server::store::BLOB_GRACE * 2;
+    std::fs::File::options()
+        .write(true)
+        .open(&stray)
+        .unwrap()
+        .set_modified(old)
+        .unwrap();
+    a.sync_once().unwrap();
+    assert!(!stray.exists(), "unused image collected");
+    assert_eq!(on_server(), 1, "the used one stays");
+}
+
+#[test]
+fn plain_images_are_collected_and_restored() {
+    image_collection("img-plain", false);
+}
+
+#[test]
+fn encrypted_images_are_collected_and_restored() {
+    image_collection("img-enc", true);
 }
 
 #[test]

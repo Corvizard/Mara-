@@ -100,8 +100,13 @@ The server protects itself against abuse (plan 0021); the values are built in fo
 - **Sessions** end after a day unused or 30 days in all; devices log in again by themselves.
 - Behind a reverse proxy or tunnel, every client seems to come from the proxy's address,
   so the per-address limits apply to all clients together.
-- Images are never deleted from the server, even when no note uses them any more
-  (being fixed: plan 0021 step 3c).
+- **Deleted notes** free their space on the server at once (a small marker stays; at most
+  50 000 per account). **Images** that no device has reported in use for 30 days are
+  deleted; devices report once a day after a full sync, so while no device syncs nothing
+  is deleted.
+- Update every device's Mara Sync together with the server: older versions don't re-send
+  a whole note when its records were freed (a note deleted on one device but still edited
+  on an old one would arrive incomplete elsewhere).
 
 ## What's on disk
 

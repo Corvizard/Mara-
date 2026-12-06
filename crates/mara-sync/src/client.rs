@@ -420,6 +420,27 @@ impl Client {
         Ok(())
     }
 
+    /// Tell the server which images this account's notes use (plan 0021): it deletes
+    /// images no device has named for 30 days. Returns the named images it lacks, or None
+    /// when the server is too old to collect images.
+    pub fn blobs_in_use(&mut self, hashes: &[String]) -> Result<Option<Vec<String>>, Error> {
+        #[derive(Deserialize)]
+        struct Reply {
+            missing: Vec<String>,
+        }
+        let body = serde_json::json!({ "blobs": hashes }).to_string();
+        match self.authed(|a, base, auth| {
+            a.post(format!("{base}/v1/blobs-in-use"))
+                .header("Authorization", auth)
+                .header("Content-Type", "application/json")
+                .send(&body)
+        }) {
+            Ok(resp) => Ok(Some(json::<Reply>(resp)?.missing)),
+            Err(Error::Protocol(e)) if e == "HTTP 404" => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
     pub fn has_blob(&mut self, hash: &str) -> Result<bool, Error> {
         match self.authed(|a, base, auth| {
             a.head(format!("{base}/v1/blobs/{hash}"))

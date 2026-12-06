@@ -27,6 +27,8 @@ type Shared = State<Arc<Store>>;
 
 /// Largest request body (a big image plus framing).
 const MAX_BODY: usize = 80 << 20;
+/// Largest images-in-use report (20 000 IDs as JSON is about 1.4 MB).
+const BLOBS_REPORT_BODY: usize = 4 << 20;
 /// Largest body of a request made before logging in.
 const PUBLIC_BODY: usize = 16 << 10;
 /// Pull responses are cut around this size; clients ask again for the rest.
@@ -57,6 +59,10 @@ pub fn app(store: Arc<Store>) -> Router {
             get(get_blob).put(put_blob).head(head_blob),
         )
         .route("/v1/key", get(get_key).put(put_key))
+        .route(
+            "/v1/blobs-in-use",
+            post(blobs_in_use).layer(DefaultBodyLimit::max(BLOBS_REPORT_BODY)),
+        )
         .route_layer(axum::middleware::from_fn_with_state(store.clone(), session))
         .layer(DefaultBodyLimit::max(MAX_BODY));
     public
@@ -492,6 +498,32 @@ async fn put_blob(
     match store.put_blob(&user, &hash, &body) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => io_reply(&e),
+    }
+}
+
+#[derive(Deserialize)]
+struct BlobsInUse {
+    blobs: Vec<String>,
+}
+
+#[derive(Serialize)]
+struct BlobsMissing {
+    missing: Vec<String>,
+}
+
+/// A device reports the images its notes use; unused ones are collected (plan 0021 step
+/// 3c). The reply names used images the server lacks, for the device to send.
+async fn blobs_in_use(
+    State(store): Shared,
+    Extension(User(user)): Extension<User>,
+    Json(req): Json<BlobsInUse>,
+) -> Response {
+    let store = store.clone();
+    let r = tokio::task::spawn_blocking(move || store.blobs_in_use(&user, &req.blobs)).await;
+    match r {
+        Ok(Ok(missing)) => Json(BlobsMissing { missing }).into_response(),
+        Ok(Err(e)) => io_reply(&e),
+        Err(_) => status(StatusCode::INTERNAL_SERVER_ERROR, "storage error"),
     }
 }
 

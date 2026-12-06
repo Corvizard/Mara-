@@ -43,6 +43,13 @@ pub trait Local {
     /// Append remote records, creating the note if it doesn't exist.
     fn append_remote(&self, id: &str, updates: &[Vec<u8>]) -> Result<Appended, String>;
     fn missing_blobs(&self, id: &str) -> Result<Vec<BlobId>, String>;
+    /// Images the note's items use.
+    fn used_blobs(&self, id: &str) -> Result<Vec<BlobId>, String> {
+        Ok(note_of(&self.snapshot(id)?)?
+            .referenced_blobs()
+            .into_iter()
+            .collect())
+    }
     fn blob(&self, id: &str, blob: &BlobId) -> Result<Vec<u8>, String>;
     fn put_blob(&self, id: &str, data: &[u8]) -> Result<BlobId, String>;
     fn delete(&self, id: &str) -> Result<(), String>;
@@ -197,6 +204,18 @@ struct NoteState {
 #[derive(Serialize, Deserialize, Default)]
 struct SyncState {
     notes: BTreeMap<String, NoteState>,
+    /// When images in use were last reported to the server (Unix seconds).
+    #[serde(default)]
+    blobs_reported: u64,
+}
+
+/// How often a device reports the images its notes use (plan 0021 step 3c).
+pub const REPORT_BLOBS_EVERY: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 /// What one pass did.
@@ -256,6 +275,8 @@ pub struct Engine<L: Local> {
     state: SyncState,
     /// Records a server log may hold before this device compacts it.
     pub compact_at: usize,
+    /// How often images in use are reported ([`REPORT_BLOBS_EVERY`]).
+    pub report_blobs_every: std::time::Duration,
 }
 
 impl<L: Local> Engine<L> {
@@ -273,6 +294,7 @@ impl<L: Local> Engine<L> {
             state_path,
             state,
             compact_at: COMPACT_AT,
+            report_blobs_every: REPORT_BLOBS_EVERY,
         }
     }
 
@@ -371,6 +393,12 @@ impl<L: Local> Engine<L> {
 
             let mut server_count = remote.get(&sid).map_or(0, |r| r.count);
             let server_first = remote.get(&sid).map_or(0, |r| r.first);
+            // The server holds fewer records than this device pulled: it freed them (the
+            // note was deleted elsewhere and this device kept editing it) or lost them (a
+            // restored backup). Start over, so the push below sends the whole note.
+            if server_count < ns.pulled {
+                ns = NoteState::default();
+            }
 
             // Pull.
             if server_count > ns.pulled {
@@ -479,6 +507,47 @@ impl<L: Local> Engine<L> {
             self.state.notes.insert(id, ns);
             self.save_state()?;
         }
+        self.report_blobs()?;
         Ok(report)
+    }
+
+    /// After a complete pass, at most every [`Engine::report_blobs_every`]: tell the server
+    /// which images this device's notes use, so it can delete the rest, and send any it
+    /// lacks (plan 0021 step 3c). Every note was just synced, so the list is complete.
+    fn report_blobs(&mut self) -> Result<(), Error> {
+        let now = unix_now();
+        if now
+            < self
+                .state
+                .blobs_reported
+                .saturating_add(self.report_blobs_every.as_secs())
+        {
+            return Ok(());
+        }
+        // Server ID -> (note, image), for sending missing ones.
+        let mut used: HashMap<String, (String, BlobId)> = HashMap::new();
+        for id in self.local.ids()? {
+            for blob in self.local.used_blobs(&id)? {
+                used.entry(self.codec.server_blob_id(&blob.0))
+                    .or_insert((id.clone(), blob));
+            }
+        }
+        let ids: Vec<String> = used.keys().cloned().collect();
+        if let Some(missing) = self.client.blobs_in_use(&ids)? {
+            for bid in missing {
+                let Some((note, blob)) = used.get(&bid) else {
+                    continue;
+                };
+                // Not on this device either: nothing to send (another device has it).
+                let Ok(data) = self.local.blob(note, blob) else {
+                    continue;
+                };
+                let body = self.codec.seal_blob(&blob.0, &data).map_err(Error::Local)?;
+                self.client.put_blob(&bid, &body)?;
+            }
+        }
+        self.state.blobs_reported = now;
+        self.save_state()?;
+        Ok(())
     }
 }
