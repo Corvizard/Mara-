@@ -3,6 +3,9 @@
 
 pub mod store;
 
+pub mod tls;
+pub mod upnp;
+
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -365,6 +368,126 @@ async fn put_key(State(store): Shared, headers: HeaderMap, body: Bytes) -> Respo
         Err(KeyRefused::NotEncrypted) => status(StatusCode::INTERNAL_SERVER_ERROR, "unexpected"),
         Err(KeyRefused::Io(e)) => status(StatusCode::BAD_REQUEST, &e),
     }
+}
+
+/// What to say when the router can't set things up and no address was given.
+const BY_HAND: &str = "Set it up by hand instead: on your router, forward port 443 to this \
+computer, then start the server with your public address: mara-server serve --https ADDRESS \
+(your router's status page shows the address). See SELF_HOSTING.md.";
+
+/// Serve over HTTPS on an already-bound listener, with a Let's Encrypt certificate kept
+/// renewed (plan 0021). `address` is the public IP address or domain; without it, the
+/// router is asked (UPnP) for the address, and in any case to forward port 443 here.
+/// `ready` gets the address devices connect to, once a certificate is served.
+pub fn serve_https_blocking(
+    store: Arc<Store>,
+    listener: std::net::TcpListener,
+    data: &std::path::Path,
+    address: Option<String>,
+    staging: bool,
+    ready: impl FnOnce(String) + Send + 'static,
+) -> Result<(), String> {
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let rt = tokio::runtime::Builder::new_multi_thread()
+        .enable_io()
+        .enable_time()
+        .build()
+        .map_err(|e| e.to_string())?;
+    rt.block_on(async move {
+        let router = match upnp::Router::open(port).await {
+            Ok((router, public)) => {
+                eprintln!(
+                    "mara-server: the router forwards port {} to {} (UPnP); its internet address is {public}",
+                    upnp::PUBLIC_PORT,
+                    router.local()
+                );
+                if upnp::not_public(public) {
+                    let why = format!(
+                        "your router's internet address {public} isn't public: your provider \
+                         shares one address among customers (CGNAT), or another router sits \
+                         in front of this one. Devices outside your home can't reach this \
+                         server by port forwarding. See SELF_HOSTING.md, \"Other ways to \
+                         reach your server\"."
+                    );
+                    if address.is_none() {
+                        router.close().await;
+                        return Err(why);
+                    }
+                    eprintln!("mara-server: warning: {why}");
+                }
+                Some((router, public))
+            }
+            Err(e) if address.is_none() => return Err(format!("{e}. {BY_HAND}")),
+            Err(e) => {
+                eprintln!("mara-server: the router didn't forward the port ({e}); expecting it forwarded by hand");
+                None
+            }
+        };
+        let address = match (address, &router) {
+            (Some(a), _) => a,
+            (None, Some((_, public))) => public.to_string(),
+            (None, None) => unreachable!("returned above"),
+        };
+        let url = match address.parse::<std::net::IpAddr>() {
+            Ok(std::net::IpAddr::V6(ip)) => format!("https://[{ip}]"),
+            _ => format!("https://{address}"),
+        };
+        let https = Arc::new(tls::Https::new(data, &address, staging).map_err(|e| e.to_string())?);
+        let tcp = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
+        let tls = tls::TlsListener::new(tcp, tls::server_config(https.certs.clone())).map_err(|e| e.to_string())?;
+        eprintln!("mara-server: getting a certificate for {address}…");
+        // The listener runs first: Let's Encrypt checks the address through it.
+        let first = https.clone();
+        tokio::spawn(async move {
+            // Without one, the renewal loop keeps trying (and says why it fails).
+            match first.load_stored()
+                || first
+                    .obtain()
+                    .await
+                    .map_err(|e| eprintln!("mara-server: no certificate yet: {e}"))
+                    .is_ok()
+            {
+                true => ready(url),
+                false => eprintln!("mara-server: devices can't connect until a certificate is obtained"),
+            }
+            first.keep_renewed().await;
+        });
+        let mut router = router.map(|(r, _)| r);
+        let served = {
+            let keep = async {
+                match router.as_mut() {
+                    Some(r) => r.keep().await,
+                    None => std::future::pending().await,
+                }
+            };
+            tokio::select! {
+                r = axum::serve(tls, app(store)).into_future() => r.map_err(|e| e.to_string()),
+                () = keep => Ok(()),
+                () = stop_signal() => Ok(()),
+            }
+        };
+        if let Some(r) = &router {
+            r.close().await;
+            eprintln!("mara-server: removed the router's port forwarding");
+        }
+        served
+    })
+}
+
+/// Ctrl+C, or a service manager's stop (SIGTERM).
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())
+            .expect("signal handler");
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = term.recv() => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }
 
 /// Serve on an already-bound listener until the process ends (used by `main` and tests).
