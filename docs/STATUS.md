@@ -19,7 +19,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - Works (plan 0019, ADR 0021; in `main`): **pinch** scales and turns an item or a selected group at once (text: size + width; media keep proportions; drawings scale points and width); **Snap to grid** (per device, 20 units, guide lines while dragging, no dots; Alt places freely, `G`); **export as PNG** (webview draws an SVG `foreignObject` copy; verified on WebKitGTK) **or Markdown** (rows by vertical overlap, left to right; media as placeholders); saved through the system dialog + `tauri-plugin-fs`. The header's "⋯" menu holds Page size, Snap to grid, both exports (replaces the Page button). All popovers share `.panel` + `dom.dismissable`.
-- In progress: **plan 0020 nearby sync** (`docs/plans/0020-nearby-sync.md`, branch `feat/nearby-sync`; mara-sync only): pair devices by code, sync on the same network without a server, next to server sync. Done: step 1 (Android 17 local-network permission, which server sync to a LAN server needed too: without it, connects time out silently) and step 2 (the exchange protocol, `mara_sync::peer`, 7 tests). Next: step 3 (device keys, group, TLS, pairing). The user wants to test both kinds of sync together once built.
+- In progress: **plan 0020 nearby sync** (`docs/plans/0020-nearby-sync.md`, branch `feat/nearby-sync`; mara-sync only): pair devices by code, sync on the same network without a server, next to server sync. Done: step 1 (Android 17 local-network permission, which server sync to a LAN server needed too: without it, connects time out silently), step 2 (the exchange protocol, `mara_sync::peer`), step 3 (Ed25519 device keys, group of paired devices, TLS 1.3 with raw public keys, 4-character pairing code; 11 tests in `crates/mara-server/tests/nearby.rs`), step 4 (listener, mDNS, sync loop; checked with two desktop instances) and step 5's UI (Sync panel: "Nearby devices" + "Server"). Left: the desktop tray option (needs Tauri's `tray-icon` feature: ask), step 6 (Android foreground service), step 7 (docs, ADR 0022). The user wants to test both kinds of sync together once built.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
@@ -35,7 +35,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- `docs/plans/0020-nearby-sync.md` (Approach, Steps 3–7, Log): next is step 3. Read `crates/mara-sync/src/peer.rs` header (message table) and `app/src-tauri/plugins/nearby/` (Android plugin; step 6 extends it). **Ask before each new dependency** (user): next ones are `spake2` (pairing; user OK'd its use if the license allows commercial use: MIT/Apache), `rcgen`, `mdns-sd`; the desktop tray needs Tauri's `tray-icon` feature.
+- `docs/plans/0020-nearby-sync.md` (Steps 5–7, Log): next is the tray option (ask the user before enabling Tauri's `tray-icon` feature), then step 6 (Android foreground service in `app/src-tauri/plugins/nearby/`), step 7 (ADR 0022, `docs/SYNC-TEST.md` Nearby part). Runtime: `app/src-tauri/src/nearby.rs` header; protocol: `crates/mara-sync/src/peer/nearby.rs` header.
 - Plan 0019 (ADR 0021) is in `main`. The user should still try pinch on a phone (`just apk-test`) and both exports.
 - Then with the user: the **sync test** of both paradigms together (`docs/SYNC-TEST.md` gets a Nearby part in step 7), on fresh builds (not the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
 - `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
@@ -63,6 +63,15 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-06 (nearby sync steps 3–5): Claude Code / claude-opus-5-5
+
+- Did: step 3 (`crates/mara-sync/src/peer/` `group.rs`, `link.rs`, `nearby.rs`; rustls+ring, user OK'd; 4-char code + HMAC over both keys instead of a PAKE, user's choice), step 4 (`app/src-tauri/src/nearby.rs`, mdns-sd), step 5 UI (`app/src/sync/panel.ts`). Two-instance check over the inspector: pairing via mDNS, notes both ways, rename, removal.
+- Not done: tray option, steps 6–7. Nothing pushed (branch `feat/nearby-sync`; `main` 2 commits ahead of origin).
+- Next step: ask the user about Tauri `tray-icon`; then plan 0020 step 6.
+- Pointers: `docs/plans/0020-nearby-sync.md` Log (2026-12-06 entries); `app/src-tauri/src/nearby.rs` `Runtime::run`, `browse`.
+- KB: searched mDNS / rustls raw public keys: no match; nothing transferable added yet (mdns-sd sighting-before-pairing bug is app logic).
+- Gotchas: two instances on one host both work with mDNS; the second gets a random port. A removed device is refused before groups swap, so it only sees "pair again" (it can't learn it was removed). `pkill -f` with a pattern also matches your own shell: use `pkill -x mara-sync`.
 
 ### 2026-12-06 (grid guides, nearby sync steps 1–2): Claude Code / claude-opus-5-5
 
@@ -191,12 +200,3 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Next step: user's phone test of APK v3; then Next-up item 2.
 - Pointers: `app/src/canvas.ts` (page section, `applyView` clamp), `app/src/page.ts`, `app/tests/ui.test.mjs` ("Page size" block, phone fit check).
 - Gotchas: fit on open moved the phone test's item on-screen; the old "drag left first" step was removed. Text boxes that grow while typing can extend past the page bottom (by design, ADR 0012).
-
-### 2026-11-21 (rotation + phone fixes): Claude Code / claude-opus-5-5
-
-- Did (build: mara): item rotation (`r` field; round handle, Shift = 15° on desktop; two-finger twist starting on an item; resize follows rotated axes); two-finger pan/pinch; phone note list closes on outside tap (`main.ts::initSidebarDismiss`). Commit `56cd633`; APK v2 sent.
-- Verified: Playwright desktop + phone page with real CDP multi-touch; emulator: list dismiss and handle rotation on the arm64 APK.
-- Not verified: twist/two-finger pan on real Android hardware.
-- Next step: user's phone feedback; then the Next-up list above.
-- Pointers: `app/src/canvas.ts` (gesture handling, `position()`, `snapAngle`), `app/tests/ui.test.mjs` (`openPage`, phone tests).
-- Gotchas: CDP touch tests must first bring the item on-screen (phone width hides desktop-placed items); emulator `adb input` is single-touch only.

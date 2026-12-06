@@ -4,6 +4,15 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-21 (rotation + phone fixes): Claude Code / claude-opus-5-5
+
+- Did (build: mara): item rotation (`r` field; round handle, Shift = 15° on desktop; two-finger twist starting on an item; resize follows rotated axes); two-finger pan/pinch; phone note list closes on outside tap (`main.ts::initSidebarDismiss`). Commit `56cd633`; APK v2 sent.
+- Verified: Playwright desktop + phone page with real CDP multi-touch; emulator: list dismiss and handle rotation on the arm64 APK.
+- Not verified: twist/two-finger pan on real Android hardware.
+- Next step: user's phone feedback; then the Next-up list above.
+- Pointers: `app/src/canvas.ts` (gesture handling, `position()`, `snapAngle`), `app/tests/ui.test.mjs` (`openPage`, phone tests).
+- Gotchas: CDP touch tests must first bring the item on-screen (phone width hides desktop-placed items); emulator `adb input` is single-touch only.
+
 ### 2026-11-20 (phone APK + phase 2): Claude Code / claude-opus-5-5
 
 - Did: touch buttons (undo/redo/delete), Android photo-picker fix, signed release test APK (sent); plan 0006 encrypted accounts (keys, codec, server key, engine in server IDs, app switch), ADR 0011.
