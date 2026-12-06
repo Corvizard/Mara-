@@ -5,6 +5,7 @@ import { copySelection, cutSelection, duplicateSelection, initClipboard } from "
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
 import { initImages } from "./images";
+import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
@@ -123,6 +124,7 @@ window.addEventListener("keydown", (e) => {
   if (key === "d") setTool("draw");
   if (key === "e") setTool("erase");
   if (key === "f") fitView();
+  if (key === "g") toggleGrid();
 });
 window.addEventListener("keyup", (e) => canvasKey(e));
 
@@ -226,6 +228,7 @@ async function start(): Promise<void> {
   initClipboard();
   $("zoom").addEventListener("click", zoomReset);
   initPage(() => current);
+  initNoteMenu();
   initSidebarDismiss();
   initSidebar({ open: (id) => void openNote(id), afterDelete: (id) => void afterDelete(id), current: () => current });
   let notes = await refreshSidebar();

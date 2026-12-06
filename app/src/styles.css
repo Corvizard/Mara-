@@ -61,6 +61,7 @@
   --panel: #f1f1ef;
   --line: #dcdcd8;
   --accent: #3e63dd;
+  --grid-dot: rgb(0 0 0 / 0.2);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -71,6 +72,7 @@
     --panel: #252524;
     --line: #3a3a38;
     --accent: #7b93f0;
+    --grid-dot: rgb(255 255 255 / 0.18);
   }
 }
 
@@ -1452,4 +1454,83 @@ header {
     width: min(80vw, 300px);
     box-shadow: 4px 0 16px rgb(0 0 0 / 0.2);
   }
+}
+
+/* ------------------------------------------------- grid dots (plan 0019) */
+
+/* Dots at grid points: on screen-sized tiles around the canvas (canvas.ts sets --gs,
+   --gx, --gy from the view), and in canvas units on the page, which covers the surface. */
+#surface.grid {
+  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.5px);
+  background-size: var(--gs) var(--gs);
+  background-position: var(--gx) var(--gy);
+}
+
+#surface.grid #page {
+  background-image: radial-gradient(circle, var(--grid-dot) calc(1px * var(--inv, 1)), transparent calc(1.5px * var(--inv, 1)));
+  background-size: 20px 20px;
+  background-position: -10px -10px;
+}
+
+/* ------------------------------------------------ "⋯" note menu (plan 0019) */
+
+#more-button {
+  font-size: 18px;
+  line-height: 1;
+}
+
+#more-panel {
+  position: absolute;
+  z-index: 20;
+  top: 48px;
+  right: 10px;
+  display: grid;
+  min-width: 210px;
+  padding: 6px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+}
+
+#more-panel[hidden] {
+  display: none;
+}
+
+#more-panel button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  text-align: left;
+}
+
+#more-panel button:hover {
+  background: var(--bg);
+}
+
+#more-panel kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font: inherit;
+  font-size: 12px;
+}
+
+/* A tick column, so "Snap to grid" can show ✓ while it is on and the items stay aligned. */
+#more-panel button::before {
+  content: "";
+  width: 14px;
+  text-align: center;
+}
+
+#grid-toggle[aria-checked="true"]::before {
+  content: "✓";
+}
+
+#more-panel hr {
+  width: 100%;
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line);
 }

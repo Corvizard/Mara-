@@ -28,6 +28,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAudio } from "./audio";
 import { defaultSize, parseLink, showLink, showVideo, togglePlay } from "./links";
 import { tools } from "./tools";
+import { GRID, gridOn, nextLine, snap } from "./grid";
 
 type Point = { x: number; y: number };
 
@@ -69,8 +70,18 @@ function applyView(): void {
   }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   surface.style.setProperty("--inv", String(1 / view.s));
+  // Grid dots (plan 0019), on screen-sized tiles so they stay 1 px; hidden when so dense
+  // they would read as a texture.
+  const gs = GRID * view.s;
+  surface.classList.toggle("grid", gridOn() && gs >= 8);
+  surface.style.setProperty("--gs", `${gs}px`);
+  surface.style.setProperty("--gx", `${view.x - gs / 2}px`);
+  surface.style.setProperty("--gy", `${view.y - gs / 2}px`);
   zoomLabel.textContent = `${Math.round(view.s * 100)}%`;
 }
+
+/** Redraw the grid dots after snapping was turned on or off. */
+export const showGrid = (): void => applyView();
 
 /** Zoom by `factor` around the middle of the screen (Ctrl+= / Ctrl+-). */
 export function zoomBy(factor: number): void {
@@ -100,7 +111,7 @@ function zoomAt(clientX: number, clientY: number, scale: number): void {
 
 /* ----------------------------------------------------------------- page --- */
 
-type Box = { x: number; y: number; w: number; h: number };
+export type Box = { x: number; y: number; w: number; h: number };
 
 /** The axis-aligned box around an item drawn at (x, y), size w × h, rotated r degrees
  *  about its centre (CSS's default transform origin). */
@@ -787,6 +798,25 @@ function itemsIn(b: Box): string[] {
   return out;
 }
 
+/* ------------------------------------------------------ export (plan 0019) --- */
+
+/** What export needs: the open note, its items with their drawn (rotated) boxes, and the
+ *  area to export: the page, or everything plus a margin (null when the note is empty).
+ *  Ends typing first, so the text box shows as it is saved. */
+export function exportLayout(): { note: NoteDoc; items: { m: Item; box: Box }[]; area: Box | null } | null {
+  if (!note) return null;
+  const n = note;
+  finishEditing();
+  const items = [...els].flatMap(([id, rec]) => {
+    const m = n.items.get(id);
+    return m ? [{ m, box: elBox(id, rec.el) }] : [];
+  });
+  const c = contentBounds();
+  const margin = 40;
+  const area = page ? { x: 0, y: 0, ...page } : c && { x: c.x - margin, y: c.y - margin, w: c.w + 2 * margin, h: c.h + 2 * margin };
+  return { note: n, items, area };
+}
+
 /* ---------------------------------------------- clipboard support (plan 0011) --- */
 
 /** What a new element looks like before it gets an ID (paste, duplicate, text paste). */
@@ -1058,7 +1088,7 @@ function createText(p: Point): void {
   const n = note;
   const id = uid();
   const w = Math.min(240, page?.w ?? 240);
-  const at = clampItem(p.x, p.y - 14, w, 34, 0); // 34 = one line of text
+  const at = clampItem(snap(p.x), snap(p.y - 14), w, 34, 0); // 34 = one line of text
   n.doc.transact(() => {
     const m = new Y.Map<unknown>();
     m.set("kind", "text");
@@ -1618,6 +1648,11 @@ surface.addEventListener("pointermove", (e) => {
     const raw = { x: p.x - g.start.x, y: p.y - g.start.y };
     if (!g.moved && Math.hypot(raw.x, raw.y) * view.s < 3) return; // still a click
     g.moved = true;
+    // On the grid, the group's top-left corner lands on a grid point.
+    if (g.bounds && gridOn() && !e.altKey) {
+      raw.x = snap(g.bounds.x + raw.x) - g.bounds.x;
+      raw.y = snap(g.bounds.y + raw.y) - g.bounds.y;
+    }
     const d = keepOnPage(g.bounds, raw.x, raw.y);
     g.dx = d.x;
     g.dy = d.y;
@@ -1634,7 +1669,7 @@ surface.addEventListener("pointermove", (e) => {
     const dy = p.y - g.start.y;
     if (!g.moved && Math.hypot(dx, dy) * view.s < 3) return; // still a click
     g.moved = true;
-    const at = clampEl(g.el, g.ox + dx, g.oy + dy, rotationOf(note?.items.get(g.id)));
+    const at = clampEl(g.el, snap(g.ox + dx, e.altKey), snap(g.oy + dy, e.altKey), rotationOf(note?.items.get(g.id)));
     g.el.style.left = `${at.x}px`;
     g.el.style.top = `${at.y}px`;
   }
@@ -1654,14 +1689,18 @@ surface.addEventListener("pointermove", (e) => {
     const dy = p.y - g.start.y;
     const along = dx * Math.cos(g.rad) + dy * Math.sin(g.rad);
     const across = -dx * Math.sin(g.rad) + dy * Math.cos(g.rad);
-    let w = Math.max(MIN_W, g.ow + along);
+    // On the grid (unrotated items), the right edge lands on a grid line.
+    const free = e.altKey || !!g.rad;
+    const left = g.el.offsetLeft;
+    let w = Math.max(MIN_W, snap(left + g.ow + along, free) - left);
     // An unrotated item stops growing at the page edge; a rotated one is moved back
     // inside when the resize ends.
     const room = page && !g.rad ? { w: page.w - g.el.offsetLeft, h: page.h - g.el.offsetTop } : null;
     if (room) w = Math.min(w, Math.max(MIN_W, room.w));
     if (g.image) {
       // Images keep their proportions unless Shift is held.
-      let h = e.shiftKey ? Math.max(MIN_W, g.oh + across) : (w * g.oh) / g.ow;
+      const top = g.el.offsetTop;
+      let h = e.shiftKey ? Math.max(MIN_W, snap(top + g.oh + across, free) - top) : (w * g.oh) / g.ow;
       if (room && h > room.h) {
         if (!e.shiftKey) w = Math.max(MIN_W, (room.h * g.ow) / g.oh);
         h = e.shiftKey ? Math.max(MIN_W, room.h) : (w * g.oh) / g.ow;
@@ -1775,7 +1814,11 @@ export function canvasKey(e: KeyboardEvent): boolean {
     // step, so holding an arrow down is one step.
     e.preventDefault();
     if (e.type === "keyup") note.endStep();
-    else nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1));
+    else if (gridOn() && !e.altKey) {
+      // On the grid, arrows step the selection's corner to the next grid line.
+      const b = selectionBounds();
+      if (b) nudge(arrow[0] && nextLine(b.x, arrow[0]) - b.x, arrow[1] && nextLine(b.y, arrow[1]) - b.y);
+    } else nudge(arrow[0] * (e.shiftKey ? 10 : 1), arrow[1] * (e.shiftKey ? 10 : 1));
     return true;
   }
   if (e.type !== "keydown") return false;

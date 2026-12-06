@@ -3,6 +3,7 @@
 //! The UI holds the live Yjs doc and streams each update here; Rust keeps a `yrs` copy of
 //! the open note and saves it after a short pause in editing (ADR 0008).
 
+mod export;
 mod files;
 mod fonts;
 mod notes;
@@ -45,6 +46,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         files::locate_file,
         files::media_folder,
         files::choose_media_folder,
+        export::export_save,
     ]
 }
 
@@ -70,6 +72,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         files::locate_file,
         files::media_folder,
         files::choose_media_folder,
+        export::export_save,
         sync::sync_status,
         sync::sync_connect,
         sync::sync_now,
@@ -86,6 +89,8 @@ pub fn run() {
         // Links open in the system browser; local files are picked by path (plan 0016).
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        // Export (plan 0019): writes where the save dialog points, also Android content:// URIs.
+        .plugin(tauri_plugin_fs::init())
         // Audio notes (plan 0017): the page asks for the microphone only when you press
         // Start recording. WebKitGTK denies every request unless the app answers; nothing
         // else is granted. Note frames (YouTube, Vimeo) aren't delegated the microphone.

@@ -25,6 +25,7 @@ const setFolder = (id, f) => {
   markEdited(id);
 };
 const opened = []; // URLs the app asked the system to open (opener plugin)
+const exported = []; // files "saved" by Export (plan 0019)
 const localFiles = { media: "/home/u/Mara media", here: new Set(), pick: [] };
 const emptyFolders = new Set();
 const folderName = (name) => {
@@ -120,6 +121,10 @@ function rust(cmd, args, headers) {
     case "delete_note":
       notes.delete(args.id);
       return null;
+    // Export (plan 0019): the save dialog "saves" here.
+    case "export_save":
+      exported.push({ name: decodeURIComponent(headers["x-name"]), data: Buffer.from(args) });
+      return decodeURIComponent(headers["x-name"]);
     default:
       throw new Error(`unknown command ${cmd}`);
   }
@@ -475,6 +480,7 @@ await page.click("#new-note");
 await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 2);
 await settle();
 const pageNote = () => notes.get([...notes.keys()].at(-1));
+await page.click("#more-button");
 await page.click("#page-button");
 await page.fill("#page-w", "600");
 await page.fill("#page-h", "400");
@@ -527,6 +533,7 @@ await settle();
   check("panning can't lose the page", seen >= 50, JSON.stringify({ p, s }));
 }
 
+await page.click("#more-button");
 await page.click("#page-button");
 await page.fill("#page-w", "200");
 await page.fill("#page-h", "200");
@@ -536,6 +543,7 @@ check("shrinking the page keeps the item where it was", edge().get("x") === 360)
 check("an item left outside is dimmed", (await page.$$(".item.outside")).length === 1);
 check("a toast says so", (await page.textContent("#toast")).includes("1 item is outside"));
 
+await page.click("#more-button");
 await page.click("#page-button");
 await page.click("[data-page='']");
 await settle();
@@ -1539,6 +1547,90 @@ await settle();
     check("code blocks and tables are styled", blocks.pre === 3 && blocks.table === 3, JSON.stringify(blocks));
 
     const li = page.locator("#notes li.note >> nth=0");
+    await li.hover();
+    await li.locator(".delete").click();
+    await li.locator(".delete").click();
+    await settle();
+  }
+
+  // ---- Export and grid snapping (plan 0019) ----
+  {
+    await page.keyboard.press("Control+n");
+    await settle();
+    await page.fill("#title", "Export me");
+    const note = () => notes.get([...notes.keys()].at(-1));
+    const box = async (x, y, text) => {
+      await page.mouse.dblclick(sb.x + x, sb.y + y);
+      await page.keyboard.type(text);
+      await page.keyboard.press("Escape");
+      await settle();
+    };
+    // Two rows; in each, the right box is a few units off its left neighbour's top.
+    await box(100, 100, "A");
+    await box(400, 106, "B");
+    await box(100, 300, "C");
+    await box(400, 290, "D");
+    await page.click("#more-button");
+    await page.click("#export-md");
+    await settle();
+    const md = exported.at(-1);
+    check("export Markdown: named after the note", md?.name === "Export me.md", md?.name);
+    check(
+      "export Markdown: title, then rows top to bottom, each left to right",
+      md?.data.toString() === "# Export me\n\nA\n\nB\n\nC\n\nD\n",
+      JSON.stringify(md?.data.toString()),
+    );
+
+    await page.click("#more-button");
+    const before = exported.length;
+    await page.click("#export-png");
+    for (let i = 0; i < 50 && exported.length === before; i++) await page.waitForTimeout(100);
+    const png = exported.at(-1);
+    const pw = png?.data.readUInt32BE(16);
+    const ph = png?.data.readUInt32BE(20);
+    const expect = await page.evaluate(() => {
+      const r = [...document.querySelectorAll(".item")].map((e) => [e.offsetLeft, e.offsetTop, e.offsetLeft + e.offsetWidth, e.offsetTop + e.offsetHeight]);
+      return [Math.max(...r.map((b) => b[2])) - Math.min(...r.map((b) => b[0])), Math.max(...r.map((b) => b[3])) - Math.min(...r.map((b) => b[1]))];
+    });
+    check(
+      "export PNG: a PNG of everything plus a margin, at twice the size",
+      png?.name === "Export me.png" && png.data.subarray(1, 4).toString() === "PNG" && Math.abs(pw - 2 * (expect[0] + 80)) <= 2 && Math.abs(ph - 2 * (expect[1] + 80)) <= 2,
+      `${png?.name} ${pw}×${ph} vs ${expect}`,
+    );
+
+    // Grid snapping: off by default; the menu turns it on and shows the dots.
+    check("grid: off by default", (await page.getAttribute("#grid-toggle", "aria-checked")) === "false");
+    await page.click("#more-button");
+    await page.click("#grid-toggle");
+    check("grid: the menu turns it on", (await page.getAttribute("#grid-toggle", "aria-checked")) === "true" && (await page.$eval("#surface", (e) => e.classList.contains("grid"))));
+    const a = () => itemsOf(note()).find((m) => m.get("text").toString() === "A");
+    const ab = await (await page.$(".item:has-text('A') >> nth=0")).boundingBox();
+    await page.mouse.move(ab.x + 10, ab.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(ab.x + 40, ab.y + 30, { steps: 4 });
+    await page.mouse.move(ab.x + 47, ab.y + 33, { steps: 2 });
+    await page.mouse.up();
+    await settle();
+    check("grid: a moved box lands on the grid", a().get("x") % 20 === 0 && a().get("y") % 20 === 0, `${a().get("x")}, ${a().get("y")}`);
+    const ab2 = await (await page.$(".item:has-text('A') >> nth=0")).boundingBox();
+    await page.keyboard.down("Alt");
+    await page.mouse.move(ab2.x + 10, ab2.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(ab2.x + 20, ab2.y + 15, { steps: 2 });
+    await page.mouse.move(ab2.x + 23, ab2.y + 17, { steps: 2 });
+    await page.mouse.up();
+    await page.keyboard.up("Alt");
+    await settle();
+    check("grid: Alt places freely", a().get("x") % 20 !== 0 || a().get("y") % 20 !== 0, `${a().get("x")}, ${a().get("y")}`);
+    await page.keyboard.press("ArrowRight");
+    await page.keyboard.up("ArrowRight");
+    await settle();
+    check("grid: an arrow key steps to the next grid line", a().get("x") % 20 === 0, String(a().get("x")));
+    await page.click("#more-button");
+    await page.click("#grid-toggle");
+    check("grid: …and the menu turns it off", (await page.getAttribute("#grid-toggle", "aria-checked")) === "false");
+
+    const li = page.locator("#notes li.note:has-text('Export me')");
     await li.hover();
     await li.locator(".delete").click();
     await li.locator(".delete").click();

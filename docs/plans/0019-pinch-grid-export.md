@@ -61,8 +61,9 @@ points and widths. *(Open question 1.)*
 **2. Grid snapping.** A per-device toggle (`localStorage`, like recent colours), button
 `#` in the toolbar and key `G`. Grid step 20 canvas units; when on, a faint dot grid is
 drawn (CSS background on `#world`, so it pans/zooms for free). Snaps: move (item's
-`x`,`y`), group move (selection bounds' top-left), resize (`w`, and `h` for media), pinch
-(the resulting `w`). Not snapped: ink while drawing, rotation (already 90° snap), bend.
+`x`,`y`), group move (selection bounds' top-left), resize (right/bottom edge of unrotated
+items), arrow keys (next grid line), new text boxes. Not snapped: pinch (stays smooth),
+ink while drawing, rotation (already 90° snap), bend.
 Holding Alt skips snapping for one drag.
 
 **3. Export.** "Export…" button in the title bar → small popover: *PNG* / *Markdown*.
@@ -88,10 +89,10 @@ Holding Alt skips snapping for one drag.
   tainted? Fonts and `mara://` images drawn? If tainted: stop and report alternatives.
 - [x] 2. Pinch-scale for one item (`canvas.ts` twist → `twist` with scale) + UI test.
 - [x] 3. Pinch-scale for groups (`canvas.ts` `turn`, `ink.ts` scale preview/commit) + test.
-- [ ] 4. Grid snapping (`canvas.ts`, `index.html`, `styles.css`, `main.ts`) + tests.
-- [ ] 5. Markdown export: ordering + text (`app/src/export.ts`), Rust `export_save`
+- [x] 4. Grid snapping (`canvas.ts`, `index.html`, `styles.css`, `main.ts`) + tests.
+- [x] 5. Markdown export: ordering + text (`app/src/export.ts`), Rust `export_save`
   (new `app/src-tauri/src/export.rs`) + tests.
-- [ ] 6. PNG export (`app/src/export.ts`) + UI test (PNG size, non-blank).
+- [x] 6. PNG export (`app/src/export.ts`) + UI test (PNG size, non-blank).
 - [ ] 7. Android: saving through `tauri-plugin-fs`; check on the emulator.
 - [ ] 8. Docs: ADR for export format/ordering and pinch semantics; `docs/STATUS.md`.
 
@@ -124,3 +125,8 @@ Holding Alt skips snapping for one drag.
   pass, and `toDataURL` works (no taint).
 - 2026-12-06: pinch done (`canvas.ts` `scaleRange`, `pinchScale`, `scaleItem`; `ink.ts`
   `rotateStrokes(…, k)`). Phone tests: image, text, drawing, dead zone, undo.
+- 2026-12-06: grid (`grid.ts`), "⋯" menu (`notemenu.ts`, replaces the Page button),
+  export (`export.ts`, `export.rs`; ADR 0021). Real webview: a note with Markdown, a
+  rotated serif box, an arced Caveat box, an image and ink exported to PNG in ~200 ms and
+  matched the canvas by eye (fonts, rotation, arc, image, ink). UI tests: Markdown order,
+  PNG size, grid on/off, snapped move, Alt, arrow step.

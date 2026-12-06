@@ -21,7 +21,7 @@
         <button id="toggle-sidebar" type="button" title="Notes">☰</button>
         <input id="title" placeholder="Untitled" spellcheck="false" />
         <button id="fit" type="button" class="head-button" title="Fit to screen (F)">Fit</button>
-        <button id="page-button" type="button" class="head-button" title="Page size">Page</button>
+        <button id="more-button" type="button" class="head-button" title="Page, grid and export" aria-label="More" aria-haspopup="menu">⋯</button>
       </header>
       <div id="surface">
         <div id="world">
@@ -74,6 +74,13 @@
         <button data-width="2" type="button" class="width ink-only" title="Thin">·</button>
         <button data-width="4" type="button" class="width ink-only" title="Medium">•</button>
         <button data-width="8" type="button" class="width ink-only" title="Thick">●</button>
+      </div>
+      <div id="more-panel" class="panel" hidden role="menu">
+        <button id="page-button" type="button" role="menuitem">Page size…</button>
+        <button id="grid-toggle" type="button" role="menuitemcheckbox" aria-checked="false">Snap to grid <kbd>G</kbd></button>
+        <hr />
+        <button id="export-png" type="button" role="menuitem">Export as PNG…</button>
+        <button id="export-md" type="button" role="menuitem">Export as Markdown…</button>
       </div>
       <div id="page-panel" class="panel" hidden>
         <h3>Page size</h3>
