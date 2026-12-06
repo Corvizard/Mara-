@@ -9,7 +9,7 @@ repository.workspace = true
 [features]
 default = ["client"]
 # The HTTP client and sync engine. mara-server uses only `keys` and `proto` (no client).
-client = ["dep:ureq", "dep:serde_json", "dep:serde", "dep:mara-core"]
+client = ["dep:ureq", "dep:serde_json", "dep:serde", "dep:mara-core", "dep:rustls", "dep:ring"]
 
 [dependencies]
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc"] }
@@ -22,3 +22,7 @@ mara-core = { path = "../mara-core", optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 serde_json = { version = "1.0.154", optional = true }
 ureq = { version = "3.5.2", optional = true }
+# Nearby sync (plan 0020): TLS between paired devices, Ed25519 device keys. Both were
+# already compiled in through ureq; ring is rustls' crypto here, as it is for ureq.
+rustls = { version = "0.23.46", optional = true, default-features = false, features = ["ring", "std"] }
+ring = { version = "0.17.14", optional = true }

@@ -2390,6 +2390,8 @@ dependencies = [
  "hkdf",
  "hmac",
  "mara-core",
+ "ring",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.11.1",

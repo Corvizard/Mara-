@@ -62,17 +62,25 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 
 - **Device group.** Pairing a device adds it to *your group*: any two devices in the group
   sync with each other (not only the pair that was linked), like "the same account". The
-  group holds a random group ID and each member's public key; a member shares the list when
-  it syncs, so a phone paired with the PC also trusts the laptop paired with the PC.
-- **Pairing.** Device A: *Pair a device* shows an 8-character code for 2 minutes. Device B:
-  *Enter code*. They run SPAKE2 over the code, then exchange device keys and the group,
-  authenticated by the shared result. A wrong code ends the session; 3 failures end
-  pairing mode. Afterwards both list each other by device name. QR later (user: code first).
+  group is a list of members (device public key, name) plus a list of removed keys; both
+  lists merge by union on every meeting (removed wins), so a phone paired with the PC also
+  trusts the laptop paired with the PC, and removing a device spreads too. A device that
+  finds itself removed leaves: it forgets the group and makes a new key.
+- **Pairing.** Device A: *Pair a device* shows a **4-character code** for 2 minutes. Device
+  B: *Enter code*. Over the TLS connection (each side's device key, not yet trusted), B
+  sends HMAC(code, both keys) and A answers likewise; then they exchange the group. A
+  wrong code ends the session; 3 failures end pairing mode; a code works once. Afterwards
+  both list each other by device name. QR later (user: code first). **Accepted risk**
+  (user, 2026-12-06: "just living in the local network"): 4 characters are ~20 bits, so an
+  attacker on the same network, active during the pairing minute, who intercepts the
+  connection could crack the code and sit in the middle. A passive listener learns
+  nothing. A PAKE (spake2) would close this; declined to avoid the dependency.
 - **Finding devices.** Each device announces `_mara._tcp` on the network (mDNS) with a
   random group-scoped ID, no names; plus remembers each peer's last address and tries it
   directly (routers that block multicast).
-- **Connection.** TLS 1.3 (rustls), both sides present their device key; each accepts only
-  keys in the group. Unknown devices are dropped before any note data.
+- **Connection.** TLS 1.3 (rustls, ring), both sides present their Ed25519 device key as a
+  raw public key (RFC 7250, no certificates); each accepts only keys in the group. Unknown
+  devices are dropped before any note data.
 - **Exchange (per connection, per note).** Send note IDs with their state vectors; each side
   answers with the diff the other lacks, appended through `Local::append_remote` (so the
   open note updates live, as with server sync). Missing images/media by hash. Deletes: per
@@ -99,7 +107,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   (+ `Local::state_vector`/`diff`). Tests: two `DirLocal` devices over an in-memory pipe:
   new notes, edits both ways, same box edited on both, deletes, edit-beats-delete, media,
   three devices in a chain.
-- [ ] 3. Device keys, group file, TLS with pinned keys (`peer/tls.rs`); pairing with the
+- [x] 3. Device keys, group file, TLS with pinned keys (`peer/tls.rs`); pairing with the
   code (`peer/pair.rs`). Tests: wrong code fails, outsider refused, group spreads.
 - [ ] 4. Network: listener, mDNS announce/browse, last-address fallback, the nearby loop in
   `app/src-tauri/src/sync.rs`. Check with two desktop instances (`MARA_DATA_DIR`).
@@ -161,3 +169,15 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   are left out of the final tokens, so the next meeting retries them. Tests:
   `crates/mara-server/tests/nearby.rs` (7; there because that crate's tests already have
   yrs, no new dev-dependency).
+- 2026-12-06: step 3 decisions (user): pairing code of **4 characters, no spake2** (risk
+  above accepted); `rustls` + `ring` as direct dependencies of mara-sync (already compiled
+  in at the same versions: no new code); `mdns-sd` 0.22 approved for step 4. No `rcgen`:
+  raw public keys need no certificates.
+- 2026-12-06: step 3 done. `crates/mara-sync/src/peer/` `group.rs` (Ed25519 key via ring,
+  group = members + removed, union merge, newest name wins), `link.rs` (rustls TLS 1.3 with
+  raw public keys both ways, ALPN `mara-nearby/1`, 30 s timeouts; membership checked after
+  the handshake), `nearby.rs` (`Nearby`: `start_pairing`/`join`/`answer`/`sync`/`remove`/
+  `leave`; protocol in its header). A removed device can't be re-added under its old key
+  (removal spreads), so it leaves and pairs again with a new one. Tests: 4 more in
+  `crates/mara-server/tests/nearby.rs` (pair + sync over TLS either way, wrong codes and
+  the 3-try limit, single-use code, outsiders refused both ways, group and removal spread).

@@ -114,7 +114,7 @@ impl std::fmt::Debug for RecoveryCode {
     }
 }
 
-const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+pub(crate) const CROCKFORD: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 impl RecoveryCode {
     pub fn generate() -> Result<Self, String> {

@@ -314,3 +314,143 @@ fn a_peer_on_another_version_is_refused() {
         assert!(err.contains("another version"), "{err}");
     });
 }
+
+/* ------------------------------------------- pairing and TLS (step 3) --- */
+
+use mara_sync::peer::{Answered, Nearby};
+
+struct Node {
+    dev: Dev,
+    nearby: Nearby,
+}
+
+fn node(root: &Path, name: &'static str) -> Node {
+    let dev = dev(root, name);
+    let nearby = Nearby::open(&dev.dir.join("nearby"), name).unwrap();
+    Node { dev, nearby }
+}
+
+/// `b` answers one connection from `f`, run on `a`'s side with a fresh TCP stream.
+fn answer_once<T: Send>(
+    b: &Node,
+    f: impl FnOnce(TcpStream) -> T + Send,
+) -> (T, Result<Answered, String>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::scope(|s| {
+        let answered = s.spawn(|| {
+            let (tcp, _) = listener.accept().unwrap();
+            b.nearby.answer(&b.dev.local, tcp)
+        });
+        let out = f(TcpStream::connect(addr).unwrap());
+        (out, answered.join().unwrap())
+    })
+}
+
+fn pair(host: &Node, joiner: &Node) {
+    let code = host.nearby.start_pairing().unwrap();
+    let (joined, answered) = answer_once(host, |tcp| joiner.nearby.join(tcp, &code));
+    assert_eq!(joined.unwrap(), host.dev.name);
+    match answered.unwrap() {
+        Answered::Paired { name, .. } => assert_eq!(name, joiner.dev.name),
+        other => panic!("{other:?}"),
+    }
+}
+
+fn sync(a: &Node, b: &Node) -> Result<Report, String> {
+    let (driven, _) = answer_once(b, |tcp| a.nearby.sync(&a.dev.local, tcp));
+    driven.map(|(_, r)| r)
+}
+
+#[test]
+fn paired_devices_sync_over_tls() {
+    let root = temp("tls-pair");
+    let (a, b) = (node(&root, "laptop"), node(&root, "phone"));
+    let id = a.dev.create("Hello");
+    a.dev.add_text(&id, "t1", "over TLS");
+    pair(&a, &b);
+    assert_eq!(
+        a.nearby.others(),
+        vec![(
+            mara_sync::keys::to_hex(&b.nearby.key()),
+            "phone".to_string()
+        )]
+    );
+    assert_eq!(b.nearby.others().len(), 1);
+    // Either side may drive.
+    let r = sync(&b, &a).unwrap();
+    assert_eq!(r.created, vec![id.clone()]);
+    assert_eq!(b.dev.text(&id, "t1"), "over TLS");
+    b.dev.add_text(&id, "t2", "back");
+    sync(&a, &b).unwrap();
+    assert_eq!(a.dev.text(&id, "t2"), "back");
+}
+
+#[test]
+fn a_wrong_code_fails_and_three_end_pairing() {
+    let root = temp("tls-wrong");
+    let (a, b) = (node(&root, "a"), node(&root, "b"));
+    let code = a.nearby.start_pairing().unwrap();
+    let wrong = if code == "0000" { "1111" } else { "0000" };
+    for i in 0..3 {
+        let (joined, answered) = answer_once(&a, |tcp| b.nearby.join(tcp, wrong));
+        assert_eq!(joined.unwrap_err(), "wrong code", "try {i}");
+        assert!(answered.is_err());
+    }
+    // Pairing has ended: even the right code no longer works.
+    assert_eq!(a.nearby.pairing_code(), None);
+    let (joined, _) = answer_once(&a, |tcp| b.nearby.join(tcp, &code));
+    assert!(joined.unwrap_err().contains("isn't showing a pairing code"));
+    assert!(b.nearby.others().is_empty() && a.nearby.others().is_empty());
+    // A code works once.
+    pair(&a, &b);
+    let c = node(&root, "c");
+    let (joined, _) = answer_once(&a, |tcp| c.nearby.join(tcp, &code));
+    assert!(joined.is_err());
+}
+
+#[test]
+fn unpaired_devices_are_refused_both_ways() {
+    let root = temp("tls-outsider");
+    let (a, b, x) = (node(&root, "a"), node(&root, "b"), node(&root, "x"));
+    pair(&a, &b);
+    a.dev.create("Private");
+    // x connects to a: refused before any notes move.
+    let err = sync(&x, &a).unwrap_err();
+    assert!(err.contains("isn't paired"), "{err}");
+    let (driven, answered) = answer_once(&x, |tcp| a.nearby.sync(&a.dev.local, tcp));
+    assert!(driven.unwrap_err().contains("isn't paired"));
+    assert!(answered.is_err());
+    assert!(x.dev.ids().is_empty());
+}
+
+#[test]
+fn the_group_spreads_and_so_does_a_removal() {
+    let root = temp("tls-group");
+    let (pc, phone, laptop) = (
+        node(&root, "pc"),
+        node(&root, "phone"),
+        node(&root, "laptop"),
+    );
+    pair(&pc, &phone);
+    pair(&pc, &laptop);
+    // The phone learns of the laptop from the PC, then syncs with it directly.
+    sync(&phone, &pc).unwrap();
+    assert_eq!(phone.nearby.others().len(), 2);
+    let id = laptop.dev.create("From the laptop");
+    let r = sync(&phone, &laptop).unwrap();
+    assert_eq!(r.created, vec![id]);
+
+    // The PC removes the laptop; the phone hears of it and refuses the laptop too.
+    let laptop_key = mara_sync::keys::to_hex(&laptop.nearby.key());
+    pc.nearby.remove(&laptop_key).unwrap();
+    sync(&phone, &pc).unwrap();
+    assert_eq!(phone.nearby.others().len(), 1);
+    assert!(sync(&laptop, &phone).is_err());
+    // Every member now refuses the laptop. Leaving gives it a new key, and pairing again
+    // works with that.
+    laptop.nearby.leave().unwrap();
+    assert_ne!(mara_sync::keys::to_hex(&laptop.nearby.key()), laptop_key);
+    pair(&phone, &laptop);
+    sync(&laptop, &phone).unwrap();
+}

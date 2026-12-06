@@ -26,6 +26,12 @@
 //! | one `BLOB`/`NO_BLOB` per needed image, then `WANT_BLOBS` | one `BLOB`/`NO_BLOB` each, then `DONE` final tokens |
 //! | `BYE` final tokens                  | (closes)                                     |
 
+pub mod group;
+pub mod link;
+mod nearby;
+
+pub use nearby::{Answered, CODE_LEN, Nearby, PAIRING_TIME, normalize_code};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{Read, Write};
