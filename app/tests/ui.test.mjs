@@ -1598,19 +1598,22 @@ await settle();
       `${png?.name} ${pw}×${ph} vs ${expect}`,
     );
 
-    // Grid snapping: off by default; the menu turns it on and shows the dots.
+    // Grid snapping: off by default; the menu turns it on. No standing grid is drawn.
     check("grid: off by default", (await page.getAttribute("#grid-toggle", "aria-checked")) === "false");
     await page.click("#more-button");
     await page.click("#grid-toggle");
-    check("grid: the menu turns it on", (await page.getAttribute("#grid-toggle", "aria-checked")) === "true" && (await page.$eval("#surface", (e) => e.classList.contains("grid"))));
+    check("grid: the menu turns it on", (await page.getAttribute("#grid-toggle", "aria-checked")) === "true");
     const a = () => itemsOf(note()).find((m) => m.get("text").toString() === "A");
     const ab = await (await page.$(".item:has-text('A') >> nth=0")).boundingBox();
     await page.mouse.move(ab.x + 10, ab.y + 10);
     await page.mouse.down();
     await page.mouse.move(ab.x + 40, ab.y + 30, { steps: 4 });
     await page.mouse.move(ab.x + 47, ab.y + 33, { steps: 2 });
+    const shown = async () => page.$$eval(".snap-line", (ls) => ls.filter((l) => !l.hidden).length);
+    check("grid: a snapped drag shows guide lines", (await shown()) === 2, String(await shown()));
     await page.mouse.up();
     await settle();
+    check("grid: …which go away on release", (await shown()) === 0);
     check("grid: a moved box lands on the grid", a().get("x") % 20 === 0 && a().get("y") % 20 === 0, `${a().get("x")}, ${a().get("y")}`);
     const ab2 = await (await page.$(".item:has-text('A') >> nth=0")).boundingBox();
     await page.keyboard.down("Alt");

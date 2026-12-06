@@ -70,18 +70,24 @@ function applyView(): void {
   }
   world.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.s})`;
   surface.style.setProperty("--inv", String(1 / view.s));
-  // Grid dots (plan 0019), on screen-sized tiles so they stay 1 px; hidden when so dense
-  // they would read as a texture.
-  const gs = GRID * view.s;
-  surface.classList.toggle("grid", gridOn() && gs >= 8);
-  surface.style.setProperty("--gs", `${gs}px`);
-  surface.style.setProperty("--gx", `${view.x - gs / 2}px`);
-  surface.style.setProperty("--gy", `${view.y - gs / 2}px`);
   zoomLabel.textContent = `${Math.round(view.s * 100)}%`;
 }
 
-/** Redraw the grid dots after snapping was turned on or off. */
-export const showGrid = (): void => applyView();
+/* ---------------------------------------------------------- snap guides --- */
+
+const guideX = $("snap-x");
+const guideY = $("snap-y");
+const onLine = (v: number | undefined): v is number => v !== undefined && Math.abs(v / GRID - Math.round(v / GRID)) < 1e-6;
+
+/** While a drag snaps (plan 0019): a line across the canvas at the canvas x and y the
+ *  item's edge landed on, if that is a grid line. No arguments hides both. */
+function guides(x?: number, y?: number, free = false): void {
+  const on = gridOn() && !free;
+  guideX.hidden = !on || !onLine(x);
+  guideY.hidden = !on || !onLine(y);
+  if (!guideX.hidden) guideX.style.left = `${Math.round(view.x + x! * view.s)}px`;
+  if (!guideY.hidden) guideY.style.top = `${Math.round(view.y + y! * view.s)}px`;
+}
 
 /** Zoom by `factor` around the middle of the screen (Ctrl+= / Ctrl+-). */
 export function zoomBy(factor: number): void {
@@ -1308,6 +1314,7 @@ function endGesture(cancelled: boolean): void {
   const g = gesture;
   gesture = null;
   dragging.clear();
+  guides();
   if (!g || !note) return;
   const n = note;
   if (g.kind === "ink") inkUp(cancelled);
@@ -1656,6 +1663,7 @@ surface.addEventListener("pointermove", (e) => {
     const d = keepOnPage(g.bounds, raw.x, raw.y);
     g.dx = d.x;
     g.dy = d.y;
+    if (g.bounds) guides(g.bounds.x + d.x, g.bounds.y + d.y, e.altKey);
     for (const part of g.parts) {
       part.el.style.left = `${part.ox + d.x}px`;
       part.el.style.top = `${part.oy + d.y}px`;
@@ -1672,6 +1680,7 @@ surface.addEventListener("pointermove", (e) => {
     const at = clampEl(g.el, snap(g.ox + dx, e.altKey), snap(g.oy + dy, e.altKey), rotationOf(note?.items.get(g.id)));
     g.el.style.left = `${at.x}px`;
     g.el.style.top = `${at.y}px`;
+    guides(at.x, at.y, e.altKey);
   }
   if (g.kind === "bend") {
     const m = note?.items.get(g.id);
@@ -1707,8 +1716,10 @@ surface.addEventListener("pointermove", (e) => {
       }
       g.el.style.width = `${w}px`;
       g.el.style.height = `${h}px`;
+      guides(left + w, e.shiftKey ? top + h : undefined, free);
     } else {
       g.el.style.width = `${w}px`;
+      guides(left + w, undefined, free);
     }
   }
 });

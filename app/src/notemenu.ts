@@ -1,6 +1,5 @@
 // The "⋯" menu in the header (plan 0019): the note's less frequent settings and actions,
 // so the header keeps one button for them: page size, grid snapping, export.
-import { showGrid } from "./canvas";
 import { $, dismissable, toast } from "./dom";
 import { exportMarkdown, exportPng } from "./export";
 import { gridOn, setGrid } from "./grid";
@@ -17,7 +16,6 @@ const close = (): void => {
 export function toggleGrid(): void {
   setGrid(!gridOn());
   gridItem.setAttribute("aria-checked", String(gridOn()));
-  showGrid();
   const alt = matchMedia("(pointer: fine)").matches ? " (hold Alt to place freely)" : "";
   toast(gridOn() ? `Snap to grid: on${alt}` : "Snap to grid: off");
 }

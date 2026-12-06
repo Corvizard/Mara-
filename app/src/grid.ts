@@ -1,6 +1,6 @@
 // Grid snapping (plan 0019): a per-device toggle (like the recent colours), not part of the
-// note. While it is on, moving, resizing and nudging land on a GRID-unit grid, drawn as
-// faint dots; holding Alt during a drag places freely.
+// note. While it is on, moving, resizing and nudging land on a GRID-unit grid; a drag shows
+// a guide line where the item's edge snapped (canvas.ts guides()); Alt places freely.
 
 const KEY = "mara.grid";
 /** Grid step, in canvas units. */

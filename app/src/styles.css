@@ -61,7 +61,6 @@
   --panel: #f1f1ef;
   --line: #dcdcd8;
   --accent: #3e63dd;
-  --grid-dot: rgb(0 0 0 / 0.2);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -72,7 +71,6 @@
     --panel: #252524;
     --line: #3a3a38;
     --accent: #7b93f0;
-    --grid-dot: rgb(255 255 255 / 0.18);
   }
 }
 
@@ -1425,20 +1423,31 @@ header {
   }
 }
 
-/* ------------------------------------------------- grid dots (plan 0019) */
+/* ---------------------------------------------- snap guides (plan 0019) */
 
-/* Dots at grid points: on screen-sized tiles around the canvas (canvas.ts sets --gs,
-   --gx, --gy from the view), and in canvas units on the page, which covers the surface. */
-#surface.grid {
-  background-image: radial-gradient(circle, var(--grid-dot) 1px, transparent 1.5px);
-  background-size: var(--gs) var(--gs);
-  background-position: var(--gx) var(--gy);
+/* While a drag snaps to the grid, a line across the canvas marks each grid line the
+   item's edge landed on (canvas.ts guides()); there is no standing grid. */
+.snap-line {
+  position: absolute;
+  z-index: 3;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 55%, transparent);
 }
 
-#surface.grid #page {
-  background-image: radial-gradient(circle, var(--grid-dot) calc(1px * var(--inv, 1)), transparent calc(1.5px * var(--inv, 1)));
-  background-size: 20px 20px;
-  background-position: -10px -10px;
+#snap-x {
+  top: 0;
+  bottom: 0;
+  width: 1px;
+}
+
+#snap-y {
+  left: 0;
+  right: 0;
+  height: 1px;
+}
+
+.snap-line[hidden] {
+  display: none;
 }
 
 /* ------------------------------------------------ "⋯" note menu (plan 0019) */
