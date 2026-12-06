@@ -52,12 +52,40 @@ const LOG_HEADER: usize = 12;
 /// One note's record log, indexed in memory once read. Record numbers never change:
 /// compaction replaces records `first..N` with one snapshot numbered `N - 1`.
 struct Log {
+    /// Cache clock value at last use.
+    used: u64,
     path: PathBuf,
     /// Number of the first record in the file (0 until the note is compacted).
     first: usize,
     /// (offset of body, length) per record in the file.
     records: Vec<(u64, u32)>,
     hashes: HashSet<[u8; 32]>,
+}
+
+/// Note indexes in memory, bounded by [`CACHE_RECORDS`].
+#[derive(Default)]
+struct Cache {
+    map: HashMap<(String, String), Log>,
+    clock: u64,
+}
+
+impl Cache {
+    /// Drop least recently used indexes (never `keep`) until under the bound.
+    fn trim(&mut self, keep: &(String, String), limit: usize) {
+        let mut total: usize = self.map.values().map(|l| l.records.len()).sum();
+        while total > limit {
+            let Some(oldest) = self
+                .map
+                .iter()
+                .filter(|(k, _)| *k != keep)
+                .min_by_key(|(_, l)| l.used)
+                .map(|(k, _)| k.clone())
+            else {
+                break;
+            };
+            total -= self.map.remove(&oldest).map_or(0, |l| l.records.len());
+        }
+    }
 }
 
 impl Log {
@@ -124,10 +152,54 @@ impl Session {
     }
 }
 
+/// What one account may store (plan 0021, Security 3). Set from the server's settings.
+#[derive(Clone, Copy, Debug)]
+pub struct Quota {
+    pub bytes: u64,
+    pub notes: usize,
+    pub blobs: usize,
+}
+
+impl Default for Quota {
+    fn default() -> Self {
+        Self {
+            bytes: 2 << 30,
+            notes: 10_000,
+            blobs: 20_000,
+        }
+    }
+}
+
+/// What an account stores now. Counted from disk on first use, then kept up to date.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Usage {
+    pub bytes: u64,
+    pub notes: usize,
+    pub blobs: usize,
+}
+
+/// Records one note's log may hold. Devices compact at 200 (`engine::COMPACT_AT`), so only
+/// a misbehaving client gets near; it bounds the index each cached note keeps in memory.
+pub const MAX_RECORDS_PER_NOTE: usize = 20_000;
+/// The note-index cache keeps at most this many records in all (about 50 bytes each);
+/// least recently used notes are dropped and read again when needed.
+const CACHE_RECORDS: usize = 2_000_000;
+
+fn over_quota(what: &str) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::QuotaExceeded,
+        format!("storage limit reached: {what}"),
+    )
+}
+
 pub struct Store {
     dir: PathBuf,
     secret: [u8; 32],
-    logs: Mutex<HashMap<(String, String), Log>>,
+    logs: Mutex<Cache>,
+    quota: Mutex<Quota>,
+    /// Limit for all accounts together, if set.
+    total_limit: Mutex<Option<u64>>,
+    usage: Mutex<HashMap<String, Usage>>,
     tokens: Mutex<HashMap<String, Session>>,
     /// Held while an account file is read, changed and written.
     users: Mutex<()>,
@@ -178,6 +250,9 @@ impl Store {
             dir,
             secret,
             logs: Mutex::default(),
+            quota: Mutex::default(),
+            total_limit: Mutex::default(),
+            usage: Mutex::default(),
             tokens: Mutex::default(),
             users: Mutex::default(),
         })
@@ -381,6 +456,90 @@ impl Store {
             .flatten()
     }
 
+    pub fn set_quota(&self, quota: Quota, total: Option<u64>) {
+        *self.quota.lock().unwrap() = quota;
+        *self.total_limit.lock().unwrap() = total;
+    }
+
+    /// What `user` stores (counted from disk the first time).
+    pub fn usage(&self, user: &str) -> Usage {
+        let mut map = self.usage.lock().unwrap();
+        *map.entry(user.to_owned())
+            .or_insert_with(|| self.count_usage(user))
+    }
+
+    /// All accounts together (counts every account not counted yet).
+    fn total_usage(&self) -> u64 {
+        let users: Vec<String> = fs::read_dir(self.dir.join("users"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                name.strip_suffix(".json").map(str::to_owned)
+            })
+            .collect();
+        users.iter().map(|u| self.usage(u).bytes).sum()
+    }
+
+    fn count_usage(&self, user: &str) -> Usage {
+        let mut u = Usage::default();
+        let size = |p: PathBuf| fs::metadata(p).map_or(0, |m| m.len());
+        for e in fs::read_dir(self.dir.join("notes").join(user))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            u.notes += 1;
+            u.bytes += size(e.path().join("records"));
+        }
+        for e in fs::read_dir(self.dir.join("blobs").join(user))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            if e.file_name().len() == 64 {
+                u.blobs += 1;
+                u.bytes += size(e.path());
+            }
+        }
+        u
+    }
+
+    /// Refuse a change that would take `user` past a limit: `bytes` more stored, `notes`
+    /// and `blobs` more counted. Checked before writing.
+    fn check_room(&self, user: &str, bytes: u64, notes: usize, blobs: usize) -> io::Result<()> {
+        let q = *self.quota.lock().unwrap();
+        let u = self.usage(user);
+        if u.bytes + bytes > q.bytes {
+            return Err(over_quota("this account's storage is full"));
+        }
+        if u.notes + notes > q.notes {
+            return Err(over_quota("too many notes on this account"));
+        }
+        if u.blobs + blobs > q.blobs {
+            return Err(over_quota("too many images on this account"));
+        }
+        let total = *self.total_limit.lock().unwrap();
+        if bytes > 0
+            && let Some(limit) = total
+            && self.total_usage() + bytes > limit
+        {
+            return Err(over_quota("the server's storage is full"));
+        }
+        Ok(())
+    }
+
+    /// Record a change in what `user` stores (after it was written).
+    fn add_usage(&self, user: &str, bytes: i64, notes: isize, blobs: isize) {
+        let current = self.usage(user);
+        let mut map = self.usage.lock().unwrap();
+        let u = map.entry(user.to_owned()).or_insert(current);
+        u.bytes = u.bytes.saturating_add_signed(bytes);
+        u.notes = u.notes.saturating_add_signed(notes);
+        u.blobs = u.blobs.saturating_add_signed(blobs);
+    }
+
     fn note_dir(&self, user: &str, note: &str) -> PathBuf {
         self.dir.join("notes").join(user).join(note)
     }
@@ -394,13 +553,19 @@ impl Store {
         if !valid_note_id(note) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad note id"));
         }
-        let mut logs = self.logs.lock().unwrap();
+        let mut cache = self.logs.lock().unwrap();
         let key = (user.to_owned(), note.to_owned());
-        if !logs.contains_key(&key) {
+        if !cache.map.contains_key(&key) {
             let path = self.note_dir(user, note).join("records");
-            logs.insert(key.clone(), index_log(path)?);
+            cache.map.insert(key.clone(), index_log(path)?);
         }
-        f(logs.get_mut(&key).unwrap())
+        cache.clock += 1;
+        let clock = cache.clock;
+        let log = cache.map.get_mut(&key).unwrap();
+        log.used = clock;
+        let out = f(log);
+        cache.trim(&key, CACHE_RECORDS);
+        out
     }
 
     pub fn list(&self, user: &str) -> io::Result<Vec<NoteSummary>> {
@@ -430,8 +595,29 @@ impl Store {
     /// Append records not already present (deduplicated by hash). Editing a deleted note
     /// brings it back. Returns (record count afterwards, records newly accepted).
     pub fn push(&self, user: &str, note: &str, records: &[Vec<u8>]) -> io::Result<(usize, usize)> {
+        let mut grew = 0u64;
+        let mut new_note = false;
         let (count, accepted) = self.with_log(user, note, |log| {
             let before = log.count();
+            // What would be new, to check the limits before writing anything.
+            let mut seen = HashSet::new();
+            let fresh: Vec<&Vec<u8>> = records
+                .iter()
+                .filter(|r| {
+                    let h: [u8; 32] = Sha256::digest(r).into();
+                    !log.hashes.contains(&h) && seen.insert(h)
+                })
+                .collect();
+            if fresh.is_empty() {
+                return Ok((before, 0));
+            }
+            if log.records.len() + fresh.len() > MAX_RECORDS_PER_NOTE {
+                return Err(over_quota("this note has too many unmerged changes"));
+            }
+            new_note = !log.path.parent().unwrap().exists();
+            let bytes: u64 = fresh.iter().map(|r| 4 + r.len() as u64).sum();
+            self.check_room(user, bytes, new_note as usize, 0)?;
+            grew = bytes;
             fs::create_dir_all(log.path.parent().unwrap())?;
             let mut f = OpenOptions::new()
                 .create(true)
@@ -451,6 +637,9 @@ impl Store {
             f.sync_data()?;
             Ok((log.count(), log.count() - before))
         })?;
+        if grew > 0 {
+            self.add_usage(user, grew as i64, new_note as isize, 0);
+        }
         if !records.is_empty() {
             let _ = fs::remove_file(self.note_dir(user, note).join("deleted"));
         }
@@ -514,7 +703,12 @@ impl Store {
                 .records
                 .last()
                 .map_or(bytes.len(), |&(o, l)| o as usize + l as usize);
-            let mut out = Vec::with_capacity(LOG_HEADER + 4 + record.len() + end - tail_start);
+            let new_len = (LOG_HEADER + 4 + record.len() + end - tail_start) as u64;
+            let old_len = bytes.len() as u64;
+            if new_len > old_len {
+                self.check_room(user, new_len - old_len, 0, 0)?;
+            }
+            let mut out = Vec::with_capacity(new_len as usize);
             out.extend_from_slice(LOG_MAGIC);
             out.extend_from_slice(&((upto - 1) as u64).to_le_bytes());
             out.extend_from_slice(&(record.len() as u32).to_le_bytes());
@@ -522,6 +716,7 @@ impl Store {
             out.extend_from_slice(&bytes[tail_start..end]);
             write_atomic(&log.path, &out)?;
             *log = index_log(log.path.clone())?;
+            self.add_usage(user, new_len as i64 - old_len as i64, 0, 0);
             Ok(true)
         })
     }
@@ -565,7 +760,11 @@ impl Store {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "bad note id"));
         }
         let dir = self.note_dir(user, note);
-        fs::create_dir_all(&dir)?;
+        // A note the server never had needs no marker (and making one would let an account
+        // create directories without limit).
+        if !dir.is_dir() {
+            return Ok(());
+        }
         fs::write(dir.join("deleted"), b"")
     }
 
@@ -594,22 +793,26 @@ impl Store {
         meta.is_file().then_some(meta.len() as usize)
     }
 
-    pub fn put_blob(&self, user: &str, hash: &str, data: &[u8]) -> Result<(), String> {
-        let path = self.blob_path(user, hash).ok_or("bad blob id")?;
+    pub fn put_blob(&self, user: &str, hash: &str, data: &[u8]) -> io::Result<()> {
+        let path = self
+            .blob_path(user, hash)
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "bad blob id"))?;
         if path.exists() {
             return Ok(());
         }
-        fs::create_dir_all(path.parent().unwrap()).map_err(|e| e.to_string())?;
+        self.check_room(user, data.len() as u64, 0, 1)?;
+        fs::create_dir_all(path.parent().unwrap())?;
         let tmp = path.with_extension("tmp");
-        fs::write(&tmp, data)
-            .and_then(|_| fs::rename(&tmp, &path))
-            .map_err(|e| e.to_string())
+        fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, &path))?;
+        self.add_usage(user, data.len() as i64, 0, 1);
+        Ok(())
     }
 }
 
 /// Read a record log's index. A torn final frame (crash mid-append) is cut off.
 fn index_log(path: PathBuf) -> io::Result<Log> {
     let mut log = Log {
+        used: 0,
         path,
         first: 0,
         records: Vec::new(),
@@ -721,6 +924,95 @@ mod tests {
         assert_eq!(
             again.push("alice", "n1", &[b"next".to_vec()]).unwrap(),
             (2, 1)
+        );
+    }
+
+    #[test]
+    fn quotas_refuse_before_writing_and_usage_matches_disk() {
+        let s = temp_store("quota");
+        s.set_quota(
+            Quota {
+                bytes: 100,
+                notes: 2,
+                blobs: 1,
+            },
+            None,
+        );
+        s.push("alice", "n1", &[vec![1; 40]]).unwrap();
+        // 44 stored; 60 more would make 108 > 100: refused, nothing written.
+        let e = s.push("alice", "n1", &[vec![2; 56]]).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::QuotaExceeded);
+        assert_eq!(s.pull("alice", "n1", 0, 1 << 20).unwrap().1.len(), 1);
+        s.push("alice", "n2", &[b"x".to_vec()]).unwrap();
+        let e = s.push("alice", "n3", &[b"y".to_vec()]).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::QuotaExceeded, "third note");
+        assert!(!s.note_dir("alice", "n3").exists());
+        let blob = "ab".repeat(32);
+        s.put_blob("alice", &blob, b"img").unwrap();
+        let other = "cd".repeat(32);
+        assert!(s.put_blob("alice", &other, b"i").is_err(), "second image");
+        // Resending what's stored costs nothing.
+        s.push("alice", "n1", &[vec![1; 40]]).unwrap();
+        s.put_blob("alice", &blob, b"img").unwrap();
+        let tracked = s.usage("alice");
+        assert_eq!(tracked, s.count_usage("alice"));
+        assert_eq!(
+            tracked,
+            Usage {
+                bytes: 44 + 5 + 3,
+                notes: 2,
+                blobs: 1
+            }
+        );
+    }
+
+    #[test]
+    fn server_wide_limit_counts_all_accounts() {
+        let s = temp_store("total");
+        s.set_user("alice", "password one").unwrap();
+        s.set_user("bob", "password two").unwrap();
+        s.set_quota(Quota::default(), Some(100));
+        s.push("alice", "n1", &[vec![0; 60]]).unwrap();
+        let e = s.push("bob", "n1", &[vec![0; 60]]).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::QuotaExceeded);
+    }
+
+    #[test]
+    fn deleting_an_unknown_note_creates_nothing() {
+        let s = temp_store("unknown-delete");
+        s.delete("alice", "neverseen").unwrap();
+        assert!(!s.dir.join("notes").exists());
+        assert_eq!(s.usage("alice").notes, 0);
+    }
+
+    #[test]
+    fn note_record_count_is_capped() {
+        let s = temp_store("records-cap");
+        let many: Vec<Vec<u8>> = (0..MAX_RECORDS_PER_NOTE as u32)
+            .map(|i| i.to_le_bytes().to_vec())
+            .collect();
+        s.push("alice", "n1", &many).unwrap();
+        let e = s.push("alice", "n1", &[b"one more".to_vec()]).unwrap_err();
+        assert_eq!(e.kind(), io::ErrorKind::QuotaExceeded);
+    }
+
+    #[test]
+    fn index_cache_drops_least_recently_used() {
+        let s = temp_store("cache");
+        for n in ["a1", "a2", "a3"] {
+            s.push("alice", n, &[n.as_bytes().to_vec(), b"x".to_vec()])
+                .unwrap();
+        }
+        let mut cache = s.logs.lock().unwrap();
+        let keep = ("alice".to_owned(), "a1".to_owned());
+        cache.map.get_mut(&keep).unwrap().used = 0; // oldest, but in use: kept
+        cache.trim(&keep, 4);
+        assert_eq!(cache.map.len(), 2);
+        assert!(cache.map.contains_key(&keep));
+        assert!(
+            !cache
+                .map
+                .contains_key(&("alice".to_owned(), "a2".to_owned()))
         );
     }
 

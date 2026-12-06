@@ -88,9 +88,20 @@ them again with the new password.
 
 ## Limits
 
-- There is no login rate limiting. Use strong passwords, or limit requests to `/v1/login`
-  and `/v1/recovery/key` in the reverse proxy.
-- Images are never deleted from the server, even when no note uses them any more.
+The server protects itself against abuse (plan 0021); the values are built in for now:
+
+- **Wrong passwords** slow down: after 5 wrong tries an account waits 2 s, doubling up to a
+  minute; after 10 from one address (IPv6: one /64), 1 s doubling up to 15 minutes.
+- **Storage per account**: 2 GiB, 10 000 notes, 20 000 images. A full account's devices
+  show "the server's storage limit is reached".
+- **Connections**: 1024 at once, 32 per address; closed after 60 s without traffic or
+  15 minutes in all (clients reconnect). Requests made before logging in may carry at most
+  16 KiB.
+- **Sessions** end after a day unused or 30 days in all; devices log in again by themselves.
+- Behind a reverse proxy or tunnel, every client seems to come from the proxy's address,
+  so the per-address limits apply to all clients together.
+- Images are never deleted from the server, even when no note uses them any more
+  (being fixed: plan 0021 step 3c).
 
 ## What's on disk
 

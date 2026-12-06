@@ -35,6 +35,16 @@ impl std::fmt::Display for Error {
 fn http_err(e: ureq::Error) -> Error {
     match e {
         ureq::Error::StatusCode(401) => Error::Unauthorized,
+        // Server limits (plan 0021): say what happened instead of a bare status.
+        ureq::Error::StatusCode(429) => {
+            Error::Refused("too many attempts; wait a minute and try again".into())
+        }
+        ureq::Error::StatusCode(503) => Error::Network("the server is busy".into()),
+        ureq::Error::StatusCode(507) => Error::Refused(
+            "the server's storage limit is reached: free up space (delete notes or images) \
+             or ask the server's owner"
+                .into(),
+        ),
         ureq::Error::StatusCode(code) => Error::Protocol(format!("HTTP {code}")),
         other => Error::Network(other.to_string()),
     }

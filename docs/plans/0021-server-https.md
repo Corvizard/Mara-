@@ -217,3 +217,14 @@ Windows/macOS).
   Audit notes: behind a reverse proxy or tunnel all clients share one address (127.0.0.1),
   so per-address limits become global; step 7 docs must say so (trusting X-Forwarded-For
   only when configured is a later option). Remaining: Security 3, 4 (quotas, cache bound).
+- 2026-12-06: step 3a, part 2 (Security 3, 4): per-account quota (2 GiB / 10 000 notes /
+  20 000 images; optional server-wide byte limit; `Store::set_quota`, set from config.json
+  in step 3), checked before writing, usage counted from disk once then tracked; 20 000
+  records per note; index cache bounded at 2 M records (LRU); deleting an unknown note
+  creates nothing (half of Security 7); limits answer 507, storage errors 500 without paths;
+  client shows plain messages for 429/503/507. Audit notes: blob uploads aren't serialized,
+  so concurrent uploads can overshoot the quota by what's in flight (bounded by the 160 MiB
+  per-account memory budget); the global note-index lock is held during file writes, so
+  big pushes of different accounts run one at a time (pre-existing; fine at home scale,
+  revisit if a server has many active users). Free-disk floor not done: std has no
+  free-space call and a crate is a new dependency; the server-wide limit covers it.

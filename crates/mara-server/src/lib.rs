@@ -111,6 +111,24 @@ async fn session(
     next.run(req).await
 }
 
+/// A storage error as a reply: limits are 507 (the client says the account or server is
+/// full), bad input 400, anything else 500 without details (they could name server paths).
+fn io_reply(e: &std::io::Error) -> Response {
+    use std::io::ErrorKind;
+    match e.kind() {
+        ErrorKind::QuotaExceeded | ErrorKind::StorageFull => {
+            status(StatusCode::INSUFFICIENT_STORAGE, &e.to_string())
+        }
+        ErrorKind::InvalidInput | ErrorKind::InvalidData => {
+            status(StatusCode::BAD_REQUEST, &e.to_string())
+        }
+        _ => {
+            eprintln!("mara-server: storage error: {e}");
+            status(StatusCode::INTERNAL_SERVER_ERROR, "storage error")
+        }
+    }
+}
+
 fn busy_reply(busy: limits::Busy) -> Response {
     let (code, msg) = match busy {
         limits::Busy::User => (
@@ -237,7 +255,7 @@ async fn list_notes(State(store): Shared, Extension(User(user)): Extension<User>
                 .collect::<Vec<_>>(),
         )
         .into_response(),
-        Err(e) => status(StatusCode::INTERNAL_SERVER_ERROR, &e.to_string()),
+        Err(e) => io_reply(&e),
     }
 }
 
@@ -268,7 +286,7 @@ async fn pull(
             )
                 .into_response()
         }
-        Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => io_reply(&e),
     }
 }
 
@@ -292,7 +310,7 @@ async fn push(
     };
     match store.push(&user, &id, &records) {
         Ok((count, accepted)) => Json(PushReply { count, accepted }).into_response(),
-        Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => io_reply(&e),
     }
 }
 
@@ -315,7 +333,7 @@ async fn snapshot(
             StatusCode::CONFLICT,
             "the note changed; snapshot not applied",
         ),
-        Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => io_reply(&e),
     }
 }
 
@@ -430,7 +448,7 @@ async fn delete_note(
 ) -> Response {
     match store.delete(&user, &id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
+        Err(e) => io_reply(&e),
     }
 }
 
@@ -473,7 +491,7 @@ async fn put_blob(
 ) -> Response {
     match store.put_blob(&user, &hash, &body) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
-        Err(e) => status(StatusCode::BAD_REQUEST, &e),
+        Err(e) => io_reply(&e),
     }
 }
 
