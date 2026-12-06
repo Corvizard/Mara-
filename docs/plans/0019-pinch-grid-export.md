@@ -130,3 +130,8 @@ Holding Alt skips snapping for one drag.
   rotated serif box, an arced Caveat box, an image and ink exported to PNG in ~200 ms and
   matched the canvas by eye (fonts, rotation, arc, image, ink). UI tests: Markdown order,
   PNG size, grid on/off, snapped move, Alt, arrow step.
+- 2026-12-06: bug found by a stress test on WebKitGTK: a freshly added 10 MB picture was
+  missing from the PNG (0.06 MB output). WebKit starts decoding pictures inside the SVG
+  only at the first draw; waiting, pre-decoding and small draws don't help. Fix:
+  `export.ts` `drawSettled` redraws until a small copy stops changing (200 ms); fresh
+  pictures then appear every time (+~300 ms). KB `browser-canvas-apps.md` updated.

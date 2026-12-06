@@ -213,8 +213,42 @@ export async function notePng(a: Box): Promise<Blob | null> {
   const canvas = document.createElement("canvas");
   canvas.width = W;
   canvas.height = H;
-  canvas.getContext("2d")!.drawImage(img, 0, 0);
+  await drawSettled(canvas, img);
   return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+}
+
+/** How long a drawing must stay unchanged to count as finished, and the most to wait. */
+const SETTLE_MS = 200;
+const SETTLE_MAX_MS = 5000;
+
+/** Draw `img` on `canvas` until the result stops changing. WebKit only starts decoding
+ *  the pictures inside an SVG image when it is first drawn, and finishes later: the first
+ *  draw misses large ones, and waiting without drawing doesn't help (plan 0019 Log). Each
+ *  pass is compared through a small copy, so the check stays cheap for big pictures. */
+async function drawSettled(canvas: HTMLCanvasElement, img: HTMLImageElement): Promise<void> {
+  const g = canvas.getContext("2d")!;
+  const s = Math.min(1, 256 / Math.max(canvas.width, canvas.height));
+  const probe = document.createElement("canvas");
+  probe.width = Math.max(1, Math.round(canvas.width * s));
+  probe.height = Math.max(1, Math.round(canvas.height * s));
+  const pg = probe.getContext("2d", { willReadFrequently: true })!;
+  const start = performance.now();
+  let last = NaN;
+  let since = start;
+  while (performance.now() - start < SETTLE_MAX_MS) {
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.drawImage(img, 0, 0);
+    pg.clearRect(0, 0, probe.width, probe.height);
+    pg.drawImage(canvas, 0, 0, probe.width, probe.height);
+    const d = pg.getImageData(0, 0, probe.width, probe.height).data;
+    let h = 2166136261; // FNV-1a over the pixels
+    for (let i = 0; i < d.length; i += 4) h = Math.imul(h ^ (d[i] | (d[i + 1] << 8) | (d[i + 2] << 16)), 16777619);
+    if (h !== last) {
+      last = h;
+      since = performance.now();
+    } else if (performance.now() - since >= SETTLE_MS) return;
+    await new Promise((r) => setTimeout(r, 16)); // not rAF: it pauses in a hidden window
+  }
 }
 
 /* --------------------------------------------------------------- saving --- */
