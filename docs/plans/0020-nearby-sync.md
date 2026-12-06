@@ -207,3 +207,13 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   second icon under the same id collided with the hidden one and never showed (seen on
   KDE via `busctl` StatusNotifierItem `Status`). Not checked: hiding on the window's
   close button (needs a real click; the webview may not close itself) and the menu.
+- 2026-12-06: step 6 research (not built yet). `connectedDevice` needs
+  `FOREGROUND_SERVICE_CONNECTED_DEVICE` plus one qualifying permission;
+  `CHANGE_WIFI_MULTICAST_STATE` (needed anyway for the multicast lock) qualifies
+  (developer.android.com/develop/background-work/services/fgs/service-types). tao 0.37
+  starts Rust `main()` only on the *first* activity create (`onFirstActivityCreate`,
+  `ndk_glue.rs`), so a service-kept process keeps one Rust runtime across activity
+  re-creates; check `setup` re-running `nearby::start` (port already bound) before relying
+  on it. Plan: reuse `sync_tray` on Android as "Keep syncing in the background" (service
+  on/off, POST_NOTIFICATIONS asked when turned on); mdns-sd watches interface changes
+  itself, so no Kotlin network callback unless the emulator check shows otherwise.
