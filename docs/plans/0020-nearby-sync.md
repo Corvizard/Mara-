@@ -1,0 +1,143 @@
+# Plan: Nearby sync (paired devices on the same network), next to server sync
+
+- status: in-progress
+- owner: Claude Code (claude-opus-5-5) · created: 2026-12-06
+- build: **mara-sync** only (ADR 0007). `mara` stays local-only; `mara-server` unchanged.
+
+## Goal
+
+Two ways to sync in Mara Sync, usable together (user, 2026-12-06):
+
+1. **Nearby (new):** pair your devices once with a short code; from then on, paired devices
+   on the same network find each other and sync with no server. On Android, Mara can keep
+   running in the background, so a phone that comes home picks up the PC's changes without
+   being opened.
+2. **Server (exists, ADR 0010/0011):** an address running `mara-server`, an account on it.
+
+Both use the same merging (Yjs, ADR 0005): when two devices meet, each sends what the other
+lacks, so nothing is lost and it doesn't matter which edited last (user agreed, replacing
+"the latest device pushes").
+
+## Context and constraints
+
+- Nearby sync means both devices running at once. Android pauses background apps; staying
+  reachable there needs a foreground service, which Android always shows as a notification.
+- **Android 17 (target SDK 37, which we target):** any local-network connection or mDNS
+  needs the runtime permission `ACCESS_LOCAL_NETWORK`, or it fails silently. This already
+  affects **server sync to a LAN server** on Android 17 phones (`docs/SYNC-TEST.md`), so it
+  is step 1 and lands first.
+  Source: developer.android.com/privacy-and-security/local-network-permission.
+- Android 15+: foreground services of type `dataSync` stop after 6 h per day; a service
+  that keeps paired devices connected fits type `connectedDevice` (no such cap). Its exact
+  prerequisite permissions are checked in step 6 before building on it.
+- Crypto rule (AGENTS.md §10): no invented crypto, well-reviewed libraries. Transport uses
+  **rustls** (already in the sync build via `ureq`, audited) with pinned device keys.
+  Pairing with a short typed code needs a PAKE, else a fake device can brute-force the code
+  offline from one handshake; the candidate `spake2` (RustCrypto, magic-wormhole's
+  algorithm) is **not independently audited**: user decision, question 2.
+- `gen/android` is generated and git-ignored: Android code goes in a local Tauri plugin in
+  the repo (knowledge `tauri-2-apps.md:93-113`).
+
+## Prior art
+
+- `tauri-2-apps.md:93-113` (two Android packages, patch generated projects by script);
+  `tauri-2-apps.md:168-184` (desktop-only plugin APIs break Android: type-check Android).
+- KB: no match for Android foreground services, mDNS, PAKE pairing.
+- In repo: `crates/mara-sync/src/engine.rs` `Local` trait (notes access, open note routed
+  through the app) and its delete rule ("known before, gone now; an edit beats a delete").
+- `mara-core` already computes state vectors and diffs (`lib.rs` test
+  `incremental_updates_merge`).
+
+## Context map
+
+| Area | File(s) / sections | Why |
+|------|--------------------|-----|
+| Engine | `crates/mara-sync/src/engine.rs` `Local`, `sync_once` | reuse notes access + delete rule |
+| App loop | `app/src-tauri/src/sync.rs` `start`, `run`, `AppLocal` | add the nearby loop beside the server one |
+| Sync UI | `app/src/sync/panel.ts` | panel gets "Nearby devices" + "Server" |
+| Android | `scripts/android-variant.sh`, `docs/dev/ANDROID.md` | manifest patching, sync APK |
+| Docs | ADR 0010/0011, `docs/SYNC-TEST.md` | protocol and test guide |
+
+## Approach
+
+- **Device group.** Pairing a device adds it to *your group*: any two devices in the group
+  sync with each other (not only the pair that was linked), like "the same account". The
+  group holds a random group ID and each member's public key; a member shares the list when
+  it syncs, so a phone paired with the PC also trusts the laptop paired with the PC.
+- **Pairing.** Device A: *Pair a device* shows an 8-character code for 2 minutes. Device B:
+  *Enter code*. They run SPAKE2 over the code, then exchange device keys and the group,
+  authenticated by the shared result. A wrong code ends the session; 3 failures end
+  pairing mode. Afterwards both list each other by device name. QR later (user: code first).
+- **Finding devices.** Each device announces `_mara._tcp` on the network (mDNS) with a
+  random group-scoped ID, no names; plus remembers each peer's last address and tries it
+  directly (routers that block multicast).
+- **Connection.** TLS 1.3 (rustls), both sides present their device key; each accepts only
+  keys in the group. Unknown devices are dropped before any note data.
+- **Exchange (per connection, per note).** Send note IDs with their state vectors; each side
+  answers with the diff the other lacks, appended through `Local::append_remote` (so the
+  open note updates live, as with server sync). Missing images/media by hash. Deletes: per
+  peer, remember which notes both had; "known to both last time, gone here now" = deleted
+  here, unless the other side edited it since (same rule as the server).
+- **Both paradigms at once.** Records that arrive from a peer are appended like any remote
+  record; the server pass then pushes them (the server deduplicates). So a device on both
+  relays between them.
+- **When.** On finding a peer, 2 s after a local edit, every 15 s while peers are around,
+  on "Sync now".
+- **Android background.** Setting *Keep syncing in the background* (off by default): a
+  foreground service (notification "Mara is syncing with your devices") keeps the app
+  alive and holds a multicast lock; when Wi-Fi comes back, discovery restarts.
+- **Desktop.** A setting *Keep running in the tray when closed* (off by default, user):
+  when on, closing the window hides Mara Sync to the tray so nearby devices can still
+  reach it; Quit in the tray menu exits.
+
+## Steps
+
+- [ ] 1. Android 17 local-network permission for the sync APK (helps server sync too):
+  manifest + runtime request before first LAN use (`scripts/android-variant.sh`, sync
+  panel). Verify on the Android 17 emulator against `just server-lan`.
+- [ ] 2. Peer exchange protocol over any byte stream, plain, in `crates/mara-sync/src/peer.rs`
+  (+ `Local::state_vector`/`diff`). Tests: two `DirLocal` devices over an in-memory pipe:
+  new notes, edits both ways, same box edited on both, deletes, edit-beats-delete, media,
+  three devices in a chain.
+- [ ] 3. Device keys, group file, TLS with pinned keys (`peer/tls.rs`); pairing with the
+  code (`peer/pair.rs`). Tests: wrong code fails, outsider refused, group spreads.
+- [ ] 4. Network: listener, mDNS announce/browse, last-address fallback, the nearby loop in
+  `app/src-tauri/src/sync.rs`. Check with two desktop instances (`MARA_DATA_DIR`).
+- [ ] 5. UI + desktop tray option (`tauri` `tray-icon` feature: ask, it's a dependency
+  change): sync panel split into **Nearby devices** (pair, enter code, list with
+  online/last synced, unpair) and **Server** (as now). UI tests.
+- [ ] 6. Android plugin (`app/src-tauri/plugins/mara-nearby/`, Kotlin): foreground
+  service (`connectedDevice`), multicast lock, Wi-Fi change → restart discovery,
+  notification permission. Check on the emulator; user checks on the phone.
+- [ ] 7. Docs: ADR 0022 (nearby sync), ARCHITECTURE, `SYNC-TEST.md` gets a Nearby part,
+  STATUS. `just check`, `just boundary` (mara has none of it).
+
+## Verification
+
+- Rust tests for the exchange, pairing and refusal (steps 2–3), in `cargo test`.
+- Two desktop instances on this PC pair and sync (step 4).
+- Emulator ↔ PC: the emulator's NAT hides mDNS, so the direct-address path is checked
+  there; real discovery is checked by the user with the phone (`SYNC-TEST.md`).
+- Then the user's combined test: server and nearby (user: test both together).
+
+## Risks and open questions
+
+- Multicast blocked (guest Wi-Fi, "AP isolation"): direct address helps only after a first
+  meeting; pairing then needs both on a network that allows it.
+- Windows asks to allow Mara Sync through the firewall on first listen (expected; say so
+  in the guide).
+- Removing a lost device: *Unpair* on a device leaves the group; to lock out a lost phone,
+  *Reset group* on a remaining device makes a new group and re-pairs the others (simple,
+  documented; no revocation lists).
+- Android may still stop a foreground service in extreme memory pressure; then sync
+  resumes when Mara is opened.
+- Size: the largest plan so far (Rust protocol + crypto + network + Kotlin). Steps 1–5
+  work without step 6; each step is usable and committed on its own.
+
+## Log
+
+- 2026-12-06: drafted after the user's two-paradigm request and answers (pairing by code,
+  same network, background on Android, test both together).
+- 2026-12-06: approved. User: pairing by typed code (spake2 fine if the license allows
+  commercial use), one device group, desktop tray option off by default, **ask before
+  each new dependency**. Testing waits until both paradigms are built.
