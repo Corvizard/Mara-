@@ -95,7 +95,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 - [x] 1. Android 17 local-network permission for the sync APK (helps server sync too):
   manifest + runtime request before first LAN use (`scripts/android-variant.sh`, sync
   panel). Verify on the Android 17 emulator against `just server-lan`.
-- [ ] 2. Peer exchange protocol over any byte stream, plain, in `crates/mara-sync/src/peer.rs`
+- [x] 2. Peer exchange protocol over any byte stream, plain, in `crates/mara-sync/src/peer.rs`
   (+ `Local::state_vector`/`diff`). Tests: two `DirLocal` devices over an in-memory pipe:
   new notes, edits both ways, same box edited on both, deletes, edit-beats-delete, media,
   three devices in a chain.
@@ -150,3 +150,14 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   dialog, connects. Gotcha: the host's LAN IP is beyond the emulator's NAT and counts as
   not local; use `10.0.2.2`. `tauri-plugin` (build) approved by the user (already in the
   lockfile).
+- 2026-12-06: step 2 done. `crates/mara-sync/src/peer.rs` (`sync_with` drives, `serve`
+  answers; message table in its header), `Local::token/state_vector/diff/is_news`,
+  `mara_core::Note::state_vector/diff/is_news`. Two findings: (1) a Yjs state vector
+  counts insertions only, so "equal state vectors" can't tell two copies are the same;
+  notes are exchanged when either side's *file* changed since the last meeting (per-peer
+  `Seen {mine, theirs}` tokens = file length + mtime). (2) every diff carries the whole
+  delete set, so the receiver appends only updates that change its snapshot, else two
+  devices append the same deletions to each other forever. Notes still missing an image
+  are left out of the final tokens, so the next meeting retries them. Tests:
+  `crates/mara-server/tests/nearby.rs` (7; there because that crate's tests already have
+  yrs, no new dev-dependency).

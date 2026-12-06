@@ -393,6 +393,11 @@ impl Local for AppLocal {
             None => self.dir.snapshot(id),
         }
     }
+
+    fn token(&self, id: &str) -> Result<String, String> {
+        // The open note's file changes as autosave writes it; the token follows the file.
+        self.dir.token(id)
+    }
 }
 
 fn shared() -> Result<&'static Arc<Shared>, String> {

@@ -11,3 +11,5 @@ pub mod proto;
 pub mod client;
 #[cfg(feature = "client")]
 pub mod engine;
+#[cfg(feature = "client")]
+pub mod peer;

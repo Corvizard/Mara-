@@ -48,6 +48,30 @@ pub trait Local {
     fn delete(&self, id: &str) -> Result<(), String>;
     /// The note's full state as one Yjs update (for server compaction).
     fn snapshot(&self, id: &str) -> Result<Vec<u8>, String>;
+    /// Changes whenever the note's file does (nearby sync, plan 0020: a note is exchanged
+    /// only when either side's file changed since they last met).
+    fn token(&self, id: &str) -> Result<String, String>;
+
+    /// The note's Yjs state vector (nearby sync).
+    fn state_vector(&self, id: &str) -> Result<Vec<u8>, String> {
+        Ok(note_of(&self.snapshot(id)?)?.state_vector())
+    }
+    /// What a copy with state vector `sv` lacks, as one update (nearby sync).
+    fn diff(&self, id: &str, sv: &[u8]) -> Result<Vec<u8>, String> {
+        note_of(&self.snapshot(id)?)?
+            .diff(sv)
+            .map_err(|e| e.to_string())
+    }
+    /// Whether `update` would change the note (nearby sync: don't append no-ops).
+    fn is_news(&self, id: &str, update: &[u8]) -> Result<bool, String> {
+        note_of(&self.snapshot(id)?)?
+            .is_news(update)
+            .map_err(|e| e.to_string())
+    }
+}
+
+fn note_of(bytes: &[u8]) -> Result<mara_core::Note, String> {
+    mara_core::Note::from_bytes(bytes).map_err(|e| e.to_string())
 }
 
 /// [`Local`] straight on a notes directory. The app uses this for every note that isn't
@@ -146,6 +170,16 @@ impl Local for DirLocal {
 
     fn snapshot(&self, id: &str) -> Result<Vec<u8>, String> {
         Ok(self.open(id)?.0.to_bytes())
+    }
+
+    fn token(&self, id: &str) -> Result<String, String> {
+        let m = fs::metadata(self.store.path(&note_id(id)?)).map_err(|e| e.to_string())?;
+        let at = m
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        Ok(format!("{}:{at}", m.len()))
     }
 }
 

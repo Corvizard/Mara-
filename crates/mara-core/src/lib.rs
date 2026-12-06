@@ -10,6 +10,7 @@ use std::io;
 use std::path::Path;
 
 use yrs::updates::decoder::Decode;
+use yrs::updates::encoder::Encode;
 use yrs::{Doc, Map, ReadTxn, StateVector, Transact, Update};
 
 pub mod container;
@@ -57,6 +58,34 @@ impl Note {
             .transact_mut()
             .apply_update(update)
             .map_err(|e| Error::Format(e.to_string()))
+    }
+
+    /// What this note has seen, as an encoded Yjs state vector (nearby sync, plan 0020).
+    pub fn state_vector(&self) -> Vec<u8> {
+        self.doc.transact().state_vector().encode_v1()
+    }
+
+    /// Everything this note has that a copy with state vector `sv` lacks, as a Yjs update.
+    /// It always carries the note's whole set of deletions, so it is rarely empty: use
+    /// [`Note::is_news`] on the receiving side.
+    /// An empty `sv` stands for a copy that has nothing: the whole note.
+    pub fn diff(&self, sv: &[u8]) -> Result<Vec<u8>, Error> {
+        let sv = if sv.is_empty() {
+            StateVector::default()
+        } else {
+            StateVector::decode_v1(sv).map_err(|e| Error::Format(e.to_string()))?
+        };
+        Ok(self.doc.transact().encode_state_as_update_v1(&sv))
+    }
+
+    /// Whether applying `update` would change this note: new content or new deletions.
+    /// A state vector alone can't tell, as it counts insertions only.
+    pub fn is_news(&self, update: &[u8]) -> Result<bool, Error> {
+        let copy = Note::from_bytes(&self.to_bytes())?;
+        let before = copy.doc.transact().snapshot();
+        copy.apply_update(update)?;
+        let after = copy.doc.transact().snapshot();
+        Ok(after != before)
     }
 
     /// The note's title (`meta.title`), or an empty string if it has none.
@@ -200,6 +229,35 @@ mod tests {
         let delta = a.doc().transact().encode_state_as_update_v1(&sv);
         b.apply_update(&delta).unwrap();
         assert_eq!(b.title(), "Renamed");
+    }
+
+    #[test]
+    fn diffs_carry_only_news() {
+        use yrs::{GetString, Text};
+        let a = sample();
+        let b = Note::from_bytes(&a.to_bytes()).unwrap();
+        // Same content: the diff isn't empty (it carries the deletions), but it's no news.
+        let d = a.diff(&b.state_vector()).unwrap();
+        assert!(!b.is_news(&d).unwrap());
+        // An insertion on A is news to B.
+        let t = a.doc().get_or_insert_text("t");
+        t.insert(&mut a.doc().transact_mut(), 0, "hello world");
+        let d = a.diff(&b.state_vector()).unwrap();
+        assert!(b.is_news(&d).unwrap());
+        b.apply_update(&d).unwrap();
+        // A deletion alone leaves A's state vector as it was, yet is news to B.
+        let sv = b.state_vector();
+        t.remove_range(&mut a.doc().transact_mut(), 5, 6);
+        assert_eq!(a.state_vector(), sv);
+        let d = a.diff(&sv).unwrap();
+        assert!(b.is_news(&d).unwrap());
+        b.apply_update(&d).unwrap();
+        let bt = b.doc().get_or_insert_text("t");
+        assert_eq!(bt.get_string(&b.doc().transact()), "hello");
+        assert!(!b.is_news(&a.diff(&b.state_vector()).unwrap()).unwrap());
+        assert!(a.diff(b"\xff\xff").is_err());
+        let whole = a.diff(&[]).unwrap();
+        assert_eq!(Note::from_bytes(&whole).unwrap().to_bytes(), a.to_bytes());
     }
 
     /// A note written by the JavaScript `yjs` library (the UI) must load in Rust.
