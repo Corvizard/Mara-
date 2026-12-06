@@ -4,6 +4,14 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-20 (sync phase 1): Claude Code / claude-opus-5-5
+
+- Did: plan 0005 (builds: mara-sync, mara-server): server, client, engine, app sync thread + panel, UI-bundle boundary check, ADR 0010, SELF_HOSTING.md.
+- Bugs fixed: stale server list undid local deletes; fresh notes re-sent their blank record.
+- Unfinished: Android mara-sync (packaging decision); hands-on test by the user.
+- Next step: user feedback; Android packaging decision; phase 2 plan.
+- Pointers: `crates/mara-sync/src/engine.rs` (`sync_once`), `crates/mara-server/src/store.rs`, `app/src-tauri/src/sync.rs`, `crates/mara-server/tests/two_devices.rs`.
+- Gotchas: never fetch yrs root types inside a write txn (bit twice); never `pkill -f` with a pattern that also appears in your own command line.
 ### 2026-11-20 (images + Android): Claude Code / claude-opus-5-5
 
 - Did: plan 0003 (build: mara): container format, NoteFile, `add_blob`, `mara://` handler, image items (paste/drop/button), ADR 0009. Installed gh (signed in), Android NDK/targets/env; Android APK runs; phone layout.
