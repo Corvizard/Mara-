@@ -3,6 +3,7 @@
 
 pub mod store;
 
+pub mod limits;
 pub mod tls;
 pub mod upnp;
 
@@ -13,7 +14,7 @@ use axum::extract::{DefaultBodyLimit, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::{Json, Router};
+use axum::{Extension, Json, Router};
 use mara_sync::{keys, proto};
 use serde::{Deserialize, Serialize};
 pub use store::Store;
@@ -26,31 +27,135 @@ type Shared = State<Arc<Store>>;
 
 /// Largest request body (a big image plus framing).
 const MAX_BODY: usize = 80 << 20;
+/// Largest body of a request made before logging in.
+const PUBLIC_BODY: usize = 16 << 10;
 /// Pull responses are cut around this size; clients ask again for the rest.
 const PULL_BYTES: usize = 8 << 20;
 
 pub fn app(store: Arc<Store>) -> Router {
-    Router::new()
+    let guards = Arc::new(limits::Guards::default());
+    // Reachable without logging in: small bodies only.
+    let public = Router::new()
         .route(
             "/v1/health",
             get(|| async { concat!("mara-server ", env!("CARGO_PKG_VERSION")) }),
         )
         .route("/v1/salt/{user}", get(salt))
         .route("/v1/login", post(login))
+        .route("/v1/password", post(change_password))
+        .route("/v1/recovery/key", post(recovery_key))
+        .layer(DefaultBodyLimit::max(PUBLIC_BODY));
+    // The session is checked before the body is read (see `session`).
+    let private = Router::new()
         .route("/v1/notes", get(list_notes))
         .route("/v1/notes/{id}", axum::routing::delete(delete_note))
         .route("/v1/notes/{id}/records", get(pull).post(push))
         .route("/v1/notes/{id}/snapshot", axum::routing::put(snapshot))
-        .route("/v1/password", post(change_password))
         .route("/v1/recovery", axum::routing::put(set_recovery))
-        .route("/v1/recovery/key", post(recovery_key))
         .route(
             "/v1/blobs/{hash}",
             get(get_blob).put(put_blob).head(head_blob),
         )
         .route("/v1/key", get(get_key).put(put_key))
-        .layer(DefaultBodyLimit::max(MAX_BODY))
+        .route_layer(axum::middleware::from_fn_with_state(store.clone(), session))
+        .layer(DefaultBodyLimit::max(MAX_BODY));
+    public
+        .merge(private)
+        .layer(axum::Extension(guards))
         .with_state(store)
+}
+
+/// The logged-in account, set by [`session`].
+#[derive(Clone)]
+struct User(String);
+
+/// Memory reserved for the request's body, held until the reply is sent.
+#[derive(Clone)]
+struct Held(#[allow(dead_code)] Arc<limits::Reserved>);
+
+/// For routes that need a login: check the token first, and for requests with a body
+/// reserve memory for it (its declared length) before it's read. An unauthenticated or
+/// oversized request never gets its body read.
+async fn session(
+    State(store): Shared,
+    axum::Extension(guards): axum::Extension<Arc<limits::Guards>>,
+    mut req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let Some(user) = user(&store, req.headers()) else {
+        return unauthorized();
+    };
+    if matches!(
+        *req.method(),
+        axum::http::Method::POST | axum::http::Method::PUT
+    ) {
+        let len = req
+            .headers()
+            .get(header::CONTENT_LENGTH)
+            .and_then(|v| v.to_str().ok())
+            .and_then(|v| v.parse::<usize>().ok());
+        let Some(len) = len else {
+            return status(StatusCode::LENGTH_REQUIRED, "send Content-Length");
+        };
+        if len > MAX_BODY {
+            return status(StatusCode::PAYLOAD_TOO_LARGE, "too large");
+        }
+        match guards.reserve(&user, len).await {
+            Ok(r) => {
+                req.extensions_mut().insert(Held(Arc::new(r)));
+            }
+            Err(busy) => return busy_reply(busy),
+        }
+    }
+    req.extensions_mut().insert(User(user));
+    next.run(req).await
+}
+
+fn busy_reply(busy: limits::Busy) -> Response {
+    let (code, msg) = match busy {
+        limits::Busy::User => (
+            StatusCode::TOO_MANY_REQUESTS,
+            "too much in flight for this account",
+        ),
+        limits::Busy::Server => (StatusCode::SERVICE_UNAVAILABLE, "server busy, try again"),
+    };
+    let mut r = status(code, msg);
+    r.headers_mut()
+        .insert(header::RETRY_AFTER, header::HeaderValue::from_static("5"));
+    r
+}
+
+/// Login-like requests from this address for this account are on hold.
+fn slow_down(wait: std::time::Duration) -> Response {
+    let mut r = status(
+        StatusCode::TOO_MANY_REQUESTS,
+        "too many wrong attempts; wait and try again",
+    );
+    if let Ok(v) = header::HeaderValue::from_str(&wait.as_secs().max(1).to_string()) {
+        r.headers_mut().insert(header::RETRY_AFTER, v);
+    }
+    r
+}
+
+/// The client's address key for limits (see [`limits::ip_key`]); "unknown" when served
+/// without connection info.
+struct ClientIp(String);
+
+impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientIp {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        _: &S,
+    ) -> Result<Self, Self::Rejection> {
+        let addr = parts
+            .extensions
+            .get::<axum::extract::ConnectInfo<limits::PeerAddr>>();
+        Ok(Self(addr.map_or_else(
+            || "unknown".to_owned(),
+            |a| limits::ip_key(a.0.0.ip()),
+        )))
+    }
 }
 
 fn status(code: StatusCode, msg: &str) -> Response {
@@ -92,9 +197,19 @@ struct LoginReply {
     token: String,
 }
 
-async fn login(State(store): Shared, Json(req): Json<LoginRequest>) -> Response {
+async fn login(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<LoginRequest>,
+) -> Response {
+    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+        return slow_down(wait);
+    }
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
-    match store.login(&req.user, &auth) {
+    let token = store.login(&req.user, &auth);
+    guards.login_result(&ip, &req.user, token.is_some());
+    match token {
         Some(token) => Json(LoginReply { token }).into_response(),
         None => status(StatusCode::UNAUTHORIZED, "wrong username or password"),
     }
@@ -108,10 +223,7 @@ struct NoteEntry {
     deleted: bool,
 }
 
-async fn list_notes(State(store): Shared, headers: HeaderMap) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
+async fn list_notes(State(store): Shared, Extension(User(user)): Extension<User>) -> Response {
     match store.list(&user) {
         Ok(notes) => Json(
             notes
@@ -137,13 +249,10 @@ struct After {
 
 async fn pull(
     State(store): Shared,
-    headers: HeaderMap,
+    Extension(User(user)): Extension<User>,
     Path(id): Path<String>,
     Query(q): Query<After>,
 ) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
     match store.pull(&user, &id, q.after, PULL_BYTES) {
         Ok((first, records)) => {
             let body = proto::encode_frames(records.iter().map(Vec::as_slice));
@@ -173,13 +282,10 @@ struct PushReply {
 
 async fn push(
     State(store): Shared,
-    headers: HeaderMap,
+    Extension(User(user)): Extension<User>,
     Path(id): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
     let records = match proto::decode_frames(&body) {
         Ok(r) => r,
         Err(e) => return status(StatusCode::BAD_REQUEST, &e),
@@ -198,14 +304,11 @@ struct Upto {
 /// Replace a note's records before `upto` with the snapshot in the body (plan 0008).
 async fn snapshot(
     State(store): Shared,
-    headers: HeaderMap,
+    Extension(User(user)): Extension<User>,
     Path(id): Path<String>,
     Query(q): Query<Upto>,
     body: Bytes,
 ) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
     match store.snapshot(&user, &id, q.upto, &body) {
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => status(
@@ -233,7 +336,15 @@ struct PasswordRequest {
 
 /// Change the password. Proven in the body rather than by a session token, so a stolen
 /// token can't take over the account.
-async fn change_password(State(store): Shared, Json(req): Json<PasswordRequest>) -> Response {
+async fn change_password(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<PasswordRequest>,
+) -> Response {
+    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+        return slow_down(wait);
+    }
     let hex = |s: &Option<String>| s.as_deref().map(|h| keys::from_hex(h).unwrap_or_default());
     let (old, rec) = (hex(&req.old_auth), hex(&req.recovery_auth));
     let proof = match (&old, &rec) {
@@ -244,7 +355,11 @@ async fn change_password(State(store): Shared, Json(req): Json<PasswordRequest>)
     let salt = keys::from_hex(&req.salt).unwrap_or_default();
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
     let key = hex(&req.key);
-    match store.change_password(&req.user, proof, &salt, &auth, key.as_deref()) {
+    let result = store.change_password(&req.user, proof, &salt, &auth, key.as_deref());
+    if matches!(result, Ok(()) | Err(PasswordRefused::Unauthorized)) {
+        guards.login_result(&ip, &req.user, result.is_ok());
+    }
+    match result {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(PasswordRefused::Unauthorized) => status(
             StatusCode::UNAUTHORIZED,
@@ -267,12 +382,9 @@ struct RecoveryRequest {
 
 async fn set_recovery(
     State(store): Shared,
-    headers: HeaderMap,
+    Extension(User(user)): Extension<User>,
     Json(req): Json<RecoveryRequest>,
 ) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
     let key = keys::from_hex(&req.key).unwrap_or_default();
     match store.set_recovery(&user, &auth, &key) {
@@ -293,35 +405,59 @@ struct RecoveryKeyRequest {
 }
 
 /// The master key wrapped with the recovery code's key (useless without the code).
-async fn recovery_key(State(store): Shared, Json(req): Json<RecoveryKeyRequest>) -> Response {
+async fn recovery_key(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<RecoveryKeyRequest>,
+) -> Response {
+    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+        return slow_down(wait);
+    }
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
-    match store.recovery_key(&req.user, &auth) {
+    let key = store.recovery_key(&req.user, &auth);
+    guards.login_result(&ip, &req.user, key.is_some());
+    match key {
         Some(k) => ([(header::CONTENT_TYPE, "application/octet-stream")], k).into_response(),
         None => status(StatusCode::UNAUTHORIZED, "wrong username or recovery code"),
     }
 }
 
-async fn delete_note(State(store): Shared, headers: HeaderMap, Path(id): Path<String>) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
+async fn delete_note(
+    State(store): Shared,
+    Extension(User(user)): Extension<User>,
+    Path(id): Path<String>,
+) -> Response {
     match store.delete(&user, &id) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => status(StatusCode::BAD_REQUEST, &e.to_string()),
     }
 }
 
-async fn head_blob(State(store): Shared, headers: HeaderMap, Path(hash): Path<String>) -> Response {
-    match user(&store, &headers) {
-        Some(u) if store.has_blob(&u, &hash) => StatusCode::OK.into_response(),
-        Some(_) => StatusCode::NOT_FOUND.into_response(),
-        None => unauthorized(),
+async fn head_blob(
+    State(store): Shared,
+    Extension(User(user)): Extension<User>,
+    Path(hash): Path<String>,
+) -> Response {
+    if store.has_blob(&user, &hash) {
+        StatusCode::OK.into_response()
+    } else {
+        StatusCode::NOT_FOUND.into_response()
     }
 }
 
-async fn get_blob(State(store): Shared, headers: HeaderMap, Path(hash): Path<String>) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
+async fn get_blob(
+    State(store): Shared,
+    Extension(User(user)): Extension<User>,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    Path(hash): Path<String>,
+) -> Response {
+    let Some(size) = store.blob_size(&user, &hash) else {
+        return status(StatusCode::NOT_FOUND, "no such blob");
+    };
+    let _held = match guards.reserve(&user, size).await {
+        Ok(r) => r,
+        Err(busy) => return busy_reply(busy),
     };
     match store.get_blob(&user, &hash) {
         Some(data) => ([(header::CONTENT_TYPE, "application/octet-stream")], data).into_response(),
@@ -331,33 +467,28 @@ async fn get_blob(State(store): Shared, headers: HeaderMap, Path(hash): Path<Str
 
 async fn put_blob(
     State(store): Shared,
-    headers: HeaderMap,
+    Extension(User(user)): Extension<User>,
     Path(hash): Path<String>,
     body: Bytes,
 ) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
     match store.put_blob(&user, &hash, &body) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(e) => status(StatusCode::BAD_REQUEST, &e),
     }
 }
 
-async fn get_key(State(store): Shared, headers: HeaderMap) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
+async fn get_key(State(store): Shared, Extension(User(user)): Extension<User>) -> Response {
     match store.get_key(&user) {
         Some(k) => ([(header::CONTENT_TYPE, "application/octet-stream")], k).into_response(),
         None => status(StatusCode::NOT_FOUND, "account is not encrypted"),
     }
 }
 
-async fn put_key(State(store): Shared, headers: HeaderMap, body: Bytes) -> Response {
-    let Some(user) = user(&store, &headers) else {
-        return unauthorized();
-    };
+async fn put_key(
+    State(store): Shared,
+    Extension(User(user)): Extension<User>,
+    body: Bytes,
+) -> Response {
     match store.set_key(&user, &body) {
         Ok(()) => StatusCode::NO_CONTENT.into_response(),
         Err(KeyRefused::AlreadySet) => status(StatusCode::CONFLICT, "account is already encrypted"),
@@ -462,7 +593,7 @@ pub fn serve_https_blocking(
                 }
             };
             tokio::select! {
-                r = axum::serve(tls, app(store)).into_future() => r.map_err(|e| e.to_string()),
+                r = axum::serve(tls, app(store).into_make_service_with_connect_info::<limits::PeerAddr>()).into_future() => r.map_err(|e| e.to_string()),
                 () = keep => Ok(()),
                 () = stop_signal() => Ok(()),
             }
@@ -495,9 +626,14 @@ pub fn serve_blocking(store: Arc<Store>, listener: std::net::TcpListener) -> std
     listener.set_nonblocking(true)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_io()
+        .enable_time()
         .build()?;
     rt.block_on(async move {
-        let listener = tokio::net::TcpListener::from_std(listener)?;
-        axum::serve(listener, app(store)).await
+        let listener = limits::PlainListener::new(tokio::net::TcpListener::from_std(listener)?);
+        axum::serve(
+            listener,
+            app(store).into_make_service_with_connect_info::<limits::PeerAddr>(),
+        )
+        .await
     })
 }

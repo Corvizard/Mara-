@@ -16,6 +16,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::time::{Duration, Instant};
 
 use mara_sync::keys::{self, AuthKey, SALT_LEN};
 use mara_sync::proto::{MAX_RECORD, valid_note_id, valid_user};
@@ -100,11 +101,34 @@ pub enum PasswordRefused {
     Io(String),
 }
 
+/// A logged-in device. Clients log in again by themselves when a token stops working.
+struct Session {
+    user: String,
+    created: Instant,
+    used: Instant,
+}
+
+/// A session unused this long ends.
+const SESSION_IDLE: Duration = Duration::from_secs(24 * 3600);
+/// No session outlives this.
+const SESSION_MAX_AGE: Duration = Duration::from_secs(30 * 24 * 3600);
+/// Sessions per account (the oldest is ended) and in all (expired ones are dropped first,
+/// then the least recently used).
+const SESSIONS_PER_USER: usize = 20;
+const SESSIONS_MAX: usize = 100_000;
+
+impl Session {
+    fn live(&self, now: Instant) -> bool {
+        now.duration_since(self.used) < SESSION_IDLE
+            && now.duration_since(self.created) < SESSION_MAX_AGE
+    }
+}
+
 pub struct Store {
     dir: PathBuf,
     secret: [u8; 32],
     logs: Mutex<HashMap<(String, String), Log>>,
-    tokens: Mutex<HashMap<String, String>>,
+    tokens: Mutex<HashMap<String, Session>>,
     /// Held while an account file is read, changed and written.
     users: Mutex<()>,
 }
@@ -231,17 +255,51 @@ impl Store {
             return None;
         }
         let token = keys::to_hex(&random::<32>());
-        self.tokens
-            .lock()
-            .unwrap()
-            .insert(token.clone(), user.to_owned());
+        let now = Instant::now();
+        let mut tokens = self.tokens.lock().unwrap();
+        let mine: Vec<(Instant, String)> = tokens
+            .iter()
+            .filter(|(_, s)| s.user == user)
+            .map(|(t, s)| (s.used, t.clone()))
+            .collect();
+        if mine.len() >= SESSIONS_PER_USER
+            && let Some((_, oldest)) = mine.iter().min()
+        {
+            tokens.remove(oldest);
+        }
+        if tokens.len() >= SESSIONS_MAX {
+            tokens.retain(|_, s| s.live(now));
+            while tokens.len() >= SESSIONS_MAX {
+                let oldest = tokens
+                    .iter()
+                    .min_by_key(|(_, s)| s.used)
+                    .map(|(t, _)| t.clone());
+                tokens.remove(&oldest.unwrap());
+            }
+        }
+        tokens.insert(
+            token.clone(),
+            Session {
+                user: user.to_owned(),
+                created: now,
+                used: now,
+            },
+        );
         Some(token)
     }
 
     /// The user a session token belongs to. Tokens live in memory: after a server restart
     /// clients simply log in again.
     pub fn user_for(&self, token: &str) -> Option<String> {
-        self.tokens.lock().unwrap().get(token).cloned()
+        let now = Instant::now();
+        let mut tokens = self.tokens.lock().unwrap();
+        let session = tokens.get_mut(token)?;
+        if !session.live(now) {
+            tokens.remove(token);
+            return None;
+        }
+        session.used = now;
+        Some(session.user.clone())
     }
 
     /// Set a new password (plan 0008), proven by the current one or the recovery code.
@@ -282,7 +340,7 @@ impl Store {
         file.key = key.map(keys::to_hex);
         self.write_user(user, &file)
             .map_err(|e| PasswordRefused::Io(e.to_string()))?;
-        self.tokens.lock().unwrap().retain(|_, u| u != user);
+        self.tokens.lock().unwrap().retain(|_, s| s.user != user);
         Ok(())
     }
 
@@ -530,6 +588,12 @@ impl Store {
     /// Store a blob under its ID. Not checked against its contents: on encrypted accounts
     /// the bytes are ciphertext and the ID an HMAC. Clients verify what they download.
     /// A blob that already exists is kept (IDs are content-derived).
+    /// A stored blob's size, without reading it.
+    pub fn blob_size(&self, user: &str, hash: &str) -> Option<usize> {
+        let meta = fs::metadata(self.blob_path(user, hash)?).ok()?;
+        meta.is_file().then_some(meta.len() as usize)
+    }
+
     pub fn put_blob(&self, user: &str, hash: &str, data: &[u8]) -> Result<(), String> {
         let path = self.blob_path(user, hash).ok_or("bad blob id")?;
         if path.exists() {

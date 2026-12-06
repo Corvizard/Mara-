@@ -34,6 +34,8 @@ use rustls::sign::CertifiedKey;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
+
+use crate::limits::{Gate, Guarded};
 use tokio_rustls::server::TlsStream;
 
 /// ALPN of TLS-ALPN-01 validation (RFC 8737).
@@ -417,7 +419,7 @@ pub fn server_config(certs: Arc<Certs>) -> Arc<ServerConfig> {
 /// in their own tasks, so a slow client can't hold up the others; validation connections
 /// from Let's Encrypt end after the handshake.
 pub struct TlsListener {
-    rx: tokio::sync::mpsc::Receiver<(TlsStream<TcpStream>, std::net::SocketAddr)>,
+    rx: tokio::sync::mpsc::Receiver<(TlsStream<Guarded<TcpStream>>, std::net::SocketAddr)>,
     local: std::net::SocketAddr,
 }
 
@@ -426,6 +428,7 @@ impl TlsListener {
         let local = tcp.local_addr()?;
         let (tx, rx) = tokio::sync::mpsc::channel(64);
         let acceptor = TlsAcceptor::from(config);
+        let gate = Arc::new(Gate::default());
         tokio::spawn(async move {
             loop {
                 let (stream, addr) = match tcp.accept().await {
@@ -435,6 +438,11 @@ impl TlsListener {
                         continue;
                     }
                 };
+                // Full, or too many from that address: close at once (before TLS work).
+                let Some(pass) = gate.admit(addr) else {
+                    continue;
+                };
+                let stream = Guarded::new(stream, pass);
                 let (acceptor, tx) = (acceptor.clone(), tx.clone());
                 tokio::spawn(async move {
                     let Ok(Ok(tls)) =
@@ -454,7 +462,7 @@ impl TlsListener {
 }
 
 impl axum::serve::Listener for TlsListener {
-    type Io = TlsStream<TcpStream>;
+    type Io = TlsStream<Guarded<TcpStream>>;
     type Addr = std::net::SocketAddr;
 
     async fn accept(&mut self) -> (Self::Io, Self::Addr) {

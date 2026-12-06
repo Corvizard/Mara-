@@ -113,7 +113,14 @@ fn certificates_swap_live_and_validation_gets_its_own() {
         let tcp = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let listener = TlsListener::new(tcp, server_config(certs.clone())).unwrap();
         let addr = axum::serve::Listener::local_addr(&listener).unwrap();
-        tokio::spawn(async move { axum::serve(listener, mara_server::app(store)).await });
+        tokio::spawn(async move {
+            axum::serve(
+                listener,
+                mara_server::app(store)
+                    .into_make_service_with_connect_info::<mara_server::limits::PeerAddr>(),
+            )
+            .await
+        });
 
         // No certificate yet: the handshake fails, nothing is served in the clear.
         assert!(visit(addr, b"http/1.1", None).await.0.is_none());
