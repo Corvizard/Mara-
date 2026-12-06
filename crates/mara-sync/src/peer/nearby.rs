@@ -213,13 +213,14 @@ impl Nearby {
         *self.pairing.lock().unwrap() = None;
     }
 
-    /// The code being shown, if pairing is still open.
-    pub fn pairing_code(&self) -> Option<String> {
+    /// The code being shown and how long it still works, if pairing is open.
+    pub fn pairing_code(&self) -> Option<(String, Duration)> {
         let mut p = self.pairing.lock().unwrap();
-        if p.as_ref().is_some_and(|p| Instant::now() > p.until) {
+        let now = Instant::now();
+        if p.as_ref().is_some_and(|p| now > p.until) {
             *p = None;
         }
-        p.as_ref().map(|p| p.code.clone())
+        p.as_ref().map(|p| (p.code.clone(), p.until - now))
     }
 
     /* ------------------------------------------------------- connecting --- */
@@ -280,8 +281,8 @@ impl Nearby {
         Ok((peer, report))
     }
 
-    /// Join the group of the device at `tcp`, which shows `code`. Returns its name.
-    pub fn join(&self, tcp: TcpStream, code: &str) -> Result<String, String> {
+    /// Join the group of the device at `tcp`, which shows `code`. Returns its key and name.
+    pub fn join(&self, tcp: TcpStream, code: &str) -> Result<(Key, String), String> {
         let code = normalize_code(code)
             .ok_or_else(|| format!("a pairing code is {CODE_LEN} letters or digits"))?;
         let (mut s, host) = link::connect(&self.tls(), tcp)?;
@@ -319,7 +320,7 @@ impl Nearby {
             .members
             .get(&to_hex(&host))
             .map_or_else(|| "device".to_owned(), |m| m.name.clone());
-        Ok(name)
+        Ok((host, name))
     }
 
     /// Answer a connection from another device: a pairing (while a code is shown) or a

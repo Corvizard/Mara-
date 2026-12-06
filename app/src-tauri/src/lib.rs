@@ -6,6 +6,8 @@
 mod export;
 mod files;
 mod fonts;
+#[cfg(feature = "sync")]
+mod nearby;
 mod notes;
 #[cfg(feature = "sync")]
 mod sync;
@@ -80,6 +82,13 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         sync::sync_change_password,
         sync::sync_new_recovery_code,
         sync::sync_recover,
+        nearby::nearby_status,
+        nearby::nearby_pair_start,
+        nearby::nearby_pair_stop,
+        nearby::nearby_join,
+        nearby::nearby_rename,
+        nearby::nearby_remove,
+        nearby::nearby_leave,
     ]
 }
 
@@ -125,6 +134,12 @@ pub fn run() {
             app.manage(state);
             #[cfg(feature = "sync")]
             sync::start(app.handle(), base.join("sync"), base.join("notes"));
+            #[cfg(feature = "sync")]
+            nearby::start(
+                app.handle(),
+                base.join("sync").join("nearby"),
+                base.join("notes"),
+            );
             Ok(())
         })
         .invoke_handler(handlers())

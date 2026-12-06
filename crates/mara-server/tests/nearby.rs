@@ -350,7 +350,7 @@ fn answer_once<T: Send>(
 fn pair(host: &Node, joiner: &Node) {
     let code = host.nearby.start_pairing().unwrap();
     let (joined, answered) = answer_once(host, |tcp| joiner.nearby.join(tcp, &code));
-    assert_eq!(joined.unwrap(), host.dev.name);
+    assert_eq!(joined.unwrap().1, host.dev.name);
     match answered.unwrap() {
         Answered::Paired { name, .. } => assert_eq!(name, joiner.dev.name),
         other => panic!("{other:?}"),

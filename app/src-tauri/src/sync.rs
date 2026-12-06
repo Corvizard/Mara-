@@ -72,8 +72,13 @@ struct Shared {
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 
-/// Called by `notes.rs` after a local edit: sync soon.
+/// Held while any sync writes notes: server passes and nearby exchanges never touch the
+/// same file at once (plan 0020).
+pub(crate) static NOTES_LOCK: Mutex<()> = Mutex::new(());
+
+/// Called by `notes.rs` after a local edit: sync soon (server and nearby devices).
 pub fn nudge() {
+    crate::nearby::nudge();
     if let Some(s) = SHARED.get() {
         let mut w = s.wake.lock().unwrap();
         w.0 = true;
@@ -215,7 +220,10 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
         let (_, eng) = engine.as_mut().unwrap();
         shared.status.lock().unwrap().syncing = true;
         let _ = app.emit("mara-sync-status", ());
-        let result = eng.sync_once();
+        let result = {
+            let _notes = NOTES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            eng.sync_once()
+        };
         {
             let mut st = shared.status.lock().unwrap();
             st.syncing = false;
@@ -238,7 +246,7 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
     }
 }
 
-const LOCAL_DENIED: &str = "Mara Sync isn't allowed on your home network. Allow \"Nearby devices\" when asked, or in Android's settings (Apps, Mara Sync, Permissions), then try again.";
+pub(crate) const LOCAL_DENIED: &str = "Mara Sync isn't allowed on your home network. Allow \"Nearby devices\" when asked, or in Android's settings (Apps, Mara Sync, Permissions), then try again.";
 
 /// Whether the server is on this network (a private, link-local or `.local` address), where
 /// Android 17 asks the user first. This machine (loopback) is always allowed.
@@ -289,9 +297,9 @@ struct RemoteUpdate {
 
 /// [`Local`] for the app: the open note goes through the app's state (and the UI);
 /// everything else to disk.
-struct AppLocal {
-    app: AppHandle,
-    dir: DirLocal,
+pub(crate) struct AppLocal {
+    pub(crate) app: AppHandle,
+    pub(crate) dir: DirLocal,
 }
 
 impl AppLocal {

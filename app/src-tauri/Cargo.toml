@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = []
 # The mara-sync build. Without it, no sync, network, auth or crypto code is compiled in.
-sync = ["dep:mara-sync", "dep:serde_json", "dep:tauri-plugin-mara-nearby"]
+sync = ["dep:mara-sync", "dep:serde_json", "dep:tauri-plugin-mara-nearby", "dep:mdns-sd"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }
@@ -27,6 +27,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1.0.154", optional = true }
 tauri = { version = "2.12.7", features = [] }
 tauri-plugin-mara-nearby = { path = "plugins/nearby", optional = true }
+# Nearby sync (plan 0020): find paired devices on the network. Apache-2.0/MIT, approved
+# by the user 2026-12-06. No async runtime; default features off (no flume async, no log).
+mdns-sd = { version = "0.22.1", optional = true, default-features = false }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-fs = "2.7.1"
 tauri-plugin-opener = "2.7.3"

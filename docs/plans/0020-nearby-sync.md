@@ -109,7 +109,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   three devices in a chain.
 - [x] 3. Device keys, group file, TLS with pinned keys (`peer/tls.rs`); pairing with the
   code (`peer/pair.rs`). Tests: wrong code fails, outsider refused, group spreads.
-- [ ] 4. Network: listener, mDNS announce/browse, last-address fallback, the nearby loop in
+- [x] 4. Network: listener, mDNS announce/browse, last-address fallback, the nearby loop in
   `app/src-tauri/src/sync.rs`. Check with two desktop instances (`MARA_DATA_DIR`).
 - [ ] 5. UI + desktop tray option (`tauri` `tray-icon` feature: ask, it's a dependency
   change): sync panel split into **Nearby devices** (pair, enter code, list with
@@ -181,3 +181,13 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   (removal spreads), so it leaves and pairs again with a new one. Tests: 4 more in
   `crates/mara-server/tests/nearby.rs` (pair + sync over TLS either way, wrong codes and
   the 3-try limit, single-use code, outsiders refused both ways, group and removal spread).
+- 2026-12-06: step 4 done. `app/src-tauri/src/nearby.rs` (listener, mDNS via mdns-sd
+  0.22.1 with default features off, remembered addresses, sync loop, commands
+  `nearby_*`); `sync::NOTES_LOCK` shared with the server pass (an incoming exchange waits
+  5 s for it, then lets the caller retry). Timer rule: only the lower key calls on the
+  15 s timer; after a local edit the editing device calls. Verified with two
+  `MARA_DATA_DIR` instances driven over the inspector: pairing found over mDNS (< 1 s),
+  notes both ways, rename spreads, a removed device is refused. Found and fixed there:
+  an mDNS sighting before pairing was dropped, so the host had no address to call; all
+  sightings are now kept in memory (members' saved). Creating a note doesn't nudge (the
+  first edit does), same as server sync.
