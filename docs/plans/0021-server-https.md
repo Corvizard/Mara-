@@ -241,3 +241,30 @@ Windows/macOS).
   encrypted accounts they stay opaque); a client that reports an incomplete list only
   harms its own account; **older clients + this server** lose earlier content in the
   edit-after-delete case, so devices must be updated with the server (SELF_HOSTING.md).
+- 2026-12-06: full security review of sync + server code (user's request), by reading the
+  code; not exploited in practice. Findings, most severe first (none fixed yet):
+  R1 HIGH nearby pairing (`peer/nearby.rs` `join`/`host_pairing`): the joiner sends
+  HMAC(code, keys) first, so an active attacker on the network posing as the host (fake
+  mDNS "pairing" entry, or ARP spoofing) brute-forces the 20-bit code offline in
+  milliseconds, then pairs with the real host within its 2 minutes and receives every note
+  (and can join the victim to its own group). Fix: a PAKE (SPAKE2/CPace; new dependency)
+  or a short-authentication-string comparison. R2 MEDIUM nearby DoS (`app/src-tauri/src/
+  nearby.rs` `incoming`, `peer.rs` `MAX_MSG`): every connection gets a thread and takes the
+  global notes lock *before* TLS/auth, so anyone on the network can stall all syncing
+  (nearby and server); messages up to 128 MiB are allocated before the peer is known
+  (memory exhaustion on phones). R3 MEDIUM app accepts `http://` to public servers
+  (`sync.rs` `check_url`): the login key (a lasting credential) and plain accounts' notes
+  travel in the clear. R4 MEDIUM server `index_log`/`snapshot` read a note's whole log into
+  memory (up to the 2 GiB quota) per cache miss, outside the memory budget. R5 LOW-MEDIUM
+  concurrent uploads of one image share `<hash>.tmp`: the stored image can be corrupted and
+  is never repaired (devices fail on that note for good). R6 LOW mDNS sightings replace a
+  member's addresses and are unbounded (address poisoning, memory). R7 LOW `account.json`
+  (login key + master key) is world-readable between write and chmod; the server's data
+  folder uses the default umask (users/*.json, secret readable by other local users).
+  R8 LOW codec nonce = HMAC(aad · plaintext) without length separation; safe today only
+  because IDs have fixed lengths. R9 INFO (inherent): the server operator can guess weak
+  passwords of encrypted accounts offline (Argon2id slows it; minimum is 8 characters);
+  plain accounts trust the server fully; the server can withhold or roll back records.
+  Checked and fine: AEAD use and AAD binding, purpose-separated subkeys, image hash check
+  on download, raw-key TLS with membership check, constant-time compares, fake salts,
+  ID/path validation, no HTML injection in the sync UI (`textContent` only).
