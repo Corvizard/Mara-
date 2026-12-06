@@ -20,7 +20,8 @@ use std::time::{Duration, Instant};
 
 use mara_core::NoteStore;
 use mara_sync::engine::{DirLocal, Report};
-use mara_sync::keys::to_hex;
+use mara_sync::keys::{self, to_hex};
+use mara_sync::peer::group::Key;
 use mara_sync::peer::{Answered, Nearby};
 use mdns_sd::{ServiceDaemon, ServiceEvent, ServiceInfo};
 use serde::Serialize;
@@ -38,6 +39,9 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 /// How long joining waits for a device showing a code to turn up on the network.
 const FIND_WAIT: Duration = Duration::from_secs(4);
+/// Addresses kept per device, and devices kept in all (mDNS announcements are untrusted).
+const MAX_ADDRS: usize = 8;
+const MAX_DEVICES_SEEN: usize = 256;
 
 #[derive(Serialize, Clone, Default)]
 pub struct Device {
@@ -88,6 +92,41 @@ struct Runtime {
     wake: Mutex<(bool, bool)>,
     cv: Condvar,
     error: Mutex<Option<String>>,
+    slots: Arc<Slots>,
+}
+
+/// Incoming connections being answered: at most 16 in all and 2 per address.
+#[derive(Default)]
+struct Slots(Mutex<HashMap<IpAddr, usize>>);
+
+struct Slot(Arc<Slots>, IpAddr);
+
+impl Slots {
+    fn take(self: &Arc<Self>, ip: IpAddr) -> Option<Slot> {
+        let mut m = self.0.lock().unwrap();
+        let total: usize = m.values().sum();
+        let n = m.entry(ip).or_insert(0);
+        if total >= 16 || *n >= 2 {
+            if *n == 0 {
+                m.remove(&ip);
+            }
+            return None;
+        }
+        *n += 1;
+        Some(Slot(self.clone(), ip))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        let mut m = self.0.0.lock().unwrap();
+        if let Some(n) = m.get_mut(&self.1) {
+            *n -= 1;
+            if *n == 0 {
+                m.remove(&self.1);
+            }
+        }
+    }
 }
 
 static RT: OnceLock<Arc<Runtime>> = OnceLock::new();
@@ -173,6 +212,7 @@ pub fn start(app: &AppHandle, dir: PathBuf, notes_dir: PathBuf) {
         wake: Mutex::new((true, false)),
         cv: Condvar::new(),
         error: Mutex::new(None),
+        slots: Arc::default(),
     });
     let _ = RT.set(rt.clone());
     rt.announce();
@@ -181,8 +221,16 @@ pub fn start(app: &AppHandle, dir: PathBuf, notes_dir: PathBuf) {
     let r = rt.clone();
     std::thread::spawn(move || {
         for tcp in listener.incoming().flatten() {
+            // A few connections at once, and two per address: strangers on the network
+            // can't pile up threads (review R2).
+            let Some(slot) = tcp.peer_addr().ok().and_then(|a| r.slots.take(a.ip())) else {
+                continue;
+            };
             let r = r.clone();
-            std::thread::spawn(move || r.incoming(tcp));
+            std::thread::spawn(move || {
+                r.incoming(tcp);
+                drop(slot);
+            });
         }
     });
     std::thread::spawn(move || rt.run());
@@ -293,13 +341,28 @@ impl Runtime {
         self.nearby.others()
     }
 
+    /// Note where a device was seen. Addresses are added in front of the known ones, not
+    /// put in their place: an announcement can be forged, and the right device is the one
+    /// whose key answers (review R6). Bounded per device and in all.
     fn remember(&self, key: &str, found: Vec<SocketAddr>) {
-        let old = self
-            .addrs
-            .lock()
-            .unwrap()
-            .insert(key.to_owned(), found.clone());
-        if old != Some(found) {
+        if key.len() != 64 || keys::from_hex(key).is_none() {
+            return;
+        }
+        let changed = {
+            let mut addrs = self.addrs.lock().unwrap();
+            if !addrs.contains_key(key) && addrs.len() >= MAX_DEVICES_SEEN {
+                return;
+            }
+            let list = addrs.entry(key.to_owned()).or_default();
+            let before = list.clone();
+            for a in found.into_iter().rev() {
+                list.retain(|x| *x != a);
+                list.insert(0, a);
+            }
+            list.truncate(MAX_ADDRS);
+            *list != before
+        };
+        if changed {
             self.save_addrs();
         }
     }
@@ -346,14 +409,12 @@ impl Runtime {
     }
 
     fn incoming(&self, tcp: TcpStream) {
-        let Some(_notes) = lock_notes(LOCK_WAIT) else {
-            return; // busy: the other device tries again
-        };
         let local = match self.local() {
             Ok(l) => l,
             Err(_) => return,
         };
-        match self.nearby.answer(&local, tcp) {
+        // The notes lock is taken only after the peer proved it's a member (review R2).
+        match self.nearby.answer(&local, || lock_notes(LOCK_WAIT), tcp) {
             Ok(Answered::Paired { .. }) => {
                 self.announce(); // the code is used up
                 self.save_addrs();
@@ -412,10 +473,32 @@ impl Runtime {
                 if addrs.is_empty() {
                     continue;
                 }
-                let result = Self::connect(&addrs).and_then(|tcp| {
-                    let _notes = NOTES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-                    let local = self.local()?;
-                    self.nearby.sync(&local, tcp).map(|(_, r)| r)
+                let want: Option<Key> = keys::from_hex(&key).and_then(|k| k.try_into().ok());
+                let local = self.local();
+                let result = local.and_then(|local| {
+                    // Each known address in turn: one may be stale or forged (another device
+                    // answers there). The notes lock is taken only once the peer is proven.
+                    let mut last = Err("no address known".to_owned());
+                    for a in &addrs {
+                        last = TcpStream::connect_timeout(a, CONNECT_TIMEOUT)
+                            .map_err(|e| format!("not reachable ({e})"))
+                            .and_then(|tcp| {
+                                self.nearby.sync(
+                                    &local,
+                                    want.as_ref(),
+                                    || Some(NOTES_LOCK.lock().unwrap_or_else(|e| e.into_inner())),
+                                    tcp,
+                                )
+                            })
+                            .map(|(_, r)| r);
+                        let retry = last.as_ref().is_err_and(|e| {
+                            e.starts_with("not reachable") || e.contains("different device")
+                        });
+                        if !retry {
+                            break;
+                        }
+                    }
+                    last
                 });
                 if let Err(e) = &result
                     && e.contains("removed from your group")

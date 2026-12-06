@@ -94,15 +94,32 @@ struct In {
 
 impl In {
     fn recv(r: &mut impl Read) -> Result<Self, String> {
+        Self::recv_max(r, MAX_MSG)
+    }
+
+    /// A message of at most `max` bytes. Memory grows with the bytes that actually arrive,
+    /// so a peer announcing a huge length gains nothing (plan 0021 review R2).
+    pub(crate) fn recv_max(r: &mut impl Read, max: usize) -> Result<Self, String> {
         let mut head = [0u8; 4];
         r.read_exact(&mut head).map_err(io)?;
         let len = u32::from_le_bytes(head) as usize;
-        if len == 0 || len > MAX_MSG {
+        if len == 0 || len > max {
             return Err(format!("bad message length {len}"));
         }
-        let mut buf = vec![0; len];
-        r.read_exact(&mut buf).map_err(io)?;
+        let mut buf = Vec::with_capacity(len.min(64 << 10));
+        r.take(len as u64).read_to_end(&mut buf).map_err(io)?;
+        if buf.len() != len {
+            return Err("connection closed mid-message".into());
+        }
         Ok(In { buf, at: 1 })
+    }
+
+    pub(crate) fn expect_max(r: &mut impl Read, tag: u8, max: usize) -> Result<Self, String> {
+        let m = Self::recv_max(r, max)?;
+        if m.tag() != tag {
+            return Err(format!("unexpected message {} (wanted {tag})", m.tag()));
+        }
+        Ok(m)
     }
     fn tag(&self) -> u8 {
         self.buf[0]
@@ -519,4 +536,24 @@ pub fn serve<L: Local, S: Read + Write>(
     let theirs_now = get_tokens(&mut In::expect(s, BYE)?)?;
     save(state_path, &remember(&mine_now, &theirs_now))?;
     Ok(report)
+}
+
+#[cfg(test)]
+mod limits_tests {
+    use super::*;
+
+    #[test]
+    fn a_huge_announced_length_fails_without_waiting_or_allocating_it() {
+        // Announces 100 MB, sends 3 bytes, then the connection ends.
+        let mut wire: Vec<u8> = (100u32 << 20).to_le_bytes().to_vec();
+        wire.extend_from_slice(b"abc");
+        assert!(In::recv_max(&mut wire.as_slice(), MAX_MSG).is_err());
+        // Over the limit for a stranger: refused from the header alone.
+        let mut wire: Vec<u8> = (2u32 << 20).to_le_bytes().to_vec();
+        wire.extend(vec![1u8; 2 << 20]);
+        assert!(In::recv_max(&mut wire.as_slice(), 1 << 20).is_err());
+        let mut ok: Vec<u8> = 3u32.to_le_bytes().to_vec();
+        ok.extend_from_slice(&[7, 1, 2]);
+        assert_eq!(In::recv_max(&mut ok.as_slice(), 1 << 20).unwrap().tag(), 7);
+    }
 }

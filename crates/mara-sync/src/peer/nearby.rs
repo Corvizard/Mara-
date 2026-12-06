@@ -34,6 +34,11 @@ const OK: u8 = 1;
 const NOT_MEMBER: u8 = 2;
 const WRONG_CODE: u8 = 3;
 const NOT_PAIRING: u8 = 4;
+const BUSY: u8 = 5;
+
+/// Largest message from a device not yet known to be a member (a status, a pairing
+/// request with its group list): small, so strangers can't make this device allocate much.
+const SMALL_MSG: usize = 1 << 20;
 
 // Message tags, apart from the exchange's own.
 const PAIR: u8 = 40;
@@ -263,17 +268,32 @@ impl Nearby {
         Ok(())
     }
 
-    /// Sync with the device at `tcp`, which must be a member. Returns its key and what
-    /// changed here.
-    pub fn sync<L: Local>(&self, local: &L, tcp: TcpStream) -> Result<(Key, Report), String> {
+    /// Sync with the device at `tcp`, which must be a member (and `want`, if given: an
+    /// address can be stale or forged). `lock` is called only once the peer is verified,
+    /// right before notes are exchanged (plan 0021 review R2). Returns the peer's key and
+    /// what changed here.
+    pub fn sync<L: Local, G>(
+        &self,
+        local: &L,
+        want: Option<&Key>,
+        lock: impl FnOnce() -> Option<G>,
+        tcp: TcpStream,
+    ) -> Result<(Key, Report), String> {
         let (mut s, peer) = link::connect(&self.tls(), tcp)?;
+        if want.is_some_and(|w| *w != peer) {
+            return Err("a different device answered at that address".into());
+        }
         if !self.is_member(&peer) {
             return Err("that device isn't paired with this one".into());
         }
+        let Some(_guard) = lock() else {
+            return Err("busy".into());
+        };
         Out::new(STATUS).u32(MODE_SYNC as usize).send(&mut s)?;
-        match In::expect(&mut s, STATUS)?.u32()? as u8 {
+        match In::expect_max(&mut s, STATUS, SMALL_MSG)?.u32()? as u8 {
             OK => {}
             NOT_MEMBER => return Err("the other device doesn't know this one (pair again)".into()),
+            BUSY => return Err("the other device is busy; trying again soon".into()),
             other => return Err(format!("the other device refused ({other})")),
         }
         self.swap_groups(&mut s, true, &peer)?;
@@ -293,7 +313,7 @@ impl Nearby {
             .finalize()
             .into_bytes();
         Out::new(PAIR).bytes(&mac).bytes(&group).send(&mut s)?;
-        let mut m = In::recv(&mut s)?;
+        let mut m = In::recv_max(&mut s, SMALL_MSG)?;
         if m.tag() == STATUS {
             return Err(match m.u32()? as u8 {
                 WRONG_CODE => "wrong code".to_owned(),
@@ -324,16 +344,27 @@ impl Nearby {
     }
 
     /// Answer a connection from another device: a pairing (while a code is shown) or a
-    /// sync with a member.
-    pub fn answer<L: Local>(&self, local: &L, tcp: TcpStream) -> Result<Answered, String> {
+    /// sync with a member. `lock` is called only once the peer is known to be a member,
+    /// right before notes are exchanged: strangers never hold it (plan 0021 review R2);
+    /// `None` (busy) sends the peer away to try again later.
+    pub fn answer<L: Local, G>(
+        &self,
+        local: &L,
+        lock: impl FnOnce() -> Option<G>,
+        tcp: TcpStream,
+    ) -> Result<Answered, String> {
         let (mut s, peer) = link::accept(&self.tls(), tcp)?;
-        let mode = In::expect(&mut s, STATUS)?.u32()? as u8;
+        let mode = In::expect_max(&mut s, STATUS, SMALL_MSG)?.u32()? as u8;
         match mode {
             MODE_SYNC => {
                 if !self.is_member(&peer) {
                     Out::new(STATUS).u32(NOT_MEMBER as usize).send(&mut s)?;
                     return Err("an unpaired device tried to sync".into());
                 }
+                let Some(_guard) = lock() else {
+                    Out::new(STATUS).u32(BUSY as usize).send(&mut s)?;
+                    return Err("busy".into());
+                };
                 Out::new(STATUS).u32(OK as usize).send(&mut s)?;
                 self.swap_groups(&mut s, false, &peer)?;
                 let report = super::serve(local, &mut s, &self.peer_path(&peer))?;
@@ -349,7 +380,7 @@ impl Nearby {
         s: &mut (impl std::io::Read + std::io::Write),
         joiner: Key,
     ) -> Result<Answered, String> {
-        let mut m = In::expect(s, PAIR)?;
+        let mut m = In::expect_max(s, PAIR, SMALL_MSG)?;
         let mac = m.bytes()?;
         let theirs: Group = serde_json::from_slice(&m.bytes()?).map_err(|_| "bad group list")?;
         let me = self.key();

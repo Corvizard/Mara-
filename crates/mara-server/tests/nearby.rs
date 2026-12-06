@@ -340,7 +340,7 @@ fn answer_once<T: Send>(
     std::thread::scope(|s| {
         let answered = s.spawn(|| {
             let (tcp, _) = listener.accept().unwrap();
-            b.nearby.answer(&b.dev.local, tcp)
+            b.nearby.answer(&b.dev.local, || Some(()), tcp)
         });
         let out = f(TcpStream::connect(addr).unwrap());
         (out, answered.join().unwrap())
@@ -358,7 +358,7 @@ fn pair(host: &Node, joiner: &Node) {
 }
 
 fn sync(a: &Node, b: &Node) -> Result<Report, String> {
-    let (driven, _) = answer_once(b, |tcp| a.nearby.sync(&a.dev.local, tcp));
+    let (driven, _) = answer_once(b, |tcp| a.nearby.sync(&a.dev.local, None, || Some(()), tcp));
     driven.map(|(_, r)| r)
 }
 
@@ -418,10 +418,45 @@ fn unpaired_devices_are_refused_both_ways() {
     // x connects to a: refused before any notes move.
     let err = sync(&x, &a).unwrap_err();
     assert!(err.contains("isn't paired"), "{err}");
-    let (driven, answered) = answer_once(&x, |tcp| a.nearby.sync(&a.dev.local, tcp));
+    let (driven, answered) = answer_once(&x, |tcp| {
+        a.nearby.sync(&a.dev.local, None, || Some(()), tcp)
+    });
     assert!(driven.unwrap_err().contains("isn't paired"));
     assert!(answered.is_err());
     assert!(x.dev.ids().is_empty());
+
+    // A stranger never gets the notes lock taken on its behalf (plan 0021 review R2).
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let locked = std::cell::Cell::new(false);
+    std::thread::scope(|s| {
+        s.spawn(|| {
+            let _ = x.nearby.sync(
+                &x.dev.local,
+                None,
+                || Some(()),
+                TcpStream::connect(addr).unwrap(),
+            );
+        });
+        let (tcp, _) = listener.accept().unwrap();
+        let r = a.nearby.answer(
+            &a.dev.local,
+            || {
+                locked.set(true);
+                Some(())
+            },
+            tcp,
+        );
+        assert!(r.is_err());
+    });
+    assert!(!locked.get(), "the lock was taken for a stranger");
+
+    // Syncing with a known address where another device answers is refused.
+    let (driven, _) = answer_once(&b, |tcp| {
+        a.nearby
+            .sync(&a.dev.local, Some(&x.nearby.key()), || Some(()), tcp)
+    });
+    assert!(driven.unwrap_err().contains("different device"));
 }
 
 #[test]
