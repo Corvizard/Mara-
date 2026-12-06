@@ -19,7 +19,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
 - Works (plan 0019, ADR 0021; branch `feat/pinch-grid-export`): **pinch** scales and turns an item or a selected group at once (text: size + width; media keep proportions; drawings scale points and width); **Snap to grid** (per device, 20 units, dots, Alt places freely, `G`); **export as PNG** (webview draws an SVG `foreignObject` copy; verified on WebKitGTK) **or Markdown** (rows by vertical overlap, left to right; media as placeholders); saved through the system dialog + `tauri-plugin-fs`. The header's "⋯" menu holds Page size, Snap to grid, both exports (replaces the Page button). All popovers share `.panel` + `dom.dismissable`.
-- In progress: plan 0019 step 7 (export on the Android emulator: save dialog → `content://`).
+- In progress: nothing. Plan 0019 done on branch `feat/pinch-grid-export` (not merged, not pushed).
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
@@ -35,7 +35,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- Plan 0019 (`docs/plans/0019-pinch-grid-export.md`, Steps 7–8): check export saving on the Android emulator, then merge `feat/pinch-grid-export` (user OK for push). Code: `app/src/export.ts`, `app/src-tauri/src/export.rs`, `app/src/notemenu.ts`, `app/src/grid.ts`, `canvas.ts` `scaleItem`/`pinchScale`.
+- Branch `feat/pinch-grid-export` (plan 0019 done, ADR 0021): merge into `main` and push once the user OKs it; the user should try pinch, Snap to grid (⋯ menu, `G`) and both exports. Code: `app/src/export.ts`, `app/src-tauri/src/export.rs`, `app/src/notemenu.ts`, `app/src/grid.ts`, `canvas.ts` `scaleItem`/`pinchScale`.
 - Next with the user: their first **sync test**, `docs/SYNC-TEST.md` (server on this PC via `just server-lan`; Windows + phone Mara Sync from the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
 - First: push the local commits once the user OKs it (`git log origin/main..main`), then check that **both** CI workflows are green (`gh run list`), not only `release`.
 - `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
@@ -67,11 +67,12 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ### 2026-12-06 (pinch, grid, export, popover cleanup): Claude Code / claude-opus-5-5
 
-- Did: plan 0019 steps 1–6 + ADR 0021 on branch `feat/pinch-grid-export`: pinch (items + groups), grid snapping, PNG/Markdown export, "⋯" note menu; popovers share one style and close rule (sync panel now closes on outside press/Escape). Spike first: WebKitGTK draws `foreignObject` to canvas untainted. Real-webview PNG checked by eye. `wk-eval.mjs --shot` added.
-- Not done: export on Android (step 7); branch not merged or pushed.
-- Next step: plan 0019 step 7 (`docs/dev/ANDROID.md` emulator build; Export → save dialog → check the file with adb).
-- Pointers: `app/src/export.ts` (`readingOrder`, `notePng`); `app/src-tauri/src/export.rs`; `app/tests/ui.test.mjs` "Export and grid snapping" and phone pinch tests.
-- KB: added `browser-canvas-apps.md` (foreignObject PNG export), `tauri-2-apps.md` (Vite `?t=` module copies under inspector eval).
+- Did: plan 0019 + ADR 0021 on branch `feat/pinch-grid-export`: pinch (items + groups), grid snapping, PNG/Markdown export, "⋯" note menu; popovers share one style and close rule (sync panel now closes on outside press/Escape). Verified: real WebKitGTK (PNG by eye), Android emulator (both exports through the save dialog, pinch via CDP touch), `just check`.
+- Bug fixed on the way: WebKit missed large fresh pictures in the PNG (decodes them only once drawn): `export.ts` `drawSettled`.
+- Not done: merge/push (needs the user's OK); not checked on Windows (WebView2 is Chromium, like Android).
+- Next step: merge `feat/pinch-grid-export` after the user tries it; then the user's sync test (`docs/SYNC-TEST.md`).
+- Pointers: `app/src/export.ts` (`readingOrder`, `notePng`, `drawSettled`); `app/src-tauri/src/export.rs`; `app/tests/ui.test.mjs` "Export and grid snapping" and phone pinch tests; `scripts/dev/wk-eval.mjs --shot`.
+- KB: added `browser-canvas-apps.md` (foreignObject PNG export + first-draw gotcha), `tauri-2-apps.md` (Vite `?t=` module copies under inspector eval).
 - Gotchas: in the dev app, `import("/src/x.ts")` from wk-eval can be a second module instance (see KB).
 
 ### 2026-11-30 (naming, sync test guide): Claude Code / claude-opus-5-5

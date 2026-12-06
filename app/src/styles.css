@@ -1494,3 +1494,10 @@ header {
   border: 0;
   border-top: 1px solid var(--line);
 }
+
+/* No keyboard shortcuts to show on touch-only screens. */
+@media (pointer: coarse) {
+  #more-panel kbd {
+    display: none;
+  }
+}

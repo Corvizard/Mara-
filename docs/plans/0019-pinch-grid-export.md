@@ -1,6 +1,6 @@
 # Plan: Pinch to resize, grid snapping, export as PNG / Markdown
 
-- status: in-progress
+- status: done
 - owner: Claude Code / claude-opus-5-5 · created: 2026-12-06
 
 ## Goal
@@ -93,8 +93,8 @@ Holding Alt skips snapping for one drag.
 - [x] 5. Markdown export: ordering + text (`app/src/export.ts`), Rust `export_save`
   (new `app/src-tauri/src/export.rs`) + tests.
 - [x] 6. PNG export (`app/src/export.ts`) + UI test (PNG size, non-blank).
-- [ ] 7. Android: saving through `tauri-plugin-fs`; check on the emulator.
-- [ ] 8. Docs: ADR for export format/ordering and pinch semantics; `docs/STATUS.md`.
+- [x] 7. Android: saving through `tauri-plugin-fs`; check on the emulator.
+- [x] 8. Docs: ADR for export format/ordering and pinch semantics; `docs/STATUS.md`.
 
 ## Verification
 
@@ -135,3 +135,8 @@ Holding Alt skips snapping for one drag.
   only at the first draw; waiting, pre-decoding and small draws don't help. Fix:
   `export.ts` `drawSettled` redraws until a small copy stops changing (200 ms); fresh
   pictures then appear every time (+~300 ms). KB `browser-canvas-apps.md` updated.
+- 2026-12-06: Android emulator (`duels_alpha`, mara debug x86_64): Export as Markdown and
+  as PNG open the system save dialog (Downloads, name suggested), SAVE writes through
+  `content://` (`/sdcard/Download/Android test.md`, `.png`, contents checked). Pinch via
+  CDP touch on the WebView: width 240 → 480, font 16 → 32 px. Keyboard hints hidden on
+  touch screens. `just check` passes. Done.

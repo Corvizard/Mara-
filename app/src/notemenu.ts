@@ -18,7 +18,8 @@ export function toggleGrid(): void {
   setGrid(!gridOn());
   gridItem.setAttribute("aria-checked", String(gridOn()));
   showGrid();
-  toast(gridOn() ? "Snap to grid: on (hold Alt to place freely)" : "Snap to grid: off");
+  const alt = matchMedia("(pointer: fine)").matches ? " (hold Alt to place freely)" : "";
+  toast(gridOn() ? `Snap to grid: on${alt}` : "Snap to grid: off");
 }
 
 export function initNoteMenu(): void {
