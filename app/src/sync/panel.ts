@@ -41,6 +41,8 @@ interface Nearby {
 let hooks: AppHooks;
 let status: Status | null = null;
 let nearby: Nearby | null = null;
+/** Keep syncing in the tray when the window closes; null where there's no tray (phones). */
+let tray: boolean | null = null;
 /** Set while a pairing code is shown; ticks its countdown. */
 let pairingShown = false;
 let ticker = 0;
@@ -81,7 +83,10 @@ export function initSync(h: AppHooks): void {
 
 async function refresh(): Promise<void> {
   status = await invoke<Status>("sync_status");
-  if (!nearby) nearby = await invoke<Nearby>("nearby_status").catch(() => null);
+  if (!nearby) {
+    nearby = await invoke<Nearby>("nearby_status").catch(() => null);
+    tray = await invoke<boolean | null>("sync_tray", { on: null }).catch(() => null);
+  }
   render();
 }
 
@@ -135,7 +140,25 @@ function render(): void {
   button.textContent = state === "off" ? "Sync" : state === "error" ? "Sync ⚠" : "Synced";
   button.title = s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync");
   if (panel.hidden || !s || subview) return;
-  panel.replaceChildren(...nearbySection(), ...serverSection(s));
+  panel.replaceChildren(...nearbySection(), ...serverSection(s), ...trayOption());
+}
+
+function trayOption(): HTMLElement[] {
+  if (tray === null) return [];
+  const box = el("input", { type: "checkbox", checked: tray });
+  const msg = el("p", { className: "sync-msg" });
+  box.addEventListener("change", async () => {
+    try {
+      tray = await invoke<boolean | null>("sync_tray", { on: box.checked });
+    } catch (err) {
+      box.checked = false;
+      msg.textContent = String(err);
+    }
+  });
+  return [
+    el("label", { className: "sync-encrypt sync-tray", title: "Closing the window hides it; Mara Sync keeps syncing until you choose Quit in the tray." }, box, " Keep syncing in the tray when closed"),
+    msg,
+  ];
 }
 
 /* ------------------------------------------------------------- nearby --- */

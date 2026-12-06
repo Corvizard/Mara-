@@ -190,3 +190,11 @@
   font-size: 12px;
   cursor: pointer;
 }
+
+#sync-panel .sync-tray {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  color: var(--fg);
+  font-size: 13px;
+}

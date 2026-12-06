@@ -111,7 +111,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   code (`peer/pair.rs`). Tests: wrong code fails, outsider refused, group spreads.
 - [x] 4. Network: listener, mDNS announce/browse, last-address fallback, the nearby loop in
   `app/src-tauri/src/sync.rs`. Check with two desktop instances (`MARA_DATA_DIR`).
-- [ ] 5. UI + desktop tray option (`tauri` `tray-icon` feature: ask, it's a dependency
+- [x] 5. UI + desktop tray option (`tauri` `tray-icon` feature: ask, it's a dependency
   change): sync panel split into **Nearby devices** (pair, enter code, list with
   online/last synced, unpair) and **Server** (as now). UI tests.
 - [ ] 6. Android plugin (`app/src-tauri/plugins/mara-nearby/`, Kotlin): foreground
@@ -198,3 +198,12 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   form moved to its own view). Problems other than "not reachable" are shown under the
   device row. Checked in the real webview (inspector pictures). Tray option still to do:
   it needs Tauri's `tray-icon` feature (ask first).
+- 2026-12-06: step 5 done with the tray (user OK'd Tauri's `tray-icon`, 2026-12-06; adds
+  `tray-icon`, `libappindicator`(-sys), `libloading`, mara-sync only). `app/src-tauri/src/tray.rs`:
+  option file `sync/tray`; closing the window hides it while on; tray menu Open / Quit.
+  On Linux the AppIndicator library is loaded at run time and the crate panics if it's
+  missing, so the icon is built only once the option is on, inside `catch_unwind`, and
+  the switch shows an error instead. The icon is built once and then only hidden: a
+  second icon under the same id collided with the hidden one and never showed (seen on
+  KDE via `busctl` StatusNotifierItem `Status`). Not checked: hiding on the window's
+  close button (needs a real click; the webview may not close itself) and the menu.

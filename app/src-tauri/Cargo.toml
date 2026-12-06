@@ -14,7 +14,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [features]
 default = []
 # The mara-sync build. Without it, no sync, network, auth or crypto code is compiled in.
-sync = ["dep:mara-sync", "dep:serde_json", "dep:tauri-plugin-mara-nearby", "dep:mdns-sd"]
+sync = ["dep:mara-sync", "dep:serde_json", "dep:tauri-plugin-mara-nearby", "dep:mdns-sd", "tauri/tray-icon"]
 
 [build-dependencies]
 tauri-build = { version = "2.7.6", features = [] }
