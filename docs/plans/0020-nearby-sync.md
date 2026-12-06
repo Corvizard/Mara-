@@ -1,6 +1,6 @@
 # Plan: Nearby sync (paired devices on the same network), next to server sync
 
-- status: in-progress
+- status: done
 - owner: Claude Code (claude-opus-5-5) · created: 2026-12-06
 - build: **mara-sync** only (ADR 0007). `mara` stays local-only; `mara-server` unchanged.
 
@@ -117,7 +117,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 - [x] 6. Android plugin (`app/src-tauri/plugins/mara-nearby/`, Kotlin): foreground
   service (`connectedDevice`), multicast lock, Wi-Fi change → restart discovery,
   notification permission. Check on the emulator; user checks on the phone.
-- [ ] 7. Docs: ADR 0022 (nearby sync), ARCHITECTURE, `SYNC-TEST.md` gets a Nearby part,
+- [x] 7. Docs: ADR 0022 (nearby sync), ARCHITECTURE, `SYNC-TEST.md` gets a Nearby part,
   STATUS. `just check`, `just boundary` (mara has none of it).
 
 ## Verification
@@ -231,3 +231,5 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   instance by address (`10.0.2.2:8790`); a note made on the PC arrived while the launcher
   was on top; with the option off a control note did not (app frozen). KB:
   `android-apps.md` "connectedDevice foreground service".
+- 2026-12-06: step 7 done: ADR 0022, `docs/SYNC-TEST.md` section 5 (Nearby devices),
+  ARCHITECTURE, STATUS. Left for the user: the combined test on real devices.

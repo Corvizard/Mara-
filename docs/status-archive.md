@@ -4,6 +4,15 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-26 (page size + fit): Claude Code / claude-opus-5-5
+
+- Did (build: mara): plan 0007 steps 1–6, ADR 0012. `meta.page` per note; clamping of move/resize/rotate/create/paste/ink/pan; dimming of items left outside; Fit button + `F`; fit on open on phones. Commit `e982c93`.
+- Verified: `just check` passes; 14 new UI checks, mutation-checked (6 fail with clamping and fit disabled).
+- Verified on Android emulator (release APK, adb touch): fit on open, A4 preset, edge clamping of items and ink, pan limit, persistence. Desktop WebKitGTK: smoke only (starts, buttons show); no input driver there.
+- Next step: user's phone test of APK v3; then Next-up item 2.
+- Pointers: `app/src/canvas.ts` (page section, `applyView` clamp), `app/src/page.ts`, `app/tests/ui.test.mjs` ("Page size" block, phone fit check).
+- Gotchas: fit on open moved the phone test's item on-screen; the old "drag left first" step was removed. Text boxes that grow while typing can extend past the page bottom (by design, ADR 0012).
+
 ### 2026-11-21 (rotation + phone fixes): Claude Code / claude-opus-5-5
 
 - Did (build: mara): item rotation (`r` field; round handle, Shift = 15° on desktop; two-finger twist starting on an item; resize follows rotated axes); two-finger pan/pinch; phone note list closes on outside tap (`main.ts::initSidebarDismiss`). Commit `56cd633`; APK v2 sent.

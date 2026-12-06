@@ -73,6 +73,33 @@ Tick these off; note anything odd (what you did, what you expected, what happene
       syncing until you Disconnect and connect it with the new password.
 - [ ] Optional: a third device on this PC with `just run-sync`.
 
+## 5. Nearby devices (no server)
+
+Needs builds with nearby sync (plan 0020; newer than `v0.3.2`): on this PC `just run-sync`,
+on the phone `just apk-sync`. Both on the same Wi-Fi. The server can stay connected or
+not: both kinds of sync run side by side.
+
+1. On the PC: **Sync → Pair a device**. A 4-character code appears (works once, for
+   2 minutes).
+2. On the phone: **Sync → Enter a code**, type it, **Pair**. Android asks to allow
+   *Nearby devices*: allow it. If the PC isn't found, open **Not found?** and type the
+   address shown under the code on the PC.
+3. Both list each other under **Nearby devices** with a green dot.
+
+- [ ] A note made and typed in on one device appears on the other within about 15 s.
+- [ ] Same-box edits, images, deletes: as in section 4, without the server.
+- [ ] **Background (phone):** turn on *Keep syncing in the background* (Android asks to
+      allow notifications; a "Mara Sync" notification stays while it's on). Go to the
+      home screen, edit on the PC: within about 15 s the change is on the phone (open the
+      app to see it). With the switch off, the phone catches up only when opened.
+- [ ] **Coming home:** phone Wi-Fi off, edit on the PC, Wi-Fi on: the phone catches up
+      without opening the app (background on).
+- [ ] **Tray (PC):** turn on *Keep syncing in the tray when closed*, close the window:
+      Mara Sync stays in the tray and keeps syncing; the tray menu has Open and Quit.
+- [ ] **Rename** this device (the name link under the list): the other shows the new name.
+- [ ] **Remove** a device (× by its name): it stops syncing and shows "pair again".
+- [ ] A wrong code three times: pairing stops; a new code works.
+
 ## Afterwards
 
 - Stop the server with Ctrl+C. To start over: Disconnect on each device, delete
