@@ -4,6 +4,14 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-20 (phone APK + phase 2): Claude Code / claude-opus-5-5
+
+- Did: touch buttons (undo/redo/delete), Android photo-picker fix, signed release test APK (sent); plan 0006 encrypted accounts (keys, codec, server key, engine in server IDs, app switch), ADR 0011.
+- Bugs fixed: Android picked files readable only once; stale enabled Delete after the selection vanished.
+- Next step: user's phone feedback; phase 3 plan.
+- Pointers: `crates/mara-sync/src/{codec,keys,client}.rs`, `engine.rs::sync_once`, `crates/mara-server/tests/two_devices.rs`, `justfile` (`apk-test`).
+- Gotchas: the plaintext scan must include file *names*; a test that can't fail proves nothing (mutation-check it).
+
 ### 2026-11-20 (sync phase 1): Claude Code / claude-opus-5-5
 
 - Did: plan 0005 (builds: mara-sync, mara-server): server, client, engine, app sync thread + panel, UI-bundle boundary check, ADR 0010, SELF_HOSTING.md.
