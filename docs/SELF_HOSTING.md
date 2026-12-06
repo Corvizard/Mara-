@@ -69,8 +69,9 @@ notes.example.com {
 }
 ```
 
-The app warns before sending a login over `http://` to anything that isn't this machine
-or a private network address.
+The app refuses `http://` for anything but this machine, your home network (private
+addresses, `.local`, `.lan`, `.home.arpa`) and Tailscale (`100.64.0.0/10`, `.ts.net`): on
+the internet, use `https://` (plan 0021 review R3).
 
 ## 5. Connect the app
 
@@ -104,6 +105,10 @@ The server protects itself against abuse (plan 0021); the values are built in fo
   50 000 per account). **Images** that no device has reported in use for 30 days are
   deleted; devices report once a day after a full sync, so while no device syncs nothing
   is deleted.
+- The data folder is made readable by the server's user only (it holds login hashes,
+  wrapped keys and the server's secret).
+- Pair devices for nearby sync on a network you trust (home, not café or hotel Wi-Fi):
+  someone on the same network at that moment could take over the pairing (ADR 0022).
 - Update every device's Mara Sync together with the server: older versions don't re-send
   a whole note when its records were freed (a note deleted on one device but still edited
   on an old one would arrive incomplete elsewhere).

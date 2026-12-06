@@ -244,6 +244,13 @@ impl Store {
     pub fn open(dir: impl Into<PathBuf>) -> io::Result<Self> {
         let dir = dir.into();
         fs::create_dir_all(dir.join("users"))?;
+        // The data folder holds login hashes, wrapped keys and the server's secret: for
+        // the server's user only (plan 0021 review R7).
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(&dir, fs::Permissions::from_mode(0o700))?;
+        }
         let secret_path = dir.join("secret");
         let secret = match fs::read(&secret_path) {
             Ok(b) if b.len() == 32 => b.try_into().unwrap(),
@@ -714,28 +721,29 @@ impl Store {
             if upto > log.count() || upto < log.first + 2 {
                 return Ok(false);
             }
-            let bytes = fs::read(&log.path)?;
+            // Streamed: the kept tail is copied file to file, never held in memory (plan
+            // 0021 review R4).
+            let old_len = fs::metadata(&log.path)?.len();
             let kept = upto - log.first;
-            let tail_start = log
-                .records
-                .get(kept)
-                .map_or(bytes.len(), |&(offset, _)| offset as usize - 4);
-            let end = log
-                .records
-                .last()
-                .map_or(bytes.len(), |&(o, l)| o as usize + l as usize);
-            let new_len = (LOG_HEADER + 4 + record.len() + end - tail_start) as u64;
-            let old_len = bytes.len() as u64;
+            let tail_start = log.records.get(kept).map_or(old_len, |&(o, _)| o - 4);
+            let end = log.records.last().map_or(old_len, |&(o, l)| o + l as u64);
+            let new_len = (LOG_HEADER + 4 + record.len()) as u64 + (end - tail_start);
             if new_len > old_len {
                 self.check_room(user, new_len - old_len, 0, 0)?;
             }
-            let mut out = Vec::with_capacity(new_len as usize);
-            out.extend_from_slice(LOG_MAGIC);
-            out.extend_from_slice(&((upto - 1) as u64).to_le_bytes());
-            out.extend_from_slice(&(record.len() as u32).to_le_bytes());
-            out.extend_from_slice(record);
-            out.extend_from_slice(&bytes[tail_start..end]);
-            write_atomic(&log.path, &out)?;
+            let tmp = log.path.with_extension("tmp");
+            {
+                let mut out = io::BufWriter::new(File::create(&tmp)?);
+                out.write_all(LOG_MAGIC)?;
+                out.write_all(&((upto - 1) as u64).to_le_bytes())?;
+                out.write_all(&(record.len() as u32).to_le_bytes())?;
+                out.write_all(record)?;
+                let mut old = File::open(&log.path)?;
+                old.seek(SeekFrom::Start(tail_start))?;
+                io::copy(&mut old.take(end - tail_start), &mut out)?;
+                out.into_inner().map_err(|e| e.into_error())?.sync_all()?;
+            }
+            fs::rename(&tmp, &log.path)?;
             *log = index_log(log.path.clone())?;
             self.add_usage(user, new_len as i64 - old_len as i64, 0, 0);
             Ok(true)
@@ -874,6 +882,11 @@ impl Store {
         {
             let Ok(meta) = e.metadata() else { continue };
             let stale = meta.modified().is_ok_and(|t| t < cutoff);
+            // Leftovers of uploads cut off by a crash.
+            if e.file_name().len() > 64 && stale {
+                let _ = fs::remove_file(e.path());
+                continue;
+            }
             if e.file_name().len() == 64
                 && meta.is_file()
                 && stale
@@ -921,9 +934,20 @@ impl Store {
         if path.exists() {
             return Ok(());
         }
+        // Plain accounts name images by their SHA-256: check it, so a damaged upload is
+        // refused instead of stored for good. (Encrypted ones can't be checked here; the
+        // devices check what they download.)
+        if self.get_key(user).is_none() && keys::to_hex(&Sha256::digest(data)) != hash {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "image doesn't match its id",
+            ));
+        }
         self.check_room(user, data.len() as u64, 0, 1)?;
         fs::create_dir_all(path.parent().unwrap())?;
-        let tmp = path.with_extension("tmp");
+        // A name of its own: two uploads of the same image at once mustn't share a
+        // temporary file (plan 0021 review R5).
+        let tmp = path.with_extension(format!("tmp-{}", keys::to_hex(&random::<8>())));
         fs::write(&tmp, data).and_then(|_| fs::rename(&tmp, &path))?;
         self.add_usage(user, data.len() as i64, 0, 1);
         Ok(())
@@ -939,29 +963,42 @@ fn index_log(path: PathBuf) -> io::Result<Log> {
         records: Vec::new(),
         hashes: HashSet::new(),
     };
-    let Ok(bytes) = fs::read(&log.path) else {
+    let Ok(f) = File::open(&log.path) else {
         return Ok(log);
     };
-    let mut pos = 0usize;
-    if bytes.len() >= LOG_HEADER && bytes[..4] == *LOG_MAGIC {
-        log.first = u64::from_le_bytes(bytes[4..LOG_HEADER].try_into().unwrap()) as usize;
-        pos = LOG_HEADER;
+    // Streamed: one record in memory at a time, not the whole log (plan 0021 review R4).
+    let size = f.metadata()?.len();
+    let mut r = io::BufReader::new(f);
+    let mut pos = 0u64;
+    let mut head = [0u8; LOG_HEADER];
+    if size >= LOG_HEADER as u64 {
+        r.read_exact(&mut head)?;
+        if head[..4] == *LOG_MAGIC {
+            log.first = u64::from_le_bytes(head[4..].try_into().unwrap()) as usize;
+            pos = LOG_HEADER as u64;
+        } else {
+            r.seek(SeekFrom::Start(0))?;
+        }
     }
-    while pos + 4 <= bytes.len() {
-        let len = u32::from_le_bytes(bytes[pos..pos + 4].try_into().unwrap()) as usize;
-        if len > MAX_RECORD || pos + 4 + len > bytes.len() {
+    let mut body = Vec::new();
+    while pos + 4 <= size {
+        let mut len = [0u8; 4];
+        r.read_exact(&mut len)?;
+        let len = u32::from_le_bytes(len) as usize;
+        if len > MAX_RECORD || pos + 4 + len as u64 > size {
             break;
         }
-        let body = &bytes[pos + 4..pos + 4 + len];
-        log.hashes.insert(Sha256::digest(body).into());
-        log.records.push(((pos + 4) as u64, len as u32));
-        pos += 4 + len;
+        body.resize(len, 0);
+        r.read_exact(&mut body)?;
+        log.hashes.insert(Sha256::digest(&body).into());
+        log.records.push((pos + 4, len as u32));
+        pos += 4 + len as u64;
     }
-    if pos < bytes.len() {
+    if pos < size {
         OpenOptions::new()
             .write(true)
             .open(&log.path)?
-            .set_len(pos as u64)?;
+            .set_len(pos)?;
     }
     Ok(log)
 }
@@ -1048,6 +1085,29 @@ mod tests {
         );
     }
 
+    fn sha(data: &[u8]) -> String {
+        keys::to_hex(&Sha256::digest(data))
+    }
+
+    #[test]
+    fn plain_images_must_match_their_id_and_uploads_dont_collide() {
+        let s = temp_store("blob-check");
+        assert_eq!(
+            s.put_blob("alice", &sha(b"real"), b"fake")
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // The same image uploaded from several threads at once is stored intact.
+        let id = sha(&[9u8; 1 << 20]);
+        std::thread::scope(|t| {
+            for _ in 0..8 {
+                t.spawn(|| s.put_blob("alice", &id, &[9u8; 1 << 20]).unwrap());
+            }
+        });
+        assert_eq!(sha(&s.get_blob("alice", &id).unwrap()), id);
+    }
+
     #[test]
     fn quotas_refuse_before_writing_and_usage_matches_disk() {
         let s = temp_store("quota");
@@ -1068,9 +1128,9 @@ mod tests {
         let e = s.push("alice", "n3", &[b"y".to_vec()]).unwrap_err();
         assert_eq!(e.kind(), io::ErrorKind::QuotaExceeded, "third note");
         assert!(!s.note_dir("alice", "n3").exists());
-        let blob = "ab".repeat(32);
+        let blob = sha(b"img");
         s.put_blob("alice", &blob, b"img").unwrap();
-        let other = "cd".repeat(32);
+        let other = sha(b"i");
         assert!(s.put_blob("alice", &other, b"i").is_err(), "second image");
         // Resending what's stored costs nothing.
         s.push("alice", "n1", &[vec![1; 40]]).unwrap();
@@ -1176,9 +1236,10 @@ mod tests {
     #[test]
     fn unreported_images_are_collected_after_the_grace_period() {
         let s = temp_store("blob-gc");
-        let (used, unused, old_used) = ("aa".repeat(32), "bb".repeat(32), "cc".repeat(32));
-        for b in [&used, &unused, &old_used] {
-            s.put_blob("alice", b, b"img").unwrap();
+        let data: [&[u8]; 3] = [b"used", b"unused", b"old but used"];
+        let [used, unused, old_used] = data.map(sha);
+        for (b, d) in [&used, &unused, &old_used].into_iter().zip(data) {
+            s.put_blob("alice", b, d).unwrap();
         }
         let long_ago = std::time::SystemTime::now() - BLOB_GRACE - Duration::from_secs(60);
         for b in [&unused, &old_used] {

@@ -107,7 +107,14 @@ fn save_account(dir: &Path, account: &Account) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let path = account_path(dir);
     let json = serde_json::to_vec_pretty(account).map_err(|e| e.to_string())?;
-    std::fs::write(&path, json).map_err(|e| e.to_string())?;
+    // Created owner-only, so the keys are never readable by others, not even briefly
+    // (plan 0021 review R7); then made owner-only in case the file was older.
+    let mut f = std::fs::OpenOptions::new();
+    f.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut f, 0o600);
+    std::io::Write::write_all(&mut f.open(&path).map_err(|e| e.to_string())?, &json)
+        .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -251,13 +258,7 @@ pub(crate) const LOCAL_DENIED: &str = "Mara Sync isn't allowed on your home netw
 /// Whether the server is on this network (a private, link-local or `.local` address), where
 /// Android 17 asks the user first. This machine (loopback) is always allowed.
 fn is_local_server(url: &str) -> bool {
-    let rest = url.split_once("://").map_or(url, |(_, r)| r);
-    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
-    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-    let host = match authority.strip_prefix('[') {
-        Some(v6) => v6.split(']').next().unwrap_or(""),
-        None => authority.split(':').next().unwrap_or(""),
-    };
+    let host = host_of(url);
     if host.ends_with(".local") {
         return true;
     }
@@ -441,7 +442,62 @@ fn check_url(url: &str) -> Result<String, String> {
     if !(url.starts_with("http://") || url.starts_with("https://")) {
         return Err("the server address must start with http:// or https://".into());
     }
+    if url.starts_with("http://") && !private_path(&url) {
+        return Err(
+            "use https:// for a server on the internet: http:// would send your \
+                    login, and the notes of an unencrypted account, unprotected. http:// \
+                    works for this computer, your home network and private tunnels."
+                .into(),
+        );
+    }
     Ok(url)
+}
+
+/// The URL's host (no brackets, port or user info).
+fn host_of(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.split(':').next().unwrap_or(""),
+    }
+}
+
+/// Whether plain http:// to this server stays off the open internet (plan 0021 review
+/// R3): this computer, the home network (private, link-local, `.local`, `.lan`,
+/// `.home.arpa`), or a private tunnel that encrypts by itself (Tailscale: 100.64.0.0/10,
+/// `.ts.net`). A name must resolve only to such addresses.
+fn private_path(url: &str) -> bool {
+    let host = host_of(url).to_ascii_lowercase();
+    if host == "localhost"
+        || [".local", ".lan", ".home.arpa", ".ts.net"]
+            .iter()
+            .any(|s| host.ends_with(s))
+    {
+        return true;
+    }
+    let ok = |ip: IpAddr| match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, ..] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || (a == 100 && (64..128).contains(&b))
+        }
+        IpAddr::V6(v6) => {
+            v6.is_loopback()
+                || (v6.segments()[0] & 0xfe00) == 0xfc00
+                || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    };
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return ok(ip);
+    }
+    (host.as_str(), 0).to_socket_addrs().is_ok_and(|a| {
+        let all: Vec<_> = a.collect();
+        !all.is_empty() && all.iter().all(|a| ok(a.ip()))
+    })
 }
 
 /// Save a logged-in account on this device and sync with it.
@@ -567,7 +623,31 @@ pub fn sync_disconnect() -> Result<Status, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::is_local_server;
+    use super::{check_url, is_local_server};
+
+    #[test]
+    fn plain_http_only_off_the_open_internet() {
+        for url in [
+            "http://localhost:8787",
+            "http://127.0.0.1:8787",
+            "http://192.168.1.20:8787",
+            "http://[fe80::1]:8787",
+            "http://nas.local:8787",
+            "http://100.101.102.103:8787",
+            "http://box.tail1234.ts.net",
+            "https://203.0.113.7",
+            "https://notes.example.com",
+        ] {
+            assert!(check_url(url).is_ok(), "{url}");
+        }
+        for url in [
+            "http://203.0.113.7:8443",
+            "http://[2001:db8::1]/",
+            "http://8.8.8.8",
+        ] {
+            assert!(check_url(url).is_err(), "{url}");
+        }
+    }
 
     #[test]
     fn home_network_servers_are_local() {

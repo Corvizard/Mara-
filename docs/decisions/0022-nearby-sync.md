@@ -42,7 +42,12 @@ update pushes", loses concurrent edits; notes are CRDTs, so both sides can merge
 - *Yjs state vectors to find what's new*: they ignore deletions; file tokens per peer don't.
 - *A PAKE (spake2) for pairing*: resists an active attacker guessing the code during
   pairing; the user chose a short code instead ("just living in the local network"). Risk
-  accepted: an active attacker on the same network during the pairing minute.
+  accepted: an active attacker on the same network during the pairing minute (posing as
+  the device showing the code: forged mDNS entry or ARP spoofing) learns the code from the
+  joiner's proof by trying all ~10^6 codes offline, then can pair with the real device and
+  receive its notes. Confirmed and accepted again after the security review (user,
+  2026-12-06: pairing is never internet-exposed and brief); docs say to pair on a trusted
+  network. Revisit if pairing ever happens across networks.
 - *Certificates (rcgen)*: raw public keys need no certificate machinery.
 - *Android `dataSync` service*: capped at 6 h a day since Android 15.
 

@@ -85,7 +85,10 @@ impl Codec {
     }
 
     fn seal(k: &Keys, aad: &[u8], plain: &[u8]) -> Result<Vec<u8>, String> {
-        let n = hmac(&k.nonce, &[aad, plain]);
+        // The AAD's length goes in first, so no two (aad, plaintext) pairs can feed the
+        // HMAC the same bytes, whatever lengths IDs have (plan 0021 review R8). Nonces
+        // aren't checked on opening, so records sealed before this still open.
+        let n = hmac(&k.nonce, &[&(aad.len() as u64).to_le_bytes(), aad, plain]);
         seal_with(&k.records, n[..NONCE].try_into().unwrap(), aad, plain)
     }
 

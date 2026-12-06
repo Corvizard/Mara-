@@ -268,3 +268,12 @@ Windows/macOS).
   Checked and fine: AEAD use and AAD binding, purpose-separated subkeys, image hash check
   on download, raw-key TLS with membership check, constant-time compares, fake salts,
   ID/path validation, no HTML injection in the sync UI (`textContent` only).
+- 2026-12-06: user on R1: pairing is LAN-only and brief, so a PAKE isn't needed; I explained
+  the window doesn't limit an offline guess but agreed the exposure is narrow; accepted,
+  ADR 0022 made precise, docs say "pair on a trusted network". Fixed: R2 + R6 (03938c3);
+  R3 (app refuses http:// except loopback, private, `.local`/`.lan`/`.home.arpa`,
+  Tailscale 100.64/10 and `.ts.net`; names must resolve only to such addresses), R4
+  (`index_log` and `snapshot` stream: one record in memory), R5 (unique temp names; plain
+  accounts' images must match their SHA-256; crash leftovers removed by the image
+  collection), R7 (`account.json` created 0600; server data folder 0700), R8 (nonce HMAC
+  starts with the AAD length; opening unchanged, old records open). R9 stays as documented.
