@@ -25,15 +25,10 @@
 
 #sync-panel {
   position: absolute;
-  z-index: 20;
   top: 48px;
   right: 10px;
   width: min(320px, calc(100% - 20px));
   padding: 12px 14px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
   user-select: text;
   -webkit-user-select: text;
 }

@@ -5,7 +5,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { onSelectionChange, selectedTexts, styleSelection } from "./canvas";
 import { focusEditor, wrapSelection } from "./textbox";
-import { $ } from "./dom";
+import { $, dismissable } from "./dom";
 import { BUNDLED, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, styleOf, type TextStyle } from "./textstyle";
 
 const bar = $("tools");
@@ -208,9 +208,7 @@ export function initTextBar(): void {
     const b = (e.target as Element).closest<HTMLButtonElement>("button[data-family]");
     if (b) pick(b.dataset.family!);
   });
-  document.addEventListener("pointerdown", (e) => {
-    if (!panel.hidden && !(e.target as Element).closest("#font-panel, #font")) panel.hidden = true;
-  });
+  dismissable(panel, "#font-panel, #font", () => (panel.hidden = true));
   preset.addEventListener("change", () => {
     if (preset.value) apply({ size: Number(preset.value) });
   });

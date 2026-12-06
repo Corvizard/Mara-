@@ -22,6 +22,11 @@ MARA_DATA_DIR=/tmp/mara-a WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9222 just run-s
 node scripts/dev/wk-eval.mjs 9222 'document.getElementById("sync-button").textContent'
 ```
 
+To see the page, `node scripts/dev/wk-eval.mjs 9222 --shot /path/out.png` saves a picture
+of the page itself (WebKit's `Page.snapshotRect`; no screen capture, so no other windows).
+In the Vite dev app, import the app's live modules by the URL it loaded (with `?t=` after
+an edit), not a bare `/src/x.ts` (KB: `tauri-2-apps.md`, "Vite dev + inspector eval").
+
 Set input values, dispatch `input` events and call `.click()` from the expression. Calls go
 through the real Tauri IPC. A second instance can run the built binary
 (`target/debug/mara-app`) with its own `MARA_DATA_DIR` and inspector port; it uses the same

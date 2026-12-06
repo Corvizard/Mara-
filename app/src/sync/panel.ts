@@ -5,6 +5,7 @@
 // sync now, disconnect. Edits from other devices arrive as events and are applied live.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
+import { dismissable } from "../dom";
 import type { AppHooks } from "../main";
 import "./panel.css";
 
@@ -35,9 +36,12 @@ export function initSync(h: AppHooks): void {
     render();
   });
   panel.id = "sync-panel";
+  panel.className = "panel";
   panel.hidden = true;
-  document.querySelector("header")!.append(button);
+  // Before the "⋯" menu, which stays the header's last button.
+  document.querySelector("header")!.insertBefore(button, document.getElementById("more-button"));
   document.getElementById("main")!.append(panel);
+  dismissable(panel, "#sync-panel, #sync-button", () => (panel.hidden = true));
 
   void listen<{ note: string; updates: number[][] }>("mara-remote-update", (e) => {
     const note = hooks.current();

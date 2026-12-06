@@ -1,7 +1,7 @@
 // The "Page" panel: give the open note a fixed page size, or make it infinite (plan 0007).
 import { fitView, outsideCount } from "./canvas";
 import type { NoteDoc, Page } from "./doc";
-import { $, toast } from "./dom";
+import { $, dismissable, toast } from "./dom";
 
 const panel = $("page-panel");
 const wIn = $<HTMLInputElement>("page-w");
@@ -35,13 +35,5 @@ export function initPage(current: () => NoteDoc | null): void {
     const note = current();
     if (note) apply(note, { w: wIn.valueAsNumber, h: hIn.valueAsNumber });
   });
-  // Close on a press anywhere else.
-  document.addEventListener(
-    "pointerdown",
-    (e) => {
-      const t = e.target as HTMLElement;
-      if (!panel.hidden && !t.closest("#page-panel, #page-button")) panel.hidden = true;
-    },
-    true,
-  );
+  dismissable(panel, "#page-panel, #page-button", () => (panel.hidden = true));
 }

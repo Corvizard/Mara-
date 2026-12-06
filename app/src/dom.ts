@@ -25,3 +25,18 @@ export function toast(message: string): void {
   clearTimeout(toastTimer);
   toastTimer = window.setTimeout(() => t.classList.remove("show"), 4000);
 }
+
+/** Close a popover on a press outside it and outside `keep` (a selector: its own button),
+ *  or on Escape. One rule for every popover, so they all behave alike. */
+export function dismissable(panel: HTMLElement, keep: string, close: () => void): void {
+  document.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (!panel.hidden && !(e.target as Element).closest(keep)) close();
+    },
+    true,
+  );
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) close();
+  });
+}

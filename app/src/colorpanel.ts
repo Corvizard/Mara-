@@ -1,7 +1,7 @@
 // Custom colour popover (plan 0015): pops out of the colour-wheel swatch, inside Mara's own
 // interface (no system colour window). A saturation/brightness square, a hue slider and a
 // hex field; "Use" or Enter applies the colour like a swatch.
-import { $ } from "./dom";
+import { $, dismissable } from "./dom";
 
 type Hsv = { h: number; s: number; v: number };
 
@@ -116,12 +116,7 @@ export function initColorPanel(pick: (c: string) => void): void {
     if (e.key === "Escape") closeColorPanel();
   });
   $("cp-use").addEventListener("click", use);
-  document.addEventListener("pointerdown", (e) => {
-    if (!panel.hidden && !(e.target as Element).closest("#color-panel, #custom-color")) closeColorPanel();
-  });
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && !panel.hidden) closeColorPanel();
-  });
+  dismissable(panel, "#color-panel, #custom-color", closeColorPanel);
   addEventListener("resize", () => {
     if (!panel.hidden) place();
   });

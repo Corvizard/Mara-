@@ -4,7 +4,7 @@
 import { initRecorder } from "./audio";
 import { invoke } from "@tauri-apps/api/core";
 import { addLink, addMedia, addTextBox, linkLocalFile } from "./canvas";
-import { $ } from "./dom";
+import { $, dismissable } from "./dom";
 
 export function initImages(): void {
   const input = $<HTMLInputElement>("media-input");
@@ -56,9 +56,7 @@ export function initImages(): void {
     e.stopPropagation(); // typing here isn't a canvas shortcut
     if (e.key === "Escape") close();
   });
-  document.addEventListener("pointerdown", (e) => {
-    if (!panel.hidden && !(e.target as Element).closest("#link-panel, #add-link")) close();
-  });
+  dismissable(panel, "#link-panel, #add-link", close);
 
   // Ctrl+V with image or video data on the clipboard. Plain text pastes go to the text box as usual.
   window.addEventListener("paste", (e) => {

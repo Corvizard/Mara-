@@ -5,6 +5,7 @@
 //   WEBKIT_INSPECTOR_HTTP_SERVER=127.0.0.1:9222 just run-sync     # or target/debug/mara-app
 //   node scripts/dev/wk-eval.mjs 9222 'document.title'
 //   node scripts/dev/wk-eval.mjs 9222 'await window.__TAURI_INTERNALS__.invoke("sync_now"); return 1'
+//   node scripts/dev/wk-eval.mjs 9222 --shot /tmp/page.png    # a picture of the page only
 //
 // The expression runs inside an async function: use `return` in multi-statement code.
 // State put on `window` (helpers, counters) persists between calls.
@@ -42,6 +43,20 @@ function send(method, params) {
   const message = JSON.stringify({ id, method, params });
   ws.send(JSON.stringify({ id: 1000 + id, method: "Target.sendMessageToTarget", params: { targetId: target, message } }));
   return new Promise((r) => pending.set(id, r));
+}
+
+if (expr === "--shot") {
+  // The page's own pixels (WebKit's Page.snapshotRect): no screen capture, so no other
+  // windows end up in the picture.
+  const file = process.argv[4];
+  const size = await send("Runtime.evaluate", { expression: "JSON.stringify([innerWidth, innerHeight])", returnByValue: true });
+  const [width, height] = JSON.parse(size.result.result.value);
+  const shot = await send("Page.snapshotRect", { x: 0, y: 0, width, height, coordinateSystem: "Viewport" });
+  const { writeFileSync } = await import("node:fs");
+  writeFileSync(file, Buffer.from(shot.result.dataURL.split(",")[1], "base64"));
+  ws.close();
+  console.log(file);
+  process.exit(0);
 }
 
 const body = /\breturn\b/.test(expr) ? expr : `return (${expr})`;

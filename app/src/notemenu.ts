@@ -1,7 +1,7 @@
 // The "⋯" menu in the header (plan 0019): the note's less frequent settings and actions,
 // so the header keeps one button for them: page size, grid snapping, export.
 import { showGrid } from "./canvas";
-import { $, toast } from "./dom";
+import { $, dismissable, toast } from "./dom";
 import { exportMarkdown, exportPng } from "./export";
 import { gridOn, setGrid } from "./grid";
 
@@ -40,15 +40,5 @@ export function initNoteMenu(): void {
     close();
     void exportMarkdown();
   });
-  // Close on a press anywhere else, or Escape.
-  document.addEventListener(
-    "pointerdown",
-    (e) => {
-      if (!menu.hidden && !(e.target as HTMLElement).closest("#more-panel, #more-button")) close();
-    },
-    true,
-  );
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") close();
-  });
+  dismissable(menu, "#more-panel, #more-button", close);
 }
