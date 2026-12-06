@@ -21,7 +21,8 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Works (plan 0019, ADR 0021; in `main`): **pinch** scales and turns an item or a selected group at once (text: size + width; media keep proportions; drawings scale points and width); **Snap to grid** (per device, 20 units, guide lines while dragging, no dots; Alt places freely, `G`); **export as PNG** (webview draws an SVG `foreignObject` copy; verified on WebKitGTK) **or Markdown** (rows by vertical overlap, left to right; media as placeholders); saved through the system dialog + `tauri-plugin-fs`. The header's "⋯" menu holds Page size, Snap to grid, both exports (replaces the Page button). All popovers share `.panel` + `dom.dismissable`.
 - Works (mara-sync, plan 0020, ADR 0022; branch `feat/nearby-sync`, not merged): **nearby sync**: devices pair with a 4-character code and sync directly on the same network, no server, next to server sync (Sync panel: "Nearby devices" + "Server"). mDNS discovery, TLS with device keys, one group spread by every meeting. **Keep syncing** in the tray (desktop) or in the background (Android foreground service), both off by default. Verified: 11 Rust tests, two desktop instances, Android 17 emulator ↔ desktop (background sync works; without it the app freezes). Android 17 local-network permission asked on first LAN use (server sync too). Not yet tried by the user.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
-- Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected; no login rate limiting (ADR 0013). Windows: user-tested 2026-11-29 (v0.2.0 installer).
+- In progress (mara-server, plan 0021, branch `feat/nearby-sync`): built-in HTTPS with Let's Encrypt (domain or IP) and UPnP (routers refuse ports < 1024: manual forwarding of 443 needed here); hardening for an open internet server: login throttling, session expiry, body/connection limits, per-account storage quotas (`crates/mara-server/src/limits.rs`, `tests/hardening.rs`). Not yet tried on the internet.
+- Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Server image blobs are never collected and deleted notes keep their records (plan 0021 step 3c). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
   1. ~~Note list + folders~~ done 2026-11-28 (plan 0010).
@@ -35,6 +36,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Plan 0021 (internet-ready mara-server: HTTPS, sign-up, admin page, hardening)**, approved 2026-12-06: `docs/plans/0021-server-https.md` sections "Security" and "Steps", then its Log (last entries). Done: steps 1, 2, 3a. Next: step 3c (storage lifecycle), then 3, 3b, 4–8.
 - **The user's combined sync test** (server + nearby): `docs/SYNC-TEST.md` sections 1–5 on fresh builds of `feat/nearby-sync` (`just run-sync`, `just apk-sync`; Windows needs a CI build of the branch). Fix what they report, then merge (ask before pushing). Background: `docs/decisions/0022-nearby-sync.md`, `docs/plans/0020-nearby-sync.md` Log.
 - Plan 0019 (ADR 0021) is in `main`. The user should still try pinch on a phone (`just apk-test`) and both exports.
 - Then with the user: the **sync test** of both paradigms together (`docs/SYNC-TEST.md` gets a Nearby part in step 7), on fresh builds (not the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
@@ -63,6 +65,15 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-06 (server hardening, plan 0021 steps 1–3a): Claude Code / claude-opus-5-5
+
+- Did: HTTPS + Let's Encrypt + UPnP (f96cf9d); plan 0021 rewritten (sign-up modes, email verification with `lettre`, admin page; approved); abuse limits (4959d8a); storage quotas, bounded cache, unknown-note delete (ebf11e4). `just check` passes.
+- Not done: steps 3c, 3, 3b, 4–8; `lettre` approved but not added yet; nothing pushed.
+- Next step: step 3c in `docs/plans/0021-server-https.md` ("Security" item 7): image collection, purge of deleted notes.
+- Pointers: plan 0021 "Security" + Log; `crates/mara-server/src/limits.rs`, `store.rs` (`Quota`, `check_room`, `Cache`), `lib.rs` (`app`, `session`).
+- KB: used `home-server-reachability.md`, `local-web-app-security.md:12-36`; added `home-server-reachability.md` (AI_BASE 51c58e6).
+- Gotchas: background tasks from this session may still run (`just server-lan` on :8787, `just run-sync`). Behind a reverse proxy, per-address limits become global.
 
 ### 2026-12-06 (nearby sync steps 5–7, done): Claude Code / claude-opus-5-5
 
@@ -191,12 +202,3 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Pointers: `scripts/android-variant.sh` (`prepare`, `sync`), `justfile` (`android-prepare`, `apk-sync`), `docs/dev/ANDROID.md` "Two packages".
 - KB: added `tauri-2-apps.md` "Two Android packages (identifiers) from one Tauri app" and "Drive an Android WebView (debug build) from the host".
 - Gotchas: `TAURI_ANDROID_PROJECT_PATH` is not read by `tauri android init`. Playwright `connectOverCDP` fails on Android WebView (use raw CDP). A hard-killed swap leaves `gen/android-mara-parked`; the script prints the fix.
-
-### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
-
-- Did (builds: mara-sync, mara-server): plan 0008 done. The previous session's uncommitted steps 1–5 needed only `cargo fmt`, and their tests passed. Added step 6 (app commands + panel) and step 7 (ADR 0013, SELF_HOSTING, ARCHITECTURE). Commits `b2c5715`, `2d1b5f0`.
-- Verified: `just check` passes (incl. two-device password/recovery/compaction tests, boundary). Real app: two `mara-sync` instances driven through the WebKit remote inspector (new `scripts/dev/wk-eval.mjs`, docs/dev/WORKFLOW.md "Real webview"), covering every flow plus compaction (plan 0008 Log). Not verified: Android (no mara-sync package yet).
-- Next step: Next-up item 1 (phone test), then item 2 (mara-sync Android package; ADR 0007).
-- Pointers: `app/src/sync/panel.ts` (`showChangePassword`, `showNewRecoveryCode`, `showRecover`), `app/src-tauri/src/sync.rs` (new commands at the end).
-- KB: added `tauri-2-apps.md` "Drive the real Linux webview without WebDriver" (Arch has no WebKitWebDriver; WebKit's `Runtime.evaluate` ignores `awaitPromise`).
-- Gotchas: `render()` runs on every sync status event; forms must set `subview` or they're wiped. After a password change, other devices show "wrong username or password" until reconnected (by design).

@@ -4,6 +4,14 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
+
+- Did (builds: mara-sync, mara-server): plan 0008 done. The previous session's uncommitted steps 1–5 needed only `cargo fmt`, and their tests passed. Added step 6 (app commands + panel) and step 7 (ADR 0013, SELF_HOSTING, ARCHITECTURE). Commits `b2c5715`, `2d1b5f0`.
+- Verified: `just check` passes (incl. two-device password/recovery/compaction tests, boundary). Real app: two `mara-sync` instances driven through the WebKit remote inspector (new `scripts/dev/wk-eval.mjs`, docs/dev/WORKFLOW.md "Real webview"), covering every flow plus compaction (plan 0008 Log). Not verified: Android (no mara-sync package yet).
+- Next step: Next-up item 1 (phone test), then item 2 (mara-sync Android package; ADR 0007).
+- Pointers: `app/src/sync/panel.ts` (`showChangePassword`, `showNewRecoveryCode`, `showRecover`), `app/src-tauri/src/sync.rs` (new commands at the end).
+- KB: added `tauri-2-apps.md` "Drive the real Linux webview without WebDriver" (Arch has no WebKitWebDriver; WebKit's `Runtime.evaluate` ignores `awaitPromise`).
+- Gotchas: `render()` runs on every sync status event; forms must set `subview` or they're wiped. After a password change, other devices show "wrong username or password" until reconnected (by design).
 ### 2026-11-26 (page size + fit): Claude Code / claude-opus-5-5
 
 - Did (build: mara): plan 0007 steps 1–6, ADR 0012. `meta.page` per note; clamping of move/resize/rotate/create/paste/ink/pan; dimming of items left outside; Fit button + `F`; fit on open on phones. Commit `e982c93`.
