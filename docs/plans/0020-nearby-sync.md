@@ -191,3 +191,10 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   an mDNS sighting before pairing was dropped, so the host had no address to call; all
   sightings are now kept in memory (members' saved). Creating a note doesn't nudge (the
   first edit does), same as server sync.
+- 2026-12-06: step 5, UI part done (`app/src/sync/panel.ts`): the Sync panel has a
+  "Nearby devices" section (devices with a dot, last sync, remove ×; Pair a device shows
+  the code with a countdown and this device's address; Enter a code, with an address
+  field under "Not found?"; rename this device) above a "Server" section (the connect
+  form moved to its own view). Problems other than "not reachable" are shown under the
+  device row. Checked in the real webview (inspector pictures). Tray option still to do:
+  it needs Tauri's `tray-icon` feature (ask first).

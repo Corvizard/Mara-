@@ -112,3 +112,81 @@
   color: #e5484d;
   font-size: 12px;
 }
+
+/* Nearby devices (plan 0020). */
+#sync-panel .sync-server {
+  margin-top: 14px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+#sync-panel .sync-hint {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#sync-panel .sync-devices {
+  margin: 4px 0 8px;
+  padding: 0;
+  list-style: none;
+}
+
+#sync-panel .sync-devices li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 0;
+}
+
+#sync-panel .sync-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--line);
+}
+
+#sync-panel .sync-dot.sync-on {
+  background: #30a46c;
+}
+
+#sync-panel .sync-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#sync-panel .sync-when {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#sync-panel .sync-devices .sync-msg {
+  flex-basis: 100%;
+  padding-left: 14px;
+}
+
+#sync-panel .sync-remove {
+  padding: 0 4px;
+  color: var(--muted);
+}
+
+#sync-panel .sync-pair-code {
+  font-size: 28px;
+  letter-spacing: 0.3em;
+}
+
+#sync-panel .sync-code-input {
+  font-family: ui-monospace, monospace;
+  font-size: 18px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+#sync-panel summary {
+  color: var(--accent);
+  font-size: 12px;
+  cursor: pointer;
+}

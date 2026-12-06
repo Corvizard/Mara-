@@ -1,8 +1,9 @@
 // mara-sync only (loaded behind VITE_MARA_SYNC; never in the mara bundle). Marker for
 // the boundary check: mara-sync-ui
 //
-// A "Sync" button in the header opens a small panel: connect to a server, see status,
-// sync now, disconnect. Edits from other devices arrive as events and are applied live.
+// A "Sync" button in the header opens a small panel with two ways to sync (plan 0020):
+// nearby devices (paired by code, same network, no server) and a server (connect, status,
+// sync now, disconnect). Edits from other devices arrive as events and are applied live.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { dismissable } from "../dom";
@@ -19,8 +20,30 @@ interface Status {
   syncing: boolean;
 }
 
+interface Device {
+  key: string;
+  name: string;
+  online: boolean;
+  last_sync: number | null;
+  error: string | null;
+}
+
+interface Nearby {
+  allowed: boolean;
+  name: string;
+  code: string | null;
+  code_left: number;
+  devices: Device[];
+  address: string | null;
+  error: string | null;
+}
+
 let hooks: AppHooks;
 let status: Status | null = null;
+let nearby: Nearby | null = null;
+/** Set while a pairing code is shown; ticks its countdown. */
+let pairingShown = false;
+let ticker = 0;
 /** Set while a form or a recovery code is shown: status updates then leave the panel
  *  alone, so they never wipe what the user is typing or reading. */
 let subview = false;
@@ -51,13 +74,22 @@ export function initSync(h: AppHooks): void {
   void listen("mara-notes-changed", () => void hooks.refreshNotes());
   void listen<string>("mara-note-deleted", (e) => void hooks.noteDeleted(e.payload));
   void listen("mara-sync-status", () => void refresh());
+  void listen("mara-nearby-status", () => void refreshNearby());
   window.addEventListener("focus", () => void invoke("sync_now"));
   void refresh();
 }
 
 async function refresh(): Promise<void> {
   status = await invoke<Status>("sync_status");
+  if (!nearby) nearby = await invoke<Nearby>("nearby_status").catch(() => null);
   render();
+}
+
+async function refreshNearby(): Promise<void> {
+  nearby = await invoke<Nearby>("nearby_status").catch(() => null);
+  // Paired (the code is used up), or it ran out.
+  if (pairingShown && !nearby?.code) back();
+  else render();
 }
 
 function timeAgo(secs: number): string {
@@ -97,63 +129,150 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 
 function render(): void {
   const s = status;
-  const state = !s?.configured ? "off" : s.last_error ? "error" : s.syncing ? "busy" : "ok";
+  const paired = (nearby?.devices.length ?? 0) > 0;
+  const state = !s?.configured ? (paired ? "ok" : "off") : s.last_error ? "error" : s.syncing ? "busy" : "ok";
   button.className = `sync-${state}`;
   button.textContent = state === "off" ? "Sync" : state === "error" ? "Sync ⚠" : "Synced";
   button.title = s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync");
   if (panel.hidden || !s || subview) return;
+  panel.replaceChildren(...nearbySection(), ...serverSection(s));
+}
 
-  if (!s.configured) {
-    const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
-    const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
-    const pass = el("input", { type: "password", placeholder: "password", autocomplete: "current-password", required: true });
-    const encrypt = el("input", { type: "checkbox", checked: true });
-    const msg = el("p", { className: "sync-msg" });
-    const connect = el("button", { type: "submit", textContent: "Connect" });
-    let warned = false;
-    const form = el(
-      "form",
-      {},
-      el("label", {}, "Server", url),
-      el("label", {}, "Username", user),
-      el("label", {}, "Password", pass),
-      el(
-        "label",
-        { className: "sync-encrypt", title: "The server stores only encrypted data it can't read. Applies when the account is new; an existing account keeps its setting." },
-        encrypt,
-        " Encrypt my notes (recommended)",
-      ),
-      connect,
-      msg,
+/* ------------------------------------------------------------- nearby --- */
+
+function nearbySection(): HTMLElement[] {
+  const n = nearby;
+  if (!n) return [];
+  const rows = n.devices.map((d) => {
+    // Being away is normal; anything else (refused, removed) needs the user, so say what.
+    const away = d.error?.startsWith("not reachable") ?? false;
+    const line = d.error && !d.online ? (away ? "Not reachable" : "Problem") : d.last_sync ? `Synced ${timeAgo(d.last_sync)}` : "Waiting…";
+    const remove = el("button", { type: "button", className: "sync-remove", textContent: "×", title: `Remove ${d.name}` });
+    remove.addEventListener("click", () => confirmRemove(d));
+    return el(
+      "li",
+      { title: d.error ?? "" },
+      el("span", { className: d.online ? "sync-dot sync-on" : "sync-dot" }),
+      el("span", { className: "sync-name", textContent: d.name }),
+      el("span", { className: "sync-when", textContent: line }),
+      remove,
+      d.error && !d.online && !away ? el("span", { className: "sync-msg", textContent: d.error }) : "",
     );
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      if (insecure(url.value) && !warned) {
-        warned = true;
-        msg.textContent = "This address isn't encrypted (http://). Your login could be read on the way. Use https://, or press Connect again to continue anyway.";
-        return;
-      }
-      connect.disabled = true;
-      msg.textContent = "Connecting…";
-      try {
-        status = await invoke<Status>("sync_connect", {
-          url: url.value,
-          user: user.value,
-          password: pass.value,
-          encrypt: encrypt.checked,
-        });
-        render();
-      } catch (err) {
-        msg.textContent = String(err);
-        connect.disabled = false;
-      }
-    });
-    const forgot = el("button", { type: "button", className: "sync-link", textContent: "Forgot password?" });
-    forgot.addEventListener("click", () => showRecover(url.value, user.value));
-    panel.replaceChildren(el("h3", { textContent: "Sync your notes" }), form, forgot);
+  });
+  const pair = el("button", { type: "button", textContent: "Pair a device" });
+  pair.addEventListener("click", () => void showPairing());
+  const join = el("button", { type: "button", textContent: "Enter a code" });
+  join.addEventListener("click", showJoin);
+  const me = el("button", { type: "button", className: "sync-link", textContent: `This device: ${n.name}`, title: "Rename this device" });
+  me.addEventListener("click", showRename);
+  const out: HTMLElement[] = [el("h3", { textContent: "Nearby devices" })];
+  out.push(
+    rows.length
+      ? el("ul", { className: "sync-devices" }, ...rows)
+      : el("p", { className: "sync-hint", textContent: "Pair your devices to sync them directly on the same network, no server needed." }),
+  );
+  if (!n.allowed) out.push(el("p", { className: "sync-msg", textContent: "Mara Sync may not use your home network yet: you'll be asked when you pair." }));
+  out.push(el("div", { className: "sync-actions" }, pair, join), me);
+  return out;
+}
+
+async function showPairing(): Promise<void> {
+  subview = true;
+  try {
+    nearby = await invoke<Nearby>("nearby_pair_start");
+  } catch (err) {
+    subview = false;
+    render();
+    panel.append(el("p", { className: "sync-msg", textContent: String(err) }));
     return;
   }
+  pairingShown = true;
+  const until = Date.now() + nearby.code_left * 1000;
+  const left = el("p", { className: "sync-hint" });
+  const tick = () => {
+    const secs = Math.max(0, Math.round((until - Date.now()) / 1000));
+    left.textContent = `Works once, for ${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")}.`;
+    if (secs === 0) back();
+  };
+  tick();
+  ticker = window.setInterval(tick, 1000);
+  const cancel = backButton();
+  cancel.addEventListener("click", () => void invoke("nearby_pair_stop"));
+  panel.replaceChildren(
+    el("h3", { textContent: "Pair a device" }),
+    el("p", { textContent: "On the other device, open Sync, choose Enter a code, and type:" }),
+    el("p", { className: "sync-code sync-pair-code", textContent: nearby.code ?? "" }),
+    left,
+  );
+  if (nearby.address) panel.append(el("p", { className: "sync-hint", textContent: `If it doesn't find this device, enter this address there too: ${nearby.address}` }));
+  panel.append(el("div", { className: "sync-actions" }, cancel));
+}
 
+function showJoin(): void {
+  subview = true;
+  const code = el("input", { className: "sync-code-input", placeholder: "K7QM", autocomplete: "off", spellcheck: false, required: true, maxLength: 9 });
+  const address = el("input", { placeholder: "found automatically", autocomplete: "off", spellcheck: false });
+  const msg = el("p", { className: "sync-msg" });
+  const go = el("button", { type: "submit", textContent: "Pair" });
+  const more = el("details", {}, el("summary", { textContent: "Not found?" }), el("label", {}, "Other device's address", address));
+  const form = el("form", {}, el("label", {}, "Code shown on the other device", code), more, el("div", { className: "sync-actions" }, go, backButton()), msg);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    go.disabled = true;
+    msg.textContent = "Looking for the device…";
+    try {
+      nearby = await invoke<Nearby>("nearby_join", { code: code.value, address: address.value || null });
+      back();
+    } catch (err) {
+      msg.textContent = String(err);
+      if (/found/.test(String(err))) more.open = true;
+      go.disabled = false;
+    }
+  });
+  panel.replaceChildren(el("h3", { textContent: "Enter a code" }), form);
+  code.focus();
+}
+
+function showRename(): void {
+  subview = true;
+  const name = el("input", { value: nearby?.name ?? "", required: true, maxLength: 64 });
+  const save = el("button", { type: "submit", textContent: "Save" });
+  const form = el("form", {}, el("label", {}, "This device's name, as your other devices show it", name), el("div", { className: "sync-actions" }, save, backButton()));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    nearby = await invoke<Nearby>("nearby_rename", { name: name.value });
+    back();
+  });
+  panel.replaceChildren(el("h3", { textContent: "Rename this device" }), form);
+  name.select();
+}
+
+function confirmRemove(d: Device): void {
+  subview = true;
+  const remove = el("button", { type: "button", textContent: "Remove" });
+  remove.addEventListener("click", async () => {
+    nearby = await invoke<Nearby>("nearby_remove", { key: d.key });
+    back();
+  });
+  panel.replaceChildren(
+    el("h3", { textContent: `Remove ${d.name}?` }),
+    el("p", { textContent: "Your devices stop syncing with it; its notes stay on it. To sync it again, pair it again." }),
+    el("div", { className: "sync-actions" }, remove, backButton()),
+  );
+}
+
+/* ------------------------------------------------------------- server --- */
+
+function serverSection(s: Status): HTMLElement[] {
+  if (!s.configured) {
+    const connect = el("button", { type: "button", textContent: "Connect to a server" });
+    connect.addEventListener("click", showConnect);
+    return [
+      el("h3", { className: "sync-server", textContent: "Server" }),
+      el("p", { className: "sync-hint", textContent: "Or sync from anywhere through your own Mara server." }),
+      el("div", { className: "sync-actions" }, connect),
+    ];
+  }
   const line = s.last_error
     ? `Problem: ${s.last_error}`
     : s.syncing
@@ -168,8 +287,8 @@ function render(): void {
     status = await invoke<Status>("sync_disconnect");
     render();
   });
-  panel.replaceChildren(
-    el("h3", { textContent: "Sync" }),
+  return [
+    el("h3", { className: "sync-server", textContent: "Server" }),
     el("p", { textContent: `${s.user} @ ${s.url}` }),
     el("p", {
       className: "sync-mode",
@@ -178,7 +297,58 @@ function render(): void {
     el("p", { className: s.last_error ? "sync-msg" : "", textContent: line }),
     el("div", { className: "sync-actions" }, now, off),
     el("div", { className: "sync-actions" }, ...accountButtons(s)),
+  ];
+}
+
+function showConnect(): void {
+  subview = true;
+  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
+  const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
+  const pass = el("input", { type: "password", placeholder: "password", autocomplete: "current-password", required: true });
+  const encrypt = el("input", { type: "checkbox", checked: true });
+  const msg = el("p", { className: "sync-msg" });
+  const connect = el("button", { type: "submit", textContent: "Connect" });
+  let warned = false;
+  const form = el(
+    "form",
+    {},
+    el("label", {}, "Server", url),
+    el("label", {}, "Username", user),
+    el("label", {}, "Password", pass),
+    el(
+      "label",
+      { className: "sync-encrypt", title: "The server stores only encrypted data it can't read. Applies when the account is new; an existing account keeps its setting." },
+      encrypt,
+      " Encrypt my notes (recommended)",
+    ),
+    connect,
+    msg,
   );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (insecure(url.value) && !warned) {
+      warned = true;
+      msg.textContent = "This address isn't encrypted (http://). Your login could be read on the way. Use https://, or press Connect again to continue anyway.";
+      return;
+    }
+    connect.disabled = true;
+    msg.textContent = "Connecting…";
+    try {
+      status = await invoke<Status>("sync_connect", {
+        url: url.value,
+        user: user.value,
+        password: pass.value,
+        encrypt: encrypt.checked,
+      });
+      back();
+    } catch (err) {
+      msg.textContent = String(err);
+      connect.disabled = false;
+    }
+  });
+  const forgot = el("button", { type: "button", className: "sync-link", textContent: "Forgot password?" });
+  forgot.addEventListener("click", () => showRecover(url.value, user.value));
+  panel.replaceChildren(el("h3", { textContent: "Connect to a server" }), form, forgot, el("div", { className: "sync-actions" }, backButton()));
 }
 
 function accountButtons(s: Status): HTMLButtonElement[] {
@@ -193,6 +363,8 @@ function accountButtons(s: Status): HTMLButtonElement[] {
 /** Leave a sub-view and show the normal panel again. */
 function back(): void {
   subview = false;
+  pairingShown = false;
+  window.clearInterval(ticker);
   void refresh();
 }
 
