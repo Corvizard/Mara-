@@ -13,15 +13,10 @@ mod notes;
 mod sync;
 #[cfg(all(feature = "sync", desktop))]
 mod tray;
-/// No tray on phones (Android keeps syncing through its own service, plan 0020 step 6).
+/// Phones have no tray; a background service does the same job (plan 0020 step 6).
 #[cfg(all(feature = "sync", mobile))]
-mod tray {
-    #[tauri::command]
-    pub fn sync_tray(on: Option<bool>) -> Result<Option<bool>, String> {
-        let _ = on;
-        Ok(None)
-    }
-}
+#[path = "background.rs"]
+mod tray;
 
 use tauri::Manager;
 
@@ -100,7 +95,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         nearby::nearby_rename,
         nearby::nearby_remove,
         nearby::nearby_leave,
-        tray::sync_tray,
+        tray::sync_background,
     ]
 }
 
@@ -152,7 +147,7 @@ pub fn run() {
                 base.join("sync").join("nearby"),
                 base.join("notes"),
             );
-            #[cfg(all(feature = "sync", desktop))]
+            #[cfg(feature = "sync")]
             tray::start(app.handle(), base.join("sync"));
             Ok(())
         })

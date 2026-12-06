@@ -114,7 +114,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 - [x] 5. UI + desktop tray option (`tauri` `tray-icon` feature: ask, it's a dependency
   change): sync panel split into **Nearby devices** (pair, enter code, list with
   online/last synced, unpair) and **Server** (as now). UI tests.
-- [ ] 6. Android plugin (`app/src-tauri/plugins/mara-nearby/`, Kotlin): foreground
+- [x] 6. Android plugin (`app/src-tauri/plugins/mara-nearby/`, Kotlin): foreground
   service (`connectedDevice`), multicast lock, Wi-Fi change → restart discovery,
   notification permission. Check on the emulator; user checks on the phone.
 - [ ] 7. Docs: ADR 0022 (nearby sync), ARCHITECTURE, `SYNC-TEST.md` gets a Nearby part,
@@ -217,3 +217,17 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
   on it. Plan: reuse `sync_tray` on Android as "Keep syncing in the background" (service
   on/off, POST_NOTIFICATIONS asked when turned on); mdns-sd watches interface changes
   itself, so no Kotlin network callback unless the emulator check shows otherwise.
+- 2026-12-06: step 6 done. `plugins/nearby/android/.../SyncService.kt` (foreground service,
+  `connectedDevice`, low-importance notification, not sticky) and `NearbyPlugin.kt`
+  (`setBackground` command asking for notifications first; multicast lock held from plugin
+  load). Rust: `app/src-tauri/src/background.rs` (Android twin of `tray.rs`; option file
+  `sync/background`; restarts the service at app start), one command `sync_background`
+  for both (renamed from `sync_tray`); the panel's switch reads "Keep syncing in the
+  background" on Android. No Kotlin Wi-Fi callback: mdns-sd follows interface changes and
+  the loop retries every 15 s. Timer rule changed: the higher key also calls unless the
+  lower one synced with it in the last 30 s (one side may be unreachable: NAT, firewall;
+  found with the emulator, which the PC can't reach). Checked on the API 37 emulator:
+  notification question shown, service foreground with type 0x10, paired with a desktop
+  instance by address (`10.0.2.2:8790`); a note made on the PC arrived while the launcher
+  was on top; with the option off a control note did not (app frozen). KB:
+  `android-apps.md` "connectedDevice foreground service".

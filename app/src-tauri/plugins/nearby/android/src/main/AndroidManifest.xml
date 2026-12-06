@@ -3,4 +3,18 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Android 17+: reach a sync server or devices on the home network (plan 0020). -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+    <!-- Nearby sync: Android drops mDNS (multicast) packets unless an app holds this lock.
+         Also what makes the connectedDevice service below allowed (Android 14+). -->
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
+    <!-- "Keep syncing in the background": a foreground service with its notification. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application>
+        <service
+            android:name="org.mara.nearby.SyncService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+    </application>
 </manifest>

@@ -53,3 +53,22 @@ pub fn local_network<R: Runtime, M: Manager<R>>(app: &M, ask: bool) -> bool {
         true
     }
 }
+
+/// Start or stop "Keep syncing in the background" (Android's foreground service; asks for
+/// notifications first). Blocks while asking: call it off the main thread. No-op elsewhere.
+pub fn set_background<R: Runtime, M: Manager<R>>(app: &M, on: bool) -> Result<(), String> {
+    #[cfg(target_os = "android")]
+    {
+        let Some(n) = app.try_state::<Nearby<R>>() else {
+            return Err("background sync isn't available".into());
+        };
+        n.0.run_mobile_plugin::<serde_json::Value>("setBackground", serde_json::json!({ "on": on }))
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, on);
+        Ok(())
+    }
+}

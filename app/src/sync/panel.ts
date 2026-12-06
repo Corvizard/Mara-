@@ -41,7 +41,7 @@ interface Nearby {
 let hooks: AppHooks;
 let status: Status | null = null;
 let nearby: Nearby | null = null;
-/** Keep syncing in the tray when the window closes; null where there's no tray (phones). */
+/** Keep syncing in the tray when the window closes (desktop) or in the background (Android). */
 let tray: boolean | null = null;
 /** Set while a pairing code is shown; ticks its countdown. */
 let pairingShown = false;
@@ -85,7 +85,7 @@ async function refresh(): Promise<void> {
   status = await invoke<Status>("sync_status");
   if (!nearby) {
     nearby = await invoke<Nearby>("nearby_status").catch(() => null);
-    tray = await invoke<boolean | null>("sync_tray", { on: null }).catch(() => null);
+    tray = await invoke<boolean | null>("sync_background", { on: null }).catch(() => null);
   }
   render();
 }
@@ -145,18 +145,21 @@ function render(): void {
 
 function trayOption(): HTMLElement[] {
   if (tray === null) return [];
+  const phone = /Android/i.test(navigator.userAgent);
   const box = el("input", { type: "checkbox", checked: tray });
   const msg = el("p", { className: "sync-msg" });
   box.addEventListener("change", async () => {
     try {
-      tray = await invoke<boolean | null>("sync_tray", { on: box.checked });
+      tray = await invoke<boolean | null>("sync_background", { on: box.checked });
     } catch (err) {
       box.checked = false;
       msg.textContent = String(err);
     }
   });
   return [
-    el("label", { className: "sync-encrypt sync-tray", title: "Closing the window hides it; Mara Sync keeps syncing until you choose Quit in the tray." }, box, " Keep syncing in the tray when closed"),
+    phone
+      ? el("label", { className: "sync-encrypt sync-tray", title: "Android shows a notification while it runs." }, box, " Keep syncing in the background")
+      : el("label", { className: "sync-encrypt sync-tray", title: "Closing the window hides it; Mara Sync keeps syncing until you choose Quit in the tray." }, box, " Keep syncing in the tray when closed"),
     msg,
   ];
 }

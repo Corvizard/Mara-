@@ -6,8 +6,8 @@
 //!   pairing code) and finds the others. Addresses that worked are remembered, for networks
 //!   that block multicast.
 //! - A loop syncs with every member it can reach: soon after a local edit, when one turns
-//!   up, and every 15 s. On the timer only the device with the lower key starts, so two
-//!   devices don't keep calling each other at the same moment.
+//!   up, and every 15 s. On the timer the device with the higher key waits while the other
+//!   keeps calling it, so two devices don't keep calling each other at the same moment.
 //! - Every exchange holds `sync::NOTES_LOCK`, like the server pass. An incoming exchange
 //!   waits for it only briefly, then lets the other device retry, so two devices syncing
 //!   with each other at once can't block each other.
@@ -392,16 +392,14 @@ impl Runtime {
             }
             let me = self.me();
             for (key, _) in self.others() {
-                // On the timer, only the lower key calls; after an edit, this device does.
-                if !edited
-                    && key < me
-                    && self
-                        .seen
-                        .lock()
-                        .unwrap()
-                        .get(&key)
-                        .is_some_and(|s| s.online)
-                {
+                // On the timer the lower key calls; the higher one waits, unless that device
+                // hasn't reached it lately (one may be unreachable: NAT, a firewall). After
+                // an edit, this device calls.
+                let recent = |s: &Seen| {
+                    s.last_sync
+                        .is_some_and(|t| now_secs() < t + 2 * INTERVAL.as_secs())
+                };
+                if !edited && key < me && self.seen.lock().unwrap().get(&key).is_some_and(recent) {
                     continue;
                 }
                 let addrs = self

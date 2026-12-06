@@ -110,9 +110,9 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf) {
     }
 }
 
-/// The option's state; `on` changes it first. `None` where there is no tray (Android).
+/// The option's state; `on` changes it first. Android's counterpart: `background.rs`.
 #[tauri::command]
-pub fn sync_tray(app: AppHandle, on: Option<bool>) -> Result<Option<bool>, String> {
+pub fn sync_background(app: AppHandle, on: Option<bool>) -> Result<Option<bool>, String> {
     let tray = app.state::<Tray>();
     if let Some(on) = on {
         tray.set_icon(&app, on)?;
