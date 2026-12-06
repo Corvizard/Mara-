@@ -1606,6 +1606,45 @@ check("phone: tapping outside closes the note list", await isSidebarHidden());
 await settle();
 check("phone: two-finger twist on an item rotates it (90°)", textItem().get("r") === 90, String(textItem().get("r")));
 check("phone: twisting doesn't move the item", (await phone.getAttribute(".item:not(.image)", "style")).includes("rotate(90deg)"));
+check("phone: …or resize it (pinch dead zone)", !textItem().has("size"), String(textItem().get("size")));
+
+// Two fingers on an item that move apart scale it (plan 0019): one undo step.
+const pinchOn = async (selector, k) => {
+  const b = await (await phone.$(selector)).boundingBox();
+  const cx = b.x + b.width / 2;
+  const cy = b.y + b.height / 2;
+  const dir = cx < 200 ? 1 : -1; // the second finger goes where the screen has room
+  await touch("touchStart", [[cx, cy]]);
+  await touch("touchStart", [[cx, cy], [cx + dir * 50, cy]]);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", [[cx, cy], [cx + dir * 50 * (1 + ((k - 1) * i) / 8), cy]]);
+  await touch("touchEnd", []);
+  await settle();
+};
+{
+  const img = () => itemsOf(firstNote()).find((m) => m.get("kind") === "image");
+  const [w0, h0] = [img().get("w"), img().get("h")];
+  await pinchOn(".item.image", 1.5);
+  const [w1, h1] = [img().get("w"), img().get("h")];
+  check(
+    "phone: pinching an image scales it, keeping its proportions",
+    Math.abs(w1 / w0 - 1.5) < 0.05 && Math.abs(w1 / h1 - w0 / h0) < 0.02,
+    `${w0}×${h0} → ${w1}×${h1}`,
+  );
+  await phone.click("#undo");
+  await settle();
+  check("phone: …and one undo restores it", img().get("w") === w0 && img().get("h") === h0, `${img().get("w")}×${img().get("h")}`);
+
+  const tw0 = textItem().get("w");
+  await pinchOn(".item:not(.image)", 2);
+  check(
+    "phone: pinching a text box scales its font size and width together",
+    textItem().get("size") === 32 && Math.abs(textItem().get("w") / tw0 - 2) < 0.05,
+    `size ${textItem().get("size")}, w ${tw0} → ${textItem().get("w")}`,
+  );
+  await phone.click("#undo");
+  await settle();
+  check("phone: …and undo restores it", !textItem().has("size") && textItem().get("w") === tw0);
+}
 
 // Two fingers starting on a drawing twist it (plan 0015).
 {
@@ -1632,6 +1671,19 @@ check("phone: twisting doesn't move the item", (await phone.getAttribute(".item:
   await phone.click("#undo");
   await settle();
   check("phone: …and undo turns it back", JSON.stringify(strokes.get(0)?.points) === p0);
+
+  // Pinching a drawing (a group) scales its points and line width (plan 0019).
+  const w0 = strokes.get(0).width;
+  const dir = ax < 200 ? 1 : -1;
+  await touch("touchStart", [[ax, ay]]);
+  await touch("touchStart", [[ax, ay], [ax + dir * 50, ay]]);
+  for (let i = 1; i <= 8; i++) await touch("touchMove", [[ax, ay], [ax + dir * (50 + 50 * (i / 8)), ay]]);
+  await touch("touchEnd", []);
+  await settle();
+  check("phone: pinching a drawing scales it and its line width", Math.abs(strokes.get(0).width / w0 - 2) < 0.1, `${w0} → ${strokes.get(0).width}`);
+  await phone.click("#undo");
+  await settle();
+  check("phone: …and undo restores it", JSON.stringify(strokes.get(0)?.points) === p0 && strokes.get(0).width === w0);
 }
 
 // Two fingers on empty canvas pan (no zoom when their distance stays the same).

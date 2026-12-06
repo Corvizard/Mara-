@@ -21,7 +21,7 @@ import {
 } from "./ink";
 import { plainMarkdown, toggleTask } from "./markdown";
 import { editingId, showText, startEditing, stopEditing } from "./textbox";
-import { applyStyle, setStyle, styleOf, type TextStyle } from "./textstyle";
+import { applyStyle, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, setStyle, styleOf, type TextStyle } from "./textstyle";
 import { drawArc, snapBend } from "./arc";
 import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -1102,6 +1102,9 @@ export function attachCanvas(n: NoteDoc): void {
 }
 
 /* -------------------------------------------------------------- pointers --- */
+/** Scale from two fingers' distance. Within a small dead zone a twist doesn't resize;
+ *  once past it the scale follows the fingers, within [lo, hi]. */
+type Pinch = { d0: number; k: number; active: boolean; lo: number; hi: number };
 
 type Gesture =
   | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
@@ -1124,9 +1127,12 @@ type Gesture =
       a0: number;
       twist: boolean;
       deg: number;
+      /** Two-finger pinch (plan 0019): start distance, scale and its limits. */
+      pinch: Pinch;
     }
-  /** Two fingers that started on an item: the angle between them turns it. */
-  | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number }
+  /** Two fingers that started on an item: their angle turns it, their distance scales it
+   *  (plan 0019). */
+  | { kind: "twist"; id: string; el: HTMLDivElement; a0: number; r0: number; pinch: Pinch }
   /** Several elements (or a stroke) dragged together (plan 0011). */
   | {
       kind: "group";
@@ -1158,8 +1164,54 @@ function pinchState(): { mid: Point; dist: number; angle: number } {
   };
 }
 
+/** Largest side a pinch may grow an item to, in canvas units. */
+const MAX_SIDE = 10_000;
+/** A pinch smaller than this (5 %) doesn't resize, so a twist alone only turns. */
+const PINCH_DEAD = 0.05;
+
+/** How far an item may be scaled: text between MIN_SIZE and MAX_SIZE, nothing narrower
+ *  than MIN_W or larger than MAX_SIDE. */
+function scaleRange(m: Item, el: HTMLDivElement): [number, number] {
+  const w = el.offsetWidth || 1;
+  const h = el.offsetHeight || 1;
+  if (m.get("kind") === "text") {
+    const size = styleOf(m).size ?? DEFAULT_SIZE;
+    return [Math.max(MIN_SIZE / size, MIN_W / w), Math.min(MAX_SIZE / size, MAX_SIDE / w)];
+  }
+  return [MIN_W / Math.min(w, h), MAX_SIDE / Math.max(w, h)];
+}
+
+function startPinch(lo: number, hi: number): Pinch {
+  return { d0: pinchState().dist, k: 1, active: false, lo: Math.min(lo, 1), hi: Math.max(hi, 1) };
+}
+
+/** The pinch's scale for the fingers' current distance. */
+function pinchScale(p: Pinch): number {
+  const raw = pinchState().dist / p.d0;
+  if (!p.active && Math.abs(raw - 1) < PINCH_DEAD) return 1;
+  p.active = true;
+  p.k = Math.min(p.hi, Math.max(p.lo, raw));
+  return p.k;
+}
+
+/** Scale an item by `k` (plan 0019), keeping its centre at (cx, cy): media keep their
+ *  proportions, text scales its width and font size together so lines break the same.
+ *  `w`, `h` are its drawn size. Call inside the caller's transaction. */
+function scaleItem(m: Item, k: number, cx: number, cy: number, w: number, h: number): void {
+  if (m.get("kind") === "text") {
+    const size = styleOf(m).size ?? DEFAULT_SIZE;
+    const next = Math.min(MAX_SIZE, Math.max(MIN_SIZE, Math.round(size * k)));
+    k = next / size; // the size is whole: the width follows it exactly
+    setStyle(m, { size: next });
+  } else m.set("h", Math.round((m.get("h") as number) * k));
+  m.set("w", Math.max(MIN_W, Math.round((m.get("w") as number) * k)));
+  const at = clampItem(cx - (w * k) / 2, cy - (h * k) / 2, w * k, h * k, rotationOf(m));
+  m.set("x", Math.round(at.x));
+  m.set("y", Math.round(at.y));
+}
+
 /** Start turning the selection: from the pointer's angle around its centre (handle), or
- *  from the two fingers' angle (twist). */
+ *  from the two fingers' angle (twist), which also scales it. */
 function startTurn(at: Point | null): Gesture | null {
   const b = selectionBounds();
   if (!b || !note) return null;
@@ -1177,7 +1229,16 @@ function startTurn(at: Point | null): Gesture | null {
   const r = selBox.getBoundingClientRect();
   const scr = { x: r.left + r.width / 2, y: r.top + r.height / 2 };
   const a0 = at ? Math.atan2(at.y - scr.y, at.x - scr.x) : pinchState().angle;
-  return { kind: "turn", parts, strokes, pivot: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, scr, a0, twist: !at, deg: 0 };
+  // The whole group scales by one factor, so its limits are the tightest of its items'.
+  let lo = 0.1;
+  let hi = 10;
+  for (const p of parts) {
+    const [l, h] = scaleRange(n.items.get(p.id)!, p.el);
+    lo = Math.max(lo, l);
+    hi = Math.min(hi, h);
+  }
+  const pinch = at || lo > hi ? { d0: 1, k: 1, active: false, lo: 1, hi: 1 } : startPinch(lo, hi);
+  return { kind: "turn", parts, strokes, pivot: { x: b.x + b.w / 2, y: b.y + b.h / 2 }, scr, a0, twist: !at, deg: 0, pinch };
 }
 
 /** Where a point at (x, y) lands when turned `deg` degrees around `c`. */
@@ -1188,18 +1249,29 @@ function turned(x: number, y: number, c: Point, deg: number): Point {
   return { x: c.x + dx * Math.cos(a) - dy * Math.sin(a), y: c.y + dx * Math.sin(a) + dy * Math.cos(a) };
 }
 
-/** Show the selection turned (nothing saved until the gesture ends). */
+/** Where a point at (x, y) lands when turned `deg` degrees and scaled by `k` around `c`. */
+function turnedScaled(x: number, y: number, c: Point, deg: number, k: number): Point {
+  const t = turned(x, y, c, deg);
+  return { x: c.x + (t.x - c.x) * k, y: c.y + (t.y - c.y) * k };
+}
+
+/** Show the selection turned and scaled (nothing saved until the gesture ends). */
 function previewTurn(g: Extract<Gesture, { kind: "turn" }>, deg: number): void {
   g.deg = deg;
+  const k = g.pinch.k;
   for (const p of g.parts) {
-    const c = turned(p.cx, p.cy, g.pivot, deg);
+    const c = turnedScaled(p.cx, p.cy, g.pivot, deg, k);
     p.el.style.left = `${c.x - p.w / 2}px`;
     p.el.style.top = `${c.y - p.h / 2}px`;
-    const r = p.r0 + deg;
-    p.el.style.transform = r % 360 ? `rotate(${r}deg)` : "";
+    p.el.style.transform = transformOf(p.r0 + deg, k);
   }
-  previewRotateStrokes(g.strokes, deg, g.pivot);
-  selBox.style.transform = deg ? `rotate(${deg}deg)` : "";
+  previewRotateStrokes(g.strokes, deg, g.pivot, k);
+  selBox.style.transform = transformOf(deg, k);
+}
+
+/** CSS transform for a preview turned `r` degrees and scaled by `k`. */
+function transformOf(r: number, k: number): string {
+  return [r % 360 ? `rotate(${r}deg)` : "", k !== 1 ? `scale(${k})` : ""].join(" ").trim();
 }
 
 function endGesture(cancelled: boolean): void {
@@ -1257,25 +1329,53 @@ function endGesture(cancelled: boolean): void {
   if (g.kind === "turn") {
     previewRotateStrokes(g.strokes, 0, g.pivot);
     selBox.style.transform = "";
-    if (!cancelled && g.deg) {
+    const k = g.pinch.k;
+    if (!cancelled && (g.deg || k !== 1)) {
       // One transaction: one saved update and one undo step for everything turned.
       n.doc.transact(() => {
         for (const p of g.parts) {
           const m = n.items.get(p.id);
           if (!m) continue;
-          const c = turned(p.cx, p.cy, g.pivot, g.deg);
-          m.set("x", Math.round(c.x - p.w / 2));
-          m.set("y", Math.round(c.y - p.h / 2));
+          const c = turnedScaled(p.cx, p.cy, g.pivot, g.deg, k);
           m.set("r", snapAngle(p.r0 + g.deg));
+          if (k !== 1) scaleItem(m, k, c.x, c.y, p.w, p.h);
+          else {
+            m.set("x", Math.round(c.x - p.w / 2));
+            m.set("y", Math.round(c.y - p.h / 2));
+          }
         }
-        rotateStrokes(g.strokes, g.deg, g.pivot);
+        rotateStrokes(g.strokes, g.deg, g.pivot, k);
       });
       n.endStep();
     }
     render(); // back to the stored positions if nothing changed
     showSelection();
   }
-  if (g.kind === "rotate" || g.kind === "twist") {
+  if (g.kind === "twist") {
+    const m = n.items.get(g.id);
+    const r = parseFloat(g.el.dataset.r ?? "");
+    delete g.el.dataset.r;
+    const k = g.pinch.k;
+    if (m && !cancelled && ((!Number.isNaN(r) && r !== rotationOf(m)) || k !== 1)) {
+      const w = g.el.offsetWidth;
+      const h = g.el.offsetHeight;
+      const cx = (m.get("x") as number) + w / 2;
+      const cy = (m.get("y") as number) + h / 2;
+      n.doc.transact(() => {
+        if (!Number.isNaN(r)) m.set("r", r);
+        if (k !== 1) scaleItem(m, k, cx, cy, w, h);
+        else {
+          const at = clampEl(g.el, m.get("x") as number, m.get("y") as number, rotationOf(m));
+          m.set("x", Math.round(at.x));
+          m.set("y", Math.round(at.y));
+        }
+      });
+      n.endStep();
+    }
+    if (m) position(g.el, m);
+    if (m) drawBend(g.id, g.el, m);
+  }
+  if (g.kind === "rotate") {
     const m = n.items.get(g.id);
     const r = parseFloat(g.el.dataset.r ?? "");
     if (m && !cancelled && !Number.isNaN(r) && r !== rotationOf(m)) {
@@ -1327,7 +1427,8 @@ surface.addEventListener("pointerdown", (e) => {
       // Two fingers that started on an item rotate it (the move is undone).
       const m = note.items.get(first.id);
       if (m) position(first.el, m);
-      gesture = { kind: "twist", id: first.id, el: first.el, a0: pinchState().angle, r0: rotationOf(m) };
+      const [lo, hi] = m ? scaleRange(m, first.el) : [1, 1];
+      gesture = { kind: "twist", id: first.id, el: first.el, a0: pinchState().angle, r0: rotationOf(m), pinch: startPinch(lo, hi) };
       dragging.add(first.id);
       return;
     }
@@ -1479,11 +1580,12 @@ surface.addEventListener("pointermove", (e) => {
     if (pointers.size < 2) return;
     const r = snapAngle(g.r0 + deg(pinchState().angle - g.a0));
     g.el.dataset.r = String(r);
-    g.el.style.transform = `rotate(${r}deg)`;
+    g.el.style.transform = transformOf(r, pinchScale(g.pinch));
     return;
   }
   if (g.kind === "turn") {
     if (g.twist && pointers.size < 2) return;
+    if (g.twist) pinchScale(g.pinch);
     const a = g.twist ? pinchState().angle : Math.atan2(e.clientY - g.scr.y, e.clientX - g.scr.x);
     previewTurn(g, snapAngle(deg(a - g.a0), !g.twist && e.shiftKey ? 15 : 0));
     return;

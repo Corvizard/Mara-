@@ -206,21 +206,23 @@ export function shiftStrokes(ids: Set<string>, dx: number, dy: number): void {
   }
 }
 
-/** Show strokes turned `deg` degrees around `c` while a selection is rotated (nothing saved). */
-export function previewRotateStrokes(ids: Iterable<string>, deg: number, c: Point): void {
+/** Show strokes turned `deg` degrees and scaled by `k` around `c` while a selection is
+ *  rotated or pinched (nothing saved). */
+export function previewRotateStrokes(ids: Iterable<string>, deg: number, c: Point, k = 1): void {
+  const t = deg || k !== 1 ? `translate(${c.x} ${c.y}) rotate(${deg}) scale(${k}) translate(${-c.x} ${-c.y})` : "";
   for (const id of ids) {
     const p = pathOf(id);
-    if (p) p.setAttribute("transform", deg ? `rotate(${deg} ${c.x} ${c.y})` : "");
+    if (p) p.setAttribute("transform", t);
   }
 }
 
-/** Turn strokes `deg` degrees around `c` in the document (plan 0015). Call inside the
- *  caller's transaction. */
-export function rotateStrokes(ids: Set<string>, deg: number, c: Point): void {
-  if (!note || !ids.size || !deg) return;
+/** Turn strokes `deg` degrees and scale them by `k` around `c` in the document (plans
+ *  0015, 0019); widths scale too. Call inside the caller's transaction. */
+export function rotateStrokes(ids: Set<string>, deg: number, c: Point, k = 1): void {
+  if (!note || !ids.size || (!deg && k === 1)) return;
   const a = (deg * Math.PI) / 180;
-  const cos = Math.cos(a);
-  const sin = Math.sin(a);
+  const cos = Math.cos(a) * k;
+  const sin = Math.sin(a) * k;
   const arr = note.strokes;
   const list = arr.toArray();
   for (let i = list.length - 1; i >= 0; i--) {
@@ -233,7 +235,7 @@ export function rotateStrokes(ids: Set<string>, deg: number, c: Point): void {
       points.push(round(c.x + x * cos - y * sin), round(c.y + x * sin + y * cos));
     }
     arr.delete(i, 1);
-    arr.insert(i, [{ ...s, points }]);
+    arr.insert(i, [{ ...s, points, width: Math.max(0.5, round(s.width * k)) }]);
   }
 }
 
