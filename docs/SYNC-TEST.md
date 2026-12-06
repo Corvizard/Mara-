@@ -50,6 +50,8 @@ shows it). If the phone can't open it, a firewall is blocking port 8787 on this 
 
 1. Download the Mara Sync APK on the phone and install it (allow "install unknown apps").
 2. Open it → **Sync** → the same address, username and password → **Connect**.
+   On Android 17, allow **Nearby devices** when asked: without it the phone can't reach
+   a server on your network.
    The first device's notes should appear within a few seconds.
 
 ## 4. What to try

@@ -119,6 +119,16 @@ Close the on-screen keyboard (Escape) before tapping elsewhere, or taps land on 
 
 - **Microphone:** both packages declare `RECORD_AUDIO` (patched in by `scripts/android-variant.sh`); Android asks at the first recording. On the emulator grant it with `adb shell pm grant org.mara.sync android.permission.RECORD_AUDIO` (with `-no-audio` it records silence).
 
+- **Local network (Android 17, target SDK 37):** without `ACCESS_LOCAL_NETWORK` granted,
+  connections to the home network time out silently (60 s, "timeout: global"). Mara Sync
+  declares it through its plugin `app/src-tauri/plugins/nearby` (merged into the sync APK
+  only) and asks before connecting to a private, link-local or `.local` server and when
+  the sync loop starts (`sync.rs` `is_local_server`, `allow_network`); "Sync now" asks
+  again. Android 16 and older: implied, no dialog. The emulator's own network is
+  `10.0.2.x`, so test with `http://10.0.2.2:<port>`: the host's LAN address
+  (`192.168.…`) is beyond the emulator's NAT and isn't "local" to it. AVD `mara_a17`
+  (API 37, `system-images;android-37.0;default;x86_64`) exists for this.
+
 - **Picked files are readable once:** Android grants short-lived access to a photo from the
   picker, so read its bytes once and work from those (`canvas.ts::addImages`).
 - **IPC differs from desktop:** Android always uses Tauri's `postMessage` IPC, so byte

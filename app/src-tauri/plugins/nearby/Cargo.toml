@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-mara-nearby"
+description = "Mara Sync's Android side of nearby sync: the local-network permission (plan 0020)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+links = "tauri-plugin-mara-nearby"
+
+[dependencies]
+serde_json = "1.0.154"
+tauri = { version = "2.12.7", features = [] }
+
+[build-dependencies]
+tauri-plugin = { version = "2.7.4", features = ["build"] }

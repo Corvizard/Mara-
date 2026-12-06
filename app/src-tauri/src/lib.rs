@@ -85,7 +85,12 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // mara-sync: Android 17's local-network permission, for a home server or nearby
+    // devices (plan 0020).
+    #[cfg(feature = "sync")]
+    let builder = builder.plugin(tauri_plugin_mara_nearby::init());
+    builder
         // Links open in the system browser; local files are picked by path (plan 0016).
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())

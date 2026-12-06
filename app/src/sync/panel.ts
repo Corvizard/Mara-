@@ -162,7 +162,7 @@ function render(): void {
         ? `Synced ${timeAgo(s.last_sync)}`
         : "Waiting for first sync…";
   const now = el("button", { type: "button", textContent: "Sync now" });
-  now.addEventListener("click", () => void invoke("sync_now"));
+  now.addEventListener("click", () => void invoke("sync_now", { ask: true }));
   const off = el("button", { type: "button", textContent: "Disconnect" });
   off.addEventListener("click", async () => {
     status = await invoke<Status>("sync_disconnect");

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Merged into the mara-sync APK only (the plugin is part of the sync build). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Android 17+: reach a sync server or devices on the home network (plan 0020). -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
+</manifest>

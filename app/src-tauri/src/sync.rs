@@ -4,7 +4,9 @@
 //! (app focus, "Sync now"). The open note goes through the app's state, since the app
 //! owns its file while it's open; other notes are read and written directly.
 
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -64,6 +66,8 @@ struct Shared {
     /// (wake requested, earliest time to run).
     wake: Mutex<(bool, Option<Instant>)>,
     cv: Condvar,
+    /// Ask for the local-network permission on the next pass (at start and on "Sync now").
+    ask_network: AtomicBool,
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
@@ -135,6 +139,7 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
         status: Mutex::new(status),
         wake: Mutex::new((true, None)),
         cv: Condvar::new(),
+        ask_network: AtomicBool::new(true),
     });
     let _ = SHARED.set(shared.clone());
     let app = app.clone();
@@ -196,6 +201,17 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
                 Engine::new(client, local, state_path(&shared.dir, &account), codec),
             ));
         }
+        // Android 17: a server on the home network needs the user's OK (plan 0020).
+        if is_local_server(&account.url)
+            && !tauri_plugin_mara_nearby::local_network(
+                &app,
+                shared.ask_network.swap(false, Ordering::Relaxed),
+            )
+        {
+            set_error(&shared, LOCAL_DENIED);
+            let _ = app.emit("mara-sync-status", ());
+            continue;
+        }
         let (_, eng) = engine.as_mut().unwrap();
         shared.status.lock().unwrap().syncing = true;
         let _ = app.emit("mara-sync-status", ());
@@ -220,6 +236,44 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
         }
         let _ = app.emit("mara-sync-status", ());
     }
+}
+
+const LOCAL_DENIED: &str = "Mara Sync isn't allowed on your home network. Allow \"Nearby devices\" when asked, or in Android's settings (Apps, Mara Sync, Permissions), then try again.";
+
+/// Whether the server is on this network (a private, link-local or `.local` address), where
+/// Android 17 asks the user first. This machine (loopback) is always allowed.
+fn is_local_server(url: &str) -> bool {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+    let host = match authority.strip_prefix('[') {
+        Some(v6) => v6.split(']').next().unwrap_or(""),
+        None => authority.split(':').next().unwrap_or(""),
+    };
+    if host.ends_with(".local") {
+        return true;
+    }
+    let local = |ip: IpAddr| match ip {
+        IpAddr::V4(v4) => v4.is_private() || v4.is_link_local(),
+        IpAddr::V6(v6) => {
+            (v6.segments()[0] & 0xfe00) == 0xfc00 || (v6.segments()[0] & 0xffc0) == 0xfe80
+        }
+    };
+    if let Ok(ip) = host.parse::<IpAddr>() {
+        return local(ip);
+    }
+    // A name: local if it resolves to a local address (a home server's own name).
+    (host, 0)
+        .to_socket_addrs()
+        .is_ok_and(|mut a| a.any(|a| local(a.ip())))
+}
+
+/// Before connecting to `url`: on Android 17, ask for the local network if it's there.
+fn allow_network(app: &AppHandle, url: &str) -> Result<(), String> {
+    if is_local_server(url) && !tauri_plugin_mara_nearby::local_network(app, true) {
+        return Err(LOCAL_DENIED.into());
+    }
+    Ok(())
 }
 
 fn set_error(shared: &Shared, msg: &str) {
@@ -353,6 +407,7 @@ pub fn sync_status() -> Result<Status, String> {
 /// Log in (deriving the key is slow on purpose) and save the account.
 #[tauri::command(async)]
 pub fn sync_connect(
+    app: AppHandle,
     url: String,
     user: String,
     password: String,
@@ -360,6 +415,7 @@ pub fn sync_connect(
 ) -> Result<Status, String> {
     let s = shared()?;
     let url = check_url(&url)?;
+    allow_network(&app, &url)?;
     let user = user.trim().to_lowercase();
     // Logs in and settles the account's mode: an encrypted account stays encrypted; only
     // the first device on an empty account chooses (plan 0006).
@@ -402,7 +458,7 @@ fn use_session(
             ..Default::default()
         };
     }
-    sync_now();
+    sync_now(None);
     sync_status()
 }
 
@@ -433,7 +489,7 @@ pub fn sync_change_password(old_password: String, new_password: String) -> Resul
     })?;
     account.auth = keys::to_hex(&auth.0);
     save_account(&s.dir, &account)?;
-    sync_now();
+    sync_now(None);
     Ok(())
 }
 
@@ -457,6 +513,7 @@ pub fn sync_new_recovery_code() -> Result<String, String> {
 /// Forgot the password: set a new one with the recovery code and connect with it.
 #[tauri::command(async)]
 pub fn sync_recover(
+    app: AppHandle,
     url: String,
     user: String,
     code: String,
@@ -464,6 +521,7 @@ pub fn sync_recover(
 ) -> Result<Status, String> {
     let s = shared()?;
     let url = check_url(&url)?;
+    allow_network(&app, &url)?;
     let user = user.trim().to_lowercase();
     let code = keys::RecoveryCode::parse(&code)
         .ok_or("that isn't a recovery code (32 letters and digits)")?;
@@ -471,9 +529,14 @@ pub fn sync_recover(
     use_session(s, url, user, &session)
 }
 
+/// Sync now. `ask` ("Sync now" pressed, not a focus change): also ask again for the
+/// local network if Android needs it.
 #[tauri::command]
-pub fn sync_now() {
+pub fn sync_now(ask: Option<bool>) {
     if let Some(s) = SHARED.get() {
+        if ask == Some(true) {
+            s.ask_network.store(true, Ordering::Relaxed);
+        }
         let mut w = s.wake.lock().unwrap();
         *w = (true, None);
         s.cv.notify_one();
@@ -487,4 +550,33 @@ pub fn sync_disconnect() -> Result<Status, String> {
     let _ = std::fs::remove_file(account_path(&s.dir));
     *s.status.lock().unwrap() = Status::default();
     sync_status()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_local_server;
+
+    #[test]
+    fn home_network_servers_are_local() {
+        for url in [
+            "http://192.168.0.10:8787",
+            "http://10.0.0.2",
+            "https://172.20.1.1/x",
+            "http://[fd12::1]:8787",
+            "http://[fe80::1]",
+            "http://nas.local:8787",
+            "http://169.254.3.4",
+        ] {
+            assert!(is_local_server(url), "{url}");
+        }
+        for url in [
+            "http://127.0.0.1:8787",
+            "http://[::1]",
+            "https://8.8.8.8",
+            "https://172.32.0.1",
+            "http://100.69.36.80",
+        ] {
+            assert!(!is_local_server(url), "{url}");
+        }
+    }
 }

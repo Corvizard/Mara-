@@ -92,7 +92,7 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 
 ## Steps
 
-- [ ] 1. Android 17 local-network permission for the sync APK (helps server sync too):
+- [x] 1. Android 17 local-network permission for the sync APK (helps server sync too):
   manifest + runtime request before first LAN use (`scripts/android-variant.sh`, sync
   panel). Verify on the Android 17 emulator against `just server-lan`.
 - [ ] 2. Peer exchange protocol over any byte stream, plain, in `crates/mara-sync/src/peer.rs`
@@ -141,3 +141,12 @@ lacks, so nothing is lost and it doesn't matter which edited last (user agreed, 
 - 2026-12-06: approved. User: pairing by typed code (spake2 fine if the license allows
   commercial use), one device group, desktop tray option off by default, **ask before
   each new dependency**. Testing waits until both paradigms are built.
+- 2026-12-06: step 1 done. Confirmed on an Android 17 emulator (AVD `mara_a17`): without
+  the permission, connecting to a server on the device's network times out after 60 s
+  ("timeout: global"). Plugin `app/src-tauri/plugins/nearby` (Kotlin `NearbyPlugin`,
+  ACCESS_LOCAL_NETWORK in its manifest, so only the sync APK has it) + `sync.rs`
+  `is_local_server`/`allow_network`. Checked: dialog on Connect; Don't allow → message at
+  once; Allow → connects; revoked → asks at start; Sync now asks again; Android 16 → no
+  dialog, connects. Gotcha: the host's LAN IP is beyond the emulator's NAT and counts as
+  not local; use `10.0.2.2`. `tauri-plugin` (build) approved by the user (already in the
+  lockfile).
