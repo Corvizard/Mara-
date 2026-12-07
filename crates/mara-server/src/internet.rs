@@ -62,7 +62,7 @@ pub(crate) async fn ask_router(
                     "your router's internet address {public} isn't public: your provider \
                      shares one address among customers (CGNAT), or another router sits in \
                      front of this one. Devices outside your home can't reach this server by \
-                     port forwarding. See SELF_HOSTING.md, \"Other ways to reach your server\"."
+                     port forwarding. See SELF_HOSTING.md, \"When port forwarding can't work\"."
                 );
                 if address.is_none() {
                     router.close().await;

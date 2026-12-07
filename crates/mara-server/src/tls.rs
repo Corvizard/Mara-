@@ -404,7 +404,7 @@ pub fn validation_failed(address: &str, detail: &str) -> String {
          - nothing else on this computer or network answers on that port.\n\
          If your router shows a different internet address, your provider may share one\n\
          address among customers (CGNAT); port forwarding can't work then. See\n\
-         SELF_HOSTING.md, \"Other ways to reach your server\"."
+         SELF_HOSTING.md, \"When port forwarding can't work\"."
     )
 }
 

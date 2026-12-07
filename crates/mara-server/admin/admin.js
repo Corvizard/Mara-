@@ -338,7 +338,7 @@ function internetSection(net) {
       el('div', { class: 'row' }, address,
         action('Start', () => api('/api/internet/start', { address: address.value }), out, 'primary'))),
     el('p', { class: 'hint' },
-      'Can\'t forward ports (some providers share one address among customers)? See "Other ways to reach your server" in SELF_HOSTING.md.'),
+      'Can\'t forward ports (some providers share one address among customers)? See "When port forwarding can\'t work" in SELF_HOSTING.md.'),
     out);
   return box;
 }
