@@ -5,7 +5,8 @@ use std::sync::Arc;
 
 use mara_server::Store;
 use mara_server::config::Signup;
-use mara_sync::client::{self, Error};
+use mara_server::email::Outbox;
+use mara_sync::client::{self, Error, Signed};
 
 const PASSWORD: &str = "correct horse battery";
 
@@ -33,10 +34,16 @@ fn refused<T>(r: Result<T, Error>) -> String {
 fn request_mode_waits_for_approval_then_works_encrypted() {
     let (store, base) = server("request", Signup::Request);
     assert_eq!(
-        client::signup_mode(&base).unwrap().as_deref(),
+        client::signup_mode(&base)
+            .unwrap()
+            .map(|m| m.mode)
+            .as_deref(),
         Some("request")
     );
-    assert!(!client::sign_up(&base, "ann", PASSWORD, None).unwrap());
+    assert_eq!(
+        client::sign_up(&base, "ann", PASSWORD, None, None).unwrap(),
+        Signed::Pending
+    );
     // The right password is told the account waits; a wrong one learns nothing.
     assert_eq!(
         refused(client::connect(&base, "ann", PASSWORD, true)),
@@ -67,58 +74,72 @@ fn request_mode_waits_for_approval_then_works_encrypted() {
 #[test]
 fn open_mode_works_at_once_and_names_are_unique() {
     let (_store, base) = server("open", Signup::Open);
-    assert!(client::sign_up(&base, "bob", PASSWORD, None).unwrap());
+    assert_eq!(
+        client::sign_up(&base, "bob", PASSWORD, None, None).unwrap(),
+        Signed::Active
+    );
     client::connect(&base, "bob", PASSWORD, false).unwrap();
-    assert!(refused(client::sign_up(&base, "bob", PASSWORD, None)).contains("taken"));
+    assert!(refused(client::sign_up(&base, "bob", PASSWORD, None, None)).contains("taken"));
 }
 
 #[test]
 fn invite_mode_needs_a_valid_unused_invite() {
     let (store, base) = server("invite", Signup::Invite);
-    assert!(refused(client::sign_up(&base, "cat", PASSWORD, None)).contains("invite"));
+    assert!(refused(client::sign_up(&base, "cat", PASSWORD, None, None)).contains("invite"));
     assert!(
         refused(client::sign_up(
             &base,
             "cat",
             PASSWORD,
-            Some("AAAA-AAAA-AAAA")
+            Some("AAAA-AAAA-AAAA"),
+            None
         ))
         .contains("invite")
     );
     let code = store.settings.new_invite().unwrap();
-    assert!(client::sign_up(&base, "cat", PASSWORD, Some(&code)).unwrap());
-    assert!(refused(client::sign_up(&base, "dan", PASSWORD, Some(&code))).contains("invite"));
+    assert_eq!(
+        client::sign_up(&base, "cat", PASSWORD, Some(&code), None).unwrap(),
+        Signed::Active
+    );
+    assert!(refused(client::sign_up(&base, "dan", PASSWORD, Some(&code), None)).contains("invite"));
 }
 
 #[test]
 fn a_taken_name_doesnt_use_up_the_invite() {
     let (store, base) = server("invite-taken", Signup::Invite);
     let first = store.settings.new_invite().unwrap();
-    client::sign_up(&base, "eve", PASSWORD, Some(&first)).unwrap();
+    client::sign_up(&base, "eve", PASSWORD, Some(&first), None).unwrap();
     let second = store.settings.new_invite().unwrap();
-    assert!(refused(client::sign_up(&base, "eve", PASSWORD, Some(&second))).contains("taken"));
-    assert!(client::sign_up(&base, "fay", PASSWORD, Some(&second)).unwrap());
+    assert!(
+        refused(client::sign_up(&base, "eve", PASSWORD, Some(&second), None)).contains("taken")
+    );
+    assert_eq!(
+        client::sign_up(&base, "fay", PASSWORD, Some(&second), None).unwrap(),
+        Signed::Active
+    );
 }
 
 #[test]
 fn signups_are_limited_per_address_and_by_account_count() {
     let (store, base) = server("limits", Signup::Open);
     for n in ["u1", "u2", "u3"] {
-        client::sign_up(&base, n, PASSWORD, None).unwrap();
+        client::sign_up(&base, n, PASSWORD, None, None).unwrap();
     }
-    assert!(refused(client::sign_up(&base, "u4", PASSWORD, None)).contains("too many"));
+    assert!(refused(client::sign_up(&base, "u4", PASSWORD, None, None)).contains("too many"));
     // A full server refuses too (checked before the per-address limit runs out here).
     let (store2, base2) = server("full", Signup::Open);
     store2.settings.update(|c| c.max_accounts = 1).unwrap();
-    client::sign_up(&base2, "only", PASSWORD, None).unwrap();
-    assert!(refused(client::sign_up(&base2, "more", PASSWORD, None)).contains("isn't taking"));
+    client::sign_up(&base2, "only", PASSWORD, None, None).unwrap();
+    assert!(
+        refused(client::sign_up(&base2, "more", PASSWORD, None, None)).contains("isn't taking")
+    );
     drop(store);
 }
 
 #[test]
 fn removing_an_account_ends_its_sessions_and_deletes_its_data() {
     let (store, base) = server("remove", Signup::Open);
-    client::sign_up(&base, "gus", PASSWORD, None).unwrap();
+    client::sign_up(&base, "gus", PASSWORD, None, None).unwrap();
     let mut session = client::connect(&base, "gus", PASSWORD, false).unwrap();
     session.client.push("n1", &[b"hello".to_vec()]).unwrap();
     assert!(store.remove_user("gus").unwrap());
@@ -126,4 +147,132 @@ fn removing_an_account_ends_its_sessions_and_deletes_its_data() {
     assert!(matches!(session.client.list(), Err(Error::Unauthorized)));
     assert!(store.accounts().is_empty());
     assert!(store.list("gus").unwrap().is_empty());
+}
+
+/// A server that verifies email addresses, sending into a test outbox.
+fn email_server(name: &str, mode: Signup) -> (Arc<Store>, String, Arc<Outbox>) {
+    let (store, base) = server(name, mode);
+    store
+        .settings
+        .update(|c| c.email_verification = true)
+        .unwrap();
+    let outbox = Arc::new(Outbox::default());
+    *store.mailer.lock().unwrap() = Some(outbox.clone());
+    (store, base, outbox)
+}
+
+/// The 6-digit code in the last mail to `to`.
+fn last_code(outbox: &Outbox, to: &str) -> String {
+    let mails = outbox.0.lock().unwrap();
+    let (_, body) = mails.iter().rev().find(|(t, _)| t == to).expect("a mail");
+    body.split_whitespace()
+        .find(|w| w.len() == 6 && w.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn email_verification_gates_the_account_until_the_code_is_entered() {
+    let (store, base, outbox) = email_server("email", Signup::Open);
+    let mode = client::signup_mode(&base).unwrap().unwrap();
+    assert!(mode.email);
+    assert!(refused(client::sign_up(&base, "hal", PASSWORD, None, None)).contains("email"));
+    assert!(refused(client::sign_up(&base, "hal", PASSWORD, None, Some("nope"))).contains("email"));
+    assert_eq!(
+        client::sign_up(&base, "hal", PASSWORD, None, Some("Hal@Example.com")).unwrap(),
+        Signed::Verify
+    );
+    let code = last_code(&outbox, "hal@example.com");
+    // The code isn't readable from the account file.
+    let file = std::fs::read_to_string(
+        std::env::temp_dir()
+            .join(format!("mara-signup-email-{}", std::process::id()))
+            .join("users/hal.json"),
+    )
+    .unwrap();
+    assert!(!file.contains(&code));
+    assert_eq!(
+        refused(client::connect(&base, "hal", PASSWORD, false)),
+        client::UNVERIFIED
+    );
+    // The code alone isn't enough: the password proves it's the owner.
+    assert!(matches!(
+        client::verify_email(&base, "hal", "wrong password!", &code),
+        Err(Error::Unauthorized)
+    ));
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    assert!(refused(client::verify_email(&base, "hal", PASSWORD, wrong)).contains("wrong code"));
+    assert_eq!(
+        client::verify_email(&base, "hal", PASSWORD, &code).unwrap(),
+        Signed::Active
+    );
+    client::connect(&base, "hal", PASSWORD, false).unwrap();
+    assert_eq!(
+        store.accounts()[0].email.as_deref(),
+        Some("hal@example.com")
+    );
+    // One account per address.
+    assert!(
+        refused(client::sign_up(
+            &base,
+            "ian",
+            PASSWORD,
+            None,
+            Some("HAL@example.com")
+        ))
+        .contains("email")
+    );
+}
+
+#[test]
+fn verified_requests_still_wait_for_approval() {
+    let (store, base, outbox) = email_server("email-request", Signup::Request);
+    client::sign_up(&base, "jo", PASSWORD, None, Some("jo@example.com")).unwrap();
+    let code = last_code(&outbox, "jo@example.com");
+    assert_eq!(
+        client::verify_email(&base, "jo", PASSWORD, &code).unwrap(),
+        Signed::Pending
+    );
+    assert_eq!(
+        refused(client::connect(&base, "jo", PASSWORD, false)),
+        client::PENDING
+    );
+    store.approve("jo").unwrap();
+    client::connect(&base, "jo", PASSWORD, false).unwrap();
+}
+
+#[test]
+fn codes_wear_out_and_new_ones_are_rate_limited() {
+    let (_store, base, outbox) = email_server("email-tries", Signup::Open);
+    client::sign_up(&base, "kim", PASSWORD, None, Some("kim@example.com")).unwrap();
+    let code = last_code(&outbox, "kim@example.com");
+    let wrong = if code == "000000" { "111111" } else { "000000" };
+    for _ in 0..4 {
+        assert!(refused(client::verify_email(&base, "kim", PASSWORD, wrong)).contains("wrong"));
+    }
+    // The fifth wrong try uses the code up: even the right one fails now.
+    assert!(refused(client::verify_email(&base, "kim", PASSWORD, wrong)).contains("new one"));
+    assert!(refused(client::verify_email(&base, "kim", PASSWORD, &code)).contains("new one"));
+    // A new code right away is refused (one per minute).
+    assert!(refused(client::new_code(&base, "kim", PASSWORD)).contains("wait"));
+}
+
+#[test]
+fn without_a_mail_account_email_signups_are_refused() {
+    let (store, base) = server("no-mail", Signup::Open);
+    store
+        .settings
+        .update(|c| c.email_verification = true)
+        .unwrap();
+    assert!(
+        refused(client::sign_up(
+            &base,
+            "lee",
+            PASSWORD,
+            None,
+            Some("lee@example.com")
+        ))
+        .contains("can't send email")
+    );
+    assert!(store.accounts().is_empty());
 }

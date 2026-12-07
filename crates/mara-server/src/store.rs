@@ -42,7 +42,34 @@ struct UserFile {
     /// When the account was made (Unix seconds; 0 for accounts older than this field).
     #[serde(default)]
     created: u64,
+    /// Email address, on servers that verify them (plan 0021 step 3b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    email: Option<String>,
+    /// Present until the address is verified: the account can't log in meanwhile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    verify: Option<Verify>,
 }
+
+/// An emailed code being waited for.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct Verify {
+    /// SHA-256(server secret · user · code), hex: the code can't be read from the file.
+    hash: String,
+    /// Unix seconds.
+    expires: u64,
+    tries: u32,
+    /// Last code sent (Unix seconds) and how many were sent.
+    sent: u64,
+    sends: u32,
+}
+
+/// How long an emailed code works, how many wrong tries it takes, how many codes an
+/// account can ask for, and how long unverified accounts are kept.
+const CODE_TTL: u64 = 15 * 60;
+const CODE_TRIES: u32 = 5;
+const CODE_SENDS: u32 = 5;
+const CODE_RESEND_AFTER: u64 = 60;
+const UNVERIFIED_TTL: u64 = 24 * 3600;
 
 /// An encrypted account's recovery code: `SHA-256(rauth)` and the master key wrapped with
 /// the code's `kek`.
@@ -116,12 +143,30 @@ pub enum LoginRefused {
     Wrong,
     /// Right key; the admin hasn't approved the account yet.
     Pending,
+    /// Right key; the email address isn't verified yet.
+    Unverified,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum VerifyRefused {
+    /// Wrong username or login key.
+    Unauthorized,
+    /// Nothing to verify (already verified, or no such request).
+    NotWaiting,
+    WrongCode,
+    /// Expired, or too many wrong tries: ask for a new code.
+    NewCodeNeeded,
+    /// A new code was asked for too soon, or too many were sent.
+    TooSoon,
+    Io(String),
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum SignupRefused {
     Invalid(&'static str),
     Taken,
+    /// Another account uses this email address.
+    EmailTaken,
     /// The server has as many accounts (or waiting requests) as it takes.
     Full,
     Io(String),
@@ -132,8 +177,22 @@ pub enum SignupRefused {
 pub struct Account {
     pub user: String,
     pub pending: bool,
+    /// Waiting for the emailed code.
+    pub unverified: bool,
+    pub email: Option<String>,
     pub encrypted: bool,
     pub created: u64,
+}
+
+/// A uniformly random 6-digit code.
+fn six_digits() -> String {
+    loop {
+        let n = u32::from_le_bytes(random::<4>());
+        // Reject the top sliver, so every code is equally likely.
+        if n < 4_294_000_000 {
+            return format!("{:06}", n % 1_000_000);
+        }
+    }
 }
 
 fn unix_now() -> u64 {
@@ -245,6 +304,8 @@ pub struct Store {
     logs: Mutex<Cache>,
     /// Settings (sign-up mode, limits) and invites, re-read when changed on disk.
     pub settings: crate::config::Settings,
+    /// Sends mail instead of the SMTP account in the settings (tests).
+    pub mailer: Mutex<Option<std::sync::Arc<dyn crate::email::Mailer>>>,
     usage: Mutex<HashMap<String, Usage>>,
     tokens: Mutex<HashMap<String, Session>>,
     /// Held while an account file is read, changed and written.
@@ -305,6 +366,7 @@ impl Store {
             secret,
             logs: Mutex::default(),
             settings: crate::config::Settings::open(&dir_for_settings),
+            mailer: Mutex::default(),
             usage: Mutex::default(),
             tokens: Mutex::default(),
             users: Mutex::default(),
@@ -341,6 +403,8 @@ impl Store {
                 recovery: None,
                 pending: false,
                 created: unix_now(),
+                email: None,
+                verify: None,
             },
         )
         .map_err(|e| e.to_string())
@@ -349,13 +413,16 @@ impl Store {
     /// An account made from the app (plan 0021): the device chose the salt and sent the
     /// login key derived from the password, never the password. `pending` accounts wait
     /// for the admin. Refuses taken names and a full server.
+    /// With `email`, the account waits for the emailed code (returned, for the caller to
+    /// mail) before it can log in.
     pub fn sign_up(
         &self,
         user: &str,
         salt: &[u8],
         auth: &[u8],
         pending: bool,
-    ) -> Result<(), SignupRefused> {
+        email: Option<&str>,
+    ) -> Result<Option<String>, SignupRefused> {
         if !valid_user(user) {
             return Err(SignupRefused::Invalid(
                 "usernames are 1-32 of a-z, 0-9, _ and -",
@@ -366,10 +433,16 @@ impl Store {
         }
         let config = self.settings.get();
         let _lock = self.users.lock().unwrap();
+        self.drop_stale_unverified();
         if self.user_path(user).exists() {
             return Err(SignupRefused::Taken);
         }
         let accounts = self.accounts();
+        if let Some(e) = email
+            && accounts.iter().any(|a| a.email.as_deref() == Some(e))
+        {
+            return Err(SignupRefused::EmailTaken);
+        }
         if accounts.len() >= config.max_accounts {
             return Err(SignupRefused::Full);
         }
@@ -377,6 +450,8 @@ impl Store {
             return Err(SignupRefused::Full);
         }
         let auth: [u8; 32] = auth.try_into().expect("checked");
+        let now = unix_now();
+        let code = email.map(|_| six_digits());
         self.write_user(
             user,
             &UserFile {
@@ -385,10 +460,108 @@ impl Store {
                 key: None,
                 recovery: None,
                 pending,
-                created: unix_now(),
+                created: now,
+                email: email.map(str::to_owned),
+                verify: code.as_ref().map(|c| Verify {
+                    hash: self.code_hash(user, c),
+                    expires: now + CODE_TTL,
+                    tries: 0,
+                    sent: now,
+                    sends: 1,
+                }),
             },
         )
-        .map_err(|e| SignupRefused::Io(e.to_string()))
+        .map_err(|e| SignupRefused::Io(e.to_string()))?;
+        Ok(code)
+    }
+
+    /// What sends mail now: the test mailer, else the SMTP account, if set up.
+    pub fn mail(&self) -> Option<std::sync::Arc<dyn crate::email::Mailer>> {
+        if let Some(m) = self.mailer.lock().unwrap().clone() {
+            return Some(m);
+        }
+        self.settings
+            .get()
+            .smtp
+            .map(|s| std::sync::Arc::new(s) as std::sync::Arc<dyn crate::email::Mailer>)
+    }
+
+    fn code_hash(&self, user: &str, code: &str) -> String {
+        let mut h = Sha256::new();
+        h.update(self.secret);
+        h.update(user.as_bytes());
+        h.update(b"/");
+        h.update(code.as_bytes());
+        keys::to_hex(&h.finalize())
+    }
+
+    /// The emailed code, proven together with the login key (so strangers can't use up
+    /// an account's tries). Returns whether the account still waits for approval.
+    pub fn verify_email(&self, user: &str, auth: &[u8], code: &str) -> Result<bool, VerifyRefused> {
+        let _lock = self.users.lock().unwrap();
+        let mut f = self.read_user(user).ok_or(VerifyRefused::Unauthorized)?;
+        if !auth_matches(&f.auth_hash, auth) {
+            return Err(VerifyRefused::Unauthorized);
+        }
+        let v = f.verify.as_mut().ok_or(VerifyRefused::NotWaiting)?;
+        if unix_now() > v.expires || v.tries >= CODE_TRIES {
+            return Err(VerifyRefused::NewCodeNeeded);
+        }
+        let code: String = code.chars().filter(char::is_ascii_digit).collect();
+        let given = self.code_hash(user, &code);
+        if !same(given.as_bytes(), v.hash.as_bytes()) {
+            v.tries += 1;
+            let out_of_tries = v.tries >= CODE_TRIES;
+            self.write_user(user, &f)
+                .map_err(|e| VerifyRefused::Io(e.to_string()))?;
+            return Err(if out_of_tries {
+                VerifyRefused::NewCodeNeeded
+            } else {
+                VerifyRefused::WrongCode
+            });
+        }
+        f.verify = None;
+        self.write_user(user, &f)
+            .map_err(|e| VerifyRefused::Io(e.to_string()))?;
+        Ok(f.pending)
+    }
+
+    /// A new code for an unverified account (proven by its login key), and its address.
+    pub fn new_code(&self, user: &str, auth: &[u8]) -> Result<(String, String), VerifyRefused> {
+        let _lock = self.users.lock().unwrap();
+        let mut f = self.read_user(user).ok_or(VerifyRefused::Unauthorized)?;
+        if !auth_matches(&f.auth_hash, auth) {
+            return Err(VerifyRefused::Unauthorized);
+        }
+        let email = f.email.clone().ok_or(VerifyRefused::NotWaiting)?;
+        let now = unix_now();
+        let hash_for = |c: &str| self.code_hash(user, c);
+        let v = f.verify.as_mut().ok_or(VerifyRefused::NotWaiting)?;
+        if v.sends >= CODE_SENDS || now < v.sent + CODE_RESEND_AFTER {
+            return Err(VerifyRefused::TooSoon);
+        }
+        let code = six_digits();
+        *v = Verify {
+            hash: hash_for(&code),
+            expires: now + CODE_TTL,
+            tries: 0,
+            sent: now,
+            sends: v.sends + 1,
+        };
+        self.write_user(user, &f)
+            .map_err(|e| VerifyRefused::Io(e.to_string()))?;
+        Ok((code, email))
+    }
+
+    /// Delete accounts whose address wasn't verified within a day (they'd hold names).
+    /// Called with the users lock held.
+    fn drop_stale_unverified(&self) {
+        let cutoff = unix_now().saturating_sub(UNVERIFIED_TTL);
+        for a in self.accounts() {
+            if a.unverified && a.created < cutoff {
+                let _ = fs::remove_file(self.user_path(&a.user));
+            }
+        }
     }
 
     /// Every account, by name.
@@ -404,6 +577,8 @@ impl Store {
                 Some(Account {
                     encrypted: f.key.is_some(),
                     pending: f.pending,
+                    unverified: f.verify.is_some(),
+                    email: f.email.clone(),
                     created: f.created,
                     user,
                 })
@@ -490,6 +665,9 @@ impl Store {
         let f = self.read_user(user).ok_or(LoginRefused::Wrong)?;
         if !auth_matches(&f.auth_hash, auth) {
             return Err(LoginRefused::Wrong);
+        }
+        if f.verify.is_some() {
+            return Err(LoginRefused::Unverified);
         }
         if f.pending {
             return Err(LoginRefused::Pending);

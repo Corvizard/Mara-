@@ -35,8 +35,10 @@ impl std::fmt::Display for Error {
 fn http_err(e: ureq::Error) -> Error {
     match e {
         ureq::Error::StatusCode(401) => Error::Unauthorized,
-        // Only a login with the right password to a pending account gets 403 (plan 0021).
+        // Only a login with the right password to an account that isn't active yet gets
+        // these (plan 0021).
         ureq::Error::StatusCode(403) => Error::Refused(PENDING.into()),
+        ureq::Error::StatusCode(412) => Error::Refused(UNVERIFIED.into()),
         // Server limits (plan 0021): say what happened instead of a bare status.
         ureq::Error::StatusCode(429) => {
             Error::Refused("too many attempts; wait a minute and try again".into())
@@ -74,36 +76,108 @@ fn check_password(p: &str) -> Result<(), Error> {
     Ok(())
 }
 
-/// What a pending account sees when it connects (the server's words, plan 0021).
+/// What an account that isn't active yet sees when it connects (plan 0021).
 pub const PENDING: &str = "your account is waiting for the server owner's approval";
+pub const UNVERIFIED: &str = "enter the code we emailed you to finish creating your account";
 
-/// How a server takes new accounts (`GET /v1/signup`): "open", "request" or "invite".
-/// None when the server is too old to take sign-ups from the app.
-pub fn signup_mode(base: &str) -> Result<Option<String>, Error> {
-    #[derive(Deserialize)]
-    struct Info {
-        mode: String,
-    }
+/// How a server takes new accounts (`GET /v1/signup`).
+#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+pub struct SignupMode {
+    /// "open", "request" or "invite".
+    pub mode: String,
+    /// Sign-up needs an email address.
+    #[serde(default)]
+    pub email: bool,
+}
+
+/// How a server takes sign-ups; None when it's too old to take them from the app.
+pub fn signup_mode(base: &str) -> Result<Option<SignupMode>, Error> {
     match agent()
         .get(format!("{}/v1/signup", base.trim_end_matches('/')))
         .call()
     {
-        Ok(r) => Ok(Some(json::<Info>(r)?.mode)),
+        Ok(r) => Ok(Some(json(r)?)),
         Err(ureq::Error::StatusCode(404 | 405)) => Ok(None),
         Err(e) => Err(http_err(e)),
     }
 }
 
+/// Where a new account stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Signed {
+    /// It works: connect.
+    Active,
+    /// It waits for the server owner's approval.
+    Pending,
+    /// A code was emailed: [`verify_email`] next.
+    Verify,
+}
+
+#[derive(Deserialize)]
+struct SignupReply {
+    active: bool,
+    #[serde(default)]
+    verify: bool,
+}
+
+impl SignupReply {
+    fn signed(&self) -> Signed {
+        match (self.verify, self.active) {
+            (true, _) => Signed::Verify,
+            (false, true) => Signed::Active,
+            (false, false) => Signed::Pending,
+        }
+    }
+}
+
+/// POST `body` to `path`; on refusal, the server's explanation (it writes them for people).
+fn post_explained(
+    base: &str,
+    path: &str,
+    body: &serde_json::Value,
+) -> Result<Option<Vec<u8>>, Error> {
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .timeout_global(Some(std::time::Duration::from_secs(60)))
+        .http_status_as_error(false)
+        .build()
+        .into();
+    let mut resp = agent
+        .post(format!("{}{path}", base.trim_end_matches('/')))
+        .header("Content-Type", "application/json")
+        .send(body.to_string())
+        .map_err(|e| Error::Network(e.to_string()))?;
+    let code = resp.status().as_u16();
+    let text = resp
+        .body_mut()
+        .with_config()
+        .limit(64 << 10)
+        .read_to_vec()
+        .unwrap_or_default();
+    match code {
+        200 => Ok(Some(text)),
+        204 => Ok(None),
+        401 => Err(Error::Unauthorized),
+        404 | 405 => Err(Error::Refused(
+            "this server can't create accounts from the app".into(),
+        )),
+        400 | 403 | 409 | 410 | 429 | 502 | 503 if !text.is_empty() => Err(Error::Refused(
+            // Shown to the user: keep it short and plain.
+            String::from_utf8_lossy(&text).chars().take(300).collect(),
+        )),
+        _ => Err(Error::Protocol(format!("HTTP {code}"))),
+    }
+}
+
 /// Create an account on the server (plan 0021): only a fresh salt and the login key
-/// derived from the password are sent, never the password. Returns whether the account
-/// works now (false: it waits for the server owner's approval). Connect afterwards as
-/// usual; that also settles whether the account is encrypted.
+/// derived from the password are sent, never the password. Connect once it's
+/// [`Signed::Active`]; connecting also settles whether the account is encrypted.
 pub fn sign_up(
     base: &str,
     user: &str,
     password: &str,
     invite: Option<&str>,
-) -> Result<bool, Error> {
+    email: Option<&str>,
+) -> Result<Signed, Error> {
     check_password(password)?;
     let salt = keys::new_salt().map_err(Error::Protocol)?;
     let auth = keys::derive_auth(password, &salt).map_err(Error::Protocol)?;
@@ -112,37 +186,31 @@ pub fn sign_up(
         "salt": keys::to_hex(&salt),
         "auth": keys::to_hex(&auth.0),
         "invite": invite,
+        "email": email,
     });
-    // The server explains refusals (taken name, bad invite, full) in the body.
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(60)))
-        .http_status_as_error(false)
-        .build()
-        .into();
-    let mut resp = agent
-        .post(format!("{}/v1/signup", base.trim_end_matches('/')))
-        .header("Content-Type", "application/json")
-        .send(body.to_string())
-        .map_err(|e| Error::Network(e.to_string()))?;
-    let code = resp.status().as_u16();
-    if code == 200 {
-        #[derive(Deserialize)]
-        struct Reply {
-            active: bool,
-        }
-        return Ok(json::<Reply>(resp)?.active);
-    }
-    let text = resp
-        .body_mut()
-        .with_config()
-        .limit(4096)
-        .read_to_string()
-        .unwrap_or_default();
-    Err(match code {
-        404 | 405 => Error::Refused("this server can't create accounts from the app".into()),
-        400 | 403 | 409 | 429 | 503 if !text.is_empty() => Error::Refused(text),
-        _ => Error::Protocol(format!("HTTP {code}")),
-    })
+    let reply = post_explained(base, "/v1/signup", &body)?.unwrap_or_default();
+    let r: SignupReply =
+        serde_json::from_slice(&reply).map_err(|e| Error::Protocol(e.to_string()))?;
+    Ok(r.signed())
+}
+
+/// Finish a sign-up with the emailed code. Returns [`Signed::Active`] or, on servers that
+/// approve accounts, [`Signed::Pending`].
+pub fn verify_email(base: &str, user: &str, password: &str, code: &str) -> Result<Signed, Error> {
+    let auth = derive_keys(base, user, password)?.auth;
+    let body = serde_json::json!({ "user": user, "auth": keys::to_hex(&auth.0), "code": code });
+    let reply = post_explained(base, "/v1/signup/verify", &body)?.unwrap_or_default();
+    let r: SignupReply =
+        serde_json::from_slice(&reply).map_err(|e| Error::Protocol(e.to_string()))?;
+    Ok(r.signed())
+}
+
+/// Ask for a new emailed code.
+pub fn new_code(base: &str, user: &str, password: &str) -> Result<(), Error> {
+    let auth = derive_keys(base, user, password)?.auth;
+    let body = serde_json::json!({ "user": user, "auth": keys::to_hex(&auth.0) });
+    post_explained(base, "/v1/signup/code", &body)?;
+    Ok(())
 }
 
 /// Send a new password's salt, login key and (encrypted accounts) the master key wrapped

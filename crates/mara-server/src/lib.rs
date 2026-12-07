@@ -4,6 +4,7 @@
 pub mod store;
 
 pub mod config;
+pub mod email;
 pub mod limits;
 pub mod tls;
 pub mod upnp;
@@ -46,6 +47,8 @@ pub fn app(store: Arc<Store>) -> Router {
         .route("/v1/salt/{user}", get(salt))
         .route("/v1/login", post(login))
         .route("/v1/signup", get(signup_info).post(signup))
+        .route("/v1/signup/verify", post(verify_email))
+        .route("/v1/signup/code", post(new_code))
         .route("/v1/password", post(change_password))
         .route("/v1/recovery/key", post(recovery_key))
         .layer(DefaultBodyLimit::max(PUBLIC_BODY));
@@ -241,22 +244,120 @@ async fn login(
             status(StatusCode::UNAUTHORIZED, "wrong username or password")
         }
         Err(store::LoginRefused::Pending) => status(StatusCode::FORBIDDEN, PENDING),
+        Err(store::LoginRefused::Unverified) => status(StatusCode::PRECONDITION_FAILED, UNVERIFIED),
     }
 }
 
 /// What a pending account is told when it logs in (the client shows it as is).
 pub const PENDING: &str = "your account is waiting for the server owner's approval";
 
+/// What an account whose email isn't verified yet is told when it logs in.
+pub const UNVERIFIED: &str = "enter the code we emailed you to finish creating your account";
+
+#[derive(Deserialize)]
+struct VerifyRequest {
+    user: String,
+    auth: String,
+    #[serde(default)]
+    code: String,
+}
+
+fn verify_refused(e: store::VerifyRefused) -> Response {
+    use store::VerifyRefused as V;
+    match e {
+        V::Unauthorized => status(StatusCode::UNAUTHORIZED, "wrong username or password"),
+        V::NotWaiting => status(StatusCode::CONFLICT, "this account has no code to enter"),
+        V::WrongCode => status(StatusCode::FORBIDDEN, "wrong code"),
+        V::NewCodeNeeded => status(
+            StatusCode::GONE,
+            "that code no longer works; ask for a new one",
+        ),
+        V::TooSoon => status(
+            StatusCode::TOO_MANY_REQUESTS,
+            "wait a minute before asking for another code",
+        ),
+        V::Io(e) => io_reply(&std::io::Error::other(e)),
+    }
+}
+
+/// Finish a sign-up with the emailed code (plan 0021 step 3b).
+async fn verify_email(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<VerifyRequest>,
+) -> Response {
+    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+        return slow_down(wait);
+    }
+    let auth = keys::from_hex(&req.auth).unwrap_or_default();
+    let r = store.verify_email(&req.user, &auth, &req.code);
+    if matches!(r, Err(store::VerifyRefused::Unauthorized)) {
+        guards.login_result(&ip, &req.user, false);
+    }
+    match r {
+        Ok(pending) => Json(SignupReply {
+            active: !pending,
+            verify: false,
+        })
+        .into_response(),
+        Err(e) => verify_refused(e),
+    }
+}
+
+/// Mail a new code (the last one expired, or never arrived).
+async fn new_code(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<VerifyRequest>,
+) -> Response {
+    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+        return slow_down(wait);
+    }
+    let Some(mailer) = store.mail() else {
+        return status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this server can't send email right now",
+        );
+    };
+    let auth = keys::from_hex(&req.auth).unwrap_or_default();
+    match store.new_code(&req.user, &auth) {
+        Ok((code, to)) => {
+            let (subject, body) = email::code_mail(&req.user, &code);
+            match mailer.send(&to, &subject, body).await {
+                Ok(()) => StatusCode::NO_CONTENT.into_response(),
+                Err(e) => {
+                    eprintln!("mara-server: couldn't send a sign-up code: {e}");
+                    status(
+                        StatusCode::BAD_GATEWAY,
+                        "couldn't send the email; try again later",
+                    )
+                }
+            }
+        }
+        Err(store::VerifyRefused::Unauthorized) => {
+            guards.login_result(&ip, &req.user, false);
+            verify_refused(store::VerifyRefused::Unauthorized)
+        }
+        Err(e) => verify_refused(e),
+    }
+}
+
 #[derive(Serialize)]
 struct SignupInfo {
     /// "open", "request" or "invite".
     mode: config::Signup,
+    /// Sign-up needs an email address (a code is mailed to it).
+    email: bool,
 }
 
 /// How this server takes sign-ups, so the app can show the right form.
 async fn signup_info(State(store): Shared) -> Json<SignupInfo> {
+    let c = store.settings.get();
     Json(SignupInfo {
-        mode: store.settings.get().signup,
+        mode: c.signup,
+        email: c.email_verification,
     })
 }
 
@@ -267,12 +368,17 @@ struct SignupRequest {
     auth: String,
     #[serde(default)]
     invite: Option<String>,
+    #[serde(default)]
+    email: Option<String>,
 }
 
 #[derive(Serialize)]
 struct SignupReply {
-    /// False: the account waits for the admin's approval.
+    /// False: the account waits for the emailed code or the admin's approval.
     active: bool,
+    /// A code was mailed: send it to /v1/signup/verify.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    verify: bool,
 }
 
 /// Create an account from the app (plan 0021 step 3). The device sends a salt it chose and
@@ -283,10 +389,29 @@ async fn signup(
     ClientIp(ip): ClientIp,
     Json(req): Json<SignupRequest>,
 ) -> Response {
-    let mode = store.settings.get().signup;
+    let config = store.settings.get();
+    let mode = config.signup;
     if let Some(wait) = guards.login_ip.blocked(&ip) {
         return slow_down(wait);
     }
+    // Email verification: an address is needed, and a way to send mail.
+    let (email, mailer) = if config.email_verification {
+        let Some(email) = req.email.as_deref().and_then(email::normalize_address) else {
+            return status(
+                StatusCode::BAD_REQUEST,
+                "this server needs a valid email address",
+            );
+        };
+        let Some(mailer) = store.mail() else {
+            return status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "this server can't send email right now",
+            );
+        };
+        (Some(email), Some(mailer))
+    } else {
+        (None, None)
+    };
     let invited = match (mode, req.invite.as_deref()) {
         (config::Signup::Invite, None) => {
             return status(
@@ -340,10 +465,40 @@ async fn signup(
         }
     }
     let pending = mode == config::Signup::Request;
-    match store.sign_up(&req.user, &salt, &auth, pending) {
-        Ok(()) => Json(SignupReply { active: !pending }).into_response(),
+    match store.sign_up(&req.user, &salt, &auth, pending, email.as_deref()) {
+        Ok(Some(code)) => {
+            let (subject, body) = email::code_mail(&req.user, &code);
+            let to = email.unwrap_or_default();
+            if let Err(e) = mailer
+                .expect("set with email")
+                .send(&to, &subject, body)
+                .await
+            {
+                // No mail, no way to finish: undo, so the name is free again.
+                let _ = store.remove_user(&req.user);
+                eprintln!("mara-server: couldn't send a sign-up code: {e}");
+                return status(
+                    StatusCode::BAD_GATEWAY,
+                    "couldn't send the email; try again later",
+                );
+            }
+            Json(SignupReply {
+                active: false,
+                verify: true,
+            })
+            .into_response()
+        }
+        Ok(None) => Json(SignupReply {
+            active: !pending,
+            verify: false,
+        })
+        .into_response(),
         Err(store::SignupRefused::Invalid(e)) => status(StatusCode::BAD_REQUEST, e),
         Err(store::SignupRefused::Taken) => status(StatusCode::CONFLICT, "that username is taken"),
+        Err(store::SignupRefused::EmailTaken) => status(
+            StatusCode::CONFLICT,
+            "another account uses that email address",
+        ),
         Err(store::SignupRefused::Full) => status(
             StatusCode::SERVICE_UNAVAILABLE,
             "this server isn't taking new accounts right now",

@@ -60,6 +60,10 @@ pub struct Config {
     pub total_bytes: Option<u64>,
     /// The public address (domain or IP) for HTTPS, once set up.
     pub address: Option<String>,
+    /// Sign-ups need an email address, verified by an emailed code (plan 0021 step 3b).
+    pub email_verification: bool,
+    /// The outgoing mail account for those codes.
+    pub smtp: Option<crate::email::Smtp>,
 }
 
 impl Default for Config {
@@ -74,6 +78,8 @@ impl Default for Config {
             quota_images: q.blobs,
             total_bytes: None,
             address: None,
+            email_verification: false,
+            smtp: None,
         }
     }
 }

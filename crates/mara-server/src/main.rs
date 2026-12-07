@@ -23,7 +23,13 @@ Accounts and sign-up (also while the server runs; all take --data DIR):
                                        open | request (you approve; default) | invite
   mara-server invite                   make a single-use invite code (works 7 days)
   mara-server invites                  list open invites
-  mara-server revoke-invite ID         cancel an invite";
+  mara-server revoke-invite ID         cancel an invite
+
+Email verification (sign-ups need an address and an emailed code):
+  mara-server mail HOST PORT USER FROM  the outgoing mail account (password from stdin;
+                                       PORT 465 = TLS, 587 = STARTTLS)
+  mara-server test-email ADDRESS       send a test mail through it
+  mara-server verify-email on|off      require verified addresses for new accounts";
 
 fn main() {
     if let Err(e) = run() {
@@ -168,6 +174,70 @@ fn run() -> Result<(), String> {
                     println!("invite {id} revoked");
                 }
             }
+            Ok(())
+        }
+        Some("mail") => {
+            let a: Vec<&String> = args[1..]
+                .iter()
+                .take_while(|a| !a.starts_with("--"))
+                .collect();
+            let [host, port, user, from] = a[..] else {
+                return Err(USAGE.into());
+            };
+            let port: u16 = port.parse().map_err(|_| "PORT is a number (465 or 587)")?;
+            eprintln!(
+                "Password for {user} at {host} (one line on stdin; kept in config.json, readable by this user only):"
+            );
+            let mut password = String::new();
+            std::io::stdin()
+                .lock()
+                .read_line(&mut password)
+                .map_err(|e| e.to_string())?;
+            let smtp = mara_server::email::Smtp {
+                host: host.clone(),
+                port,
+                user: user.clone(),
+                password: password.trim_end_matches(['\n', '\r']).to_owned(),
+                from: from.clone(),
+            };
+            let store = Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?;
+            store.settings.update(|c| c.smtp = Some(smtp))?;
+            println!("mail account saved; try it with: mara-server test-email ADDRESS");
+            Ok(())
+        }
+        Some("test-email") => {
+            let to = args.get(1).filter(|a| !a.starts_with("--")).ok_or(USAGE)?;
+            let store = Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?;
+            let smtp = store
+                .settings
+                .get()
+                .smtp
+                .ok_or("no mail account yet: set one with mara-server mail")?;
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            use mara_server::email::Mailer;
+            rt.block_on(smtp.send(
+                to,
+                "Mara test mail",
+                "Your Mara server can send email.".into(),
+            ))?;
+            println!("sent; check {to}'s inbox (and spam folder)");
+            Ok(())
+        }
+        Some("verify-email") => {
+            let on = match args.get(1).map(String::as_str) {
+                Some("on") => true,
+                Some("off") => false,
+                _ => return Err(USAGE.into()),
+            };
+            let store = Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?;
+            if on && store.settings.get().smtp.is_none() {
+                return Err("set a mail account first: mara-server mail".into());
+            }
+            store.settings.update(|c| c.email_verification = on)?;
+            println!("email verification is {}", if on { "on" } else { "off" });
             Ok(())
         }
         _ => Err(USAGE.into()),

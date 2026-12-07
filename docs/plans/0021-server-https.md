@@ -143,7 +143,7 @@ this list, recorded in the Log.
   collection (server endpoint + mara-sync engine report), purge of deleted notes; tests.
 - [x] 3. Settings + accounts: `config.json`, account states (pending), invites,
   `/v1/signup`, login answers for pending accounts; tests in `crates/mara-server/tests/`.
-- [ ] 3b. Email verification: SMTP settings, codes (expiry, tries, single use), sign-up
+- [x] 3b. Email verification: SMTP settings, codes (expiry, tries, single use), sign-up
   with email when on; tests with a fake mail sender (no network).
 - [ ] 4. Admin listener + page: setup token, admin password (derived hash, like accounts),
   session, Origin/Host checks; status, accounts, sign-up mode, invites. Tests for auth and
@@ -290,3 +290,14 @@ Windows/macOS).
   Known: removing an account during one of its uploads can leave an empty folder; an
   upgraded server starts in "request" mode (pending accounts can't store anything).
   Per-login rate limit (planned "propose in step 3") was done in 3a.
+- 2026-12-06: step 3b. `lettre` 0.11.25 added (as measured). `src/email.rs` (`Mailer` trait,
+  `Smtp` always TLS: 465 implicit, otherwise STARTTLS required; `Outbox` for tests;
+  presets), config `email_verification` + `smtp`, user file `email` + `verify` (code hash =
+  SHA-256(server secret · user · code); 15 min, 5 tries, 5 sends, 1/min), `POST
+  /v1/signup/verify` and `/v1/signup/code` (both need the login key: strangers can't burn
+  tries or spam the inbox), login 412 for unverified (403 pending), failed mail undoes the
+  sign-up, unverified accounts dropped after a day, one account per address. CLI: mail,
+  test-email, verify-email. Tests: 4 more in `tests/signup.rs`, address unit test.
+  Audit: an open server with verification still mails whoever signs up (bounded by the
+  sign-up limits: 3/address/hour, 30/hour); addresses are personal data, shown only to the
+  admin (CLI now, admin page in step 4).

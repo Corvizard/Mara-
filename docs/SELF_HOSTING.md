@@ -57,6 +57,23 @@ The app sends only a login key derived from the password, never the password. At
 100 accounts and 20 waiting requests by default (`max_accounts`, `max_pending` in
 `config.json`), and 3 sign-ups per address per hour (30 in all).
 
+### Email verification (optional)
+
+For servers open to strangers, new accounts can be made to verify an email address: the
+app asks for one, the server mails a 6-digit code (15 minutes, 5 tries) and the account
+works once it's entered. A home server can't send mail by itself, so give it an outgoing
+mail account (for Gmail, an "app password"; port 465 is TLS, 587 STARTTLS):
+
+```bash
+mara-server mail smtp.gmail.com 465 you@gmail.com 'Mara <you@gmail.com>' --data /srv/mara
+mara-server test-email you@gmail.com --data /srv/mara
+mara-server verify-email on --data /srv/mara
+```
+
+The mail password is kept in `config.json`, readable by the server's user only. Addresses
+are stored only for accounts made while verification is on, one account per address.
+Unverified accounts are deleted after a day.
+
 ## 3. Run it
 
 ```bash
