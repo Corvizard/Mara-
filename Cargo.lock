@@ -2617,7 +2617,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "mara-app"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "fontdb",
  "mara-core",
@@ -2635,7 +2635,7 @@ dependencies = [
 
 [[package]]
 name = "mara-core"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "sha2 0.11.1",
  "yrs",
@@ -2643,7 +2643,7 @@ dependencies = [
 
 [[package]]
 name = "mara-server"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "axum",
  "getrandom 0.3.4",
@@ -2664,7 +2664,7 @@ dependencies = [
 
 [[package]]
 name = "mara-sync"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "argon2",
  "chacha20poly1305",
@@ -4763,7 +4763,7 @@ dependencies = [
 
 [[package]]
 name = "tauri-plugin-mara-nearby"
-version = "0.3.3"
+version = "0.3.4"
 dependencies = [
  "serde_json",
  "tauri",
