@@ -3,8 +3,8 @@
 `mara-server` keeps your notes in step across your devices (and, if you like, a few other
 people's). It is one program and one data folder: no database, no containers.
 
-**You need:** a computer that stays on, running Linux on x86_64 (64-bit Intel/AMD). Builds
-for Windows and ARM (Raspberry Pi) are not available yet. On each device, the **Mara Sync**
+**You need:** a computer that stays on, running Linux or Windows on x86_64 (64-bit
+Intel/AMD). ARM (Raspberry Pi) builds are not available yet. On each device, the **Mara Sync**
 app (not plain Mara, which never goes online).
 
 **State of v0.3.4:** the server is managed from an admin page in your browser, but two
@@ -18,23 +18,38 @@ your home comes after, in [Sync from outside your home](#sync-from-outside-your-
 
 ### 1. Download
 
-From the [releases page](https://github.com/Corvizard/Mara-/releases), download
-`mara-server-<version>-linux-x86_64.tar.gz` and unpack it:
+From the [releases page](https://github.com/Corvizard/Mara-/releases), download the
+server for your system and unpack it:
 
-```bash
-tar xzf mara-server-*-linux-x86_64.tar.gz
-cd mara-server-*-linux-x86_64
-```
+- **Linux:** `mara-server-<version>-linux-x86_64.tar.gz`
+
+  ```bash
+  tar xzf mara-server-*-linux-x86_64.tar.gz
+  cd mara-server-*-linux-x86_64
+  ```
+
+- **Windows:** `mara-server-<version>-windows-x86_64.zip`. Right-click → **Extract All**,
+  then open PowerShell in the extracted folder (Shift + right-click inside it → **Open
+  PowerShell window here**, or `cd` there).
 
 (Optional: check it against `SHA256SUMS.txt` from the same page with `sha256sum`.)
 
 ### 2. Start the server
 
 ```bash
-./mara-server serve --data ~/mara-data
+./mara-server serve --data ~/mara-data                       # Linux
+.\mara-server.exe serve --data $env:LOCALAPPDATA\mara-server  # Windows (PowerShell)
 ```
 
-The data folder is created if needed; everything the server keeps goes there. It prints:
+The data folder is created if needed; everything the server keeps goes there. On
+Windows, keep it inside your user profile as above: Linux locks the folder to the
+server's user, but on Windows it relies on the folder's location for that. Windows
+Firewall asks whether to allow the server: allow **private networks** (your home
+network). The server uses ports 8787 (devices), 8788 (admin page, this computer only) and
+8443 (built-in HTTPS); if another service already uses one, pick another with `--listen
+0.0.0.0:PORT`, `--admin 127.0.0.1:PORT` or `--https-listen 0.0.0.0:PORT`.
+
+It prints:
 
 ```
 mara-server: serving /home/you/mara-data on http://0.0.0.0:8787 …
@@ -55,7 +70,8 @@ admin password (at least 10 characters). You land on the admin page. Later visit
 In a second terminal, in the same folder:
 
 ```bash
-./mara-server add-user alice --data ~/mara-data
+./mara-server add-user alice --data ~/mara-data                       # Linux
+.\mara-server.exe add-user alice --data $env:LOCALAPPDATA\mara-server  # Windows
 ```
 
 Type the account's password and press Enter (it shows as you type; clear the terminal
@@ -68,7 +84,8 @@ the account appears on the admin page.
 Find the server computer's address on your network:
 
 ```bash
-hostname -I        # e.g. 192.168.1.10
+hostname -I        # Linux, e.g. 192.168.1.10
+ipconfig           # Windows: "IPv4 Address" of your network adapter
 ```
 
 On each device, in **Mara Sync**: **Sync** (top right) → **Server** → address
@@ -115,14 +132,21 @@ DNS avoids this).
 
 ### Already have a Cloudflare Tunnel or a website on port 443?
 
-Then don't use the admin page's Internet access at all: let what you already have pass
-Mara's traffic to the server's home-network port (8787, or what you gave `--listen`). It
-provides HTTPS itself. Give Mara its own name, e.g. `notes.example.com`. The admin page
+Use them. Mara doesn't take them over: it gets **its own name** next to your existing
+site, e.g. `notes.example.com`, and your tunnel or web server forwards that name to the
+Mara server's home-network port (8787, or what you gave `--listen`). Your existing site
+keeps working unchanged, and your tunnel or web server provides the HTTPS.
+
+**Leave the admin page's Internet access off, and enter nothing there.** Its address field
+is for the server's own HTTPS, which needs port 443 itself. The server needs no setting
+for this: the name goes into **Mara Sync** on each device, as the server address
+`https://notes.example.com`. The admin page
 shows the same instructions with your port filled in (**Internet access → I already have a
 Cloudflare Tunnel or a website on port 443**).
 
-**Cloudflare Tunnel.** In the Cloudflare dashboard, open your tunnel (**Zero Trust →
-Networks → Tunnels**) and add a **public hostname**: your Mara name, service type
+**Cloudflare Tunnel.** One tunnel carries many names; Cloudflare routes each by name. In
+the Cloudflare dashboard, open your tunnel (**Zero Trust → Networks → Tunnels**) and add a
+**public hostname**: your Mara name, service type
 **HTTP**, URL `localhost:8787`. If `cloudflared` runs on another computer, use the Mara
 server's network address instead of `localhost`. With a config file instead, add this
 before the catch-all rule and restart `cloudflared`:
@@ -132,13 +156,18 @@ before the catch-all rule and restart `cloudflared`:
   service: http://localhost:8787
 ```
 
+To leave your existing tunnel untouched, create a **second tunnel** for Mara instead and run
+its `cloudflared` on the Mara server, with the same public hostname settings.
+
 Cloudflare decrypts what passes through its tunnel, so use **encrypted** accounts: it then
 sees only encrypted notes. If devices get errors that the browser doesn't, check that
 Cloudflare's bot protection doesn't challenge this hostname (the app can't answer a
 challenge page).
 
-**A web server already on port 443.** Add a site for your Mara name that forwards to the
-server. Caddy gets the certificate for the new name by itself:
+**A web server already on port 443.** One web server can host many sites on port 443 and
+tells them apart by name. Point a DNS name for Mara at the same address as your site,
+then add a **new** site for it that forwards to the Mara server; your existing site's
+configuration stays as it is. Caddy gets the certificate for the new name by itself:
 
 ```
 notes.example.com {
@@ -209,7 +238,13 @@ start it again, and use the new setup link it prints.
 
 ## Run it as a service
 
-To start it at boot and keep it running (systemd):
+**Windows:** to start it with Windows, use Task Scheduler: **Create Task** → run whether
+the user is logged on or not; trigger **At startup**; action: start
+`mara-server.exe` with arguments `serve --data C:\Users\<you>\AppData\Local\mara-server`.
+The admin setup link is printed only to the console, so do the first start by hand
+(Quick start step 2) before setting up the task.
+
+**Linux:** to start it at boot and keep it running (systemd):
 
 ```bash
 sudo useradd --system --home /srv/mara --create-home mara
@@ -248,7 +283,8 @@ The server is built to be safe on the open internet:
 - **Connections:** 1024 at once, 32 per address, closed after 60 s idle or 15 minutes in
   all (devices reconnect). Requests before logging in carry at most 16 KiB.
 - **Sessions** end after a day unused or 30 days in all; devices log in again by themselves.
-- The data folder is readable by the server's user only.
+- The data folder is readable by the server's user only (Linux; on Windows, keep it inside
+  your user profile).
 - **Update the server and every device's Mara Sync together.** Older app versions don't
   re-send a whole note the server has trimmed, so a note deleted on one device but edited
   on an old one could arrive incomplete elsewhere.

@@ -339,3 +339,8 @@ Windows/macOS).
   `/api/internet`); fixed a stray "null" (Element.append prints null). SELF_HOSTING:
   section "Already have a Cloudflare Tunnel or a website on port 443?". Open: a
   `--trusted-proxy` option so per-address limits work behind them (offered, not approved).
+- 2026-12-07: Windows server build (user tests on Windows). `mara-server` clippy-clean for
+  x86_64-pc-windows-gnu; release job `server-windows` (windows-latest, zip). Unix-only: data
+  folder chmod (Windows relies on the profile folder's ACL; documented). Untested on a real
+  Windows machine until the user's test. Guide: Windows steps (PowerShell, firewall, ports,
+  Task Scheduler); existing tunnel / web server: "its own name", "enter nothing on the page".
