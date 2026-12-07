@@ -290,6 +290,33 @@ function limitsSection(o) {
     out);
 }
 
+/** Ports: saved in config.json, used from the next start (a running server can't move). */
+function portsSection(o) {
+  const out = el('p', { class: 'msg' });
+  const now = o.ports_now;
+  const rows = [
+    ['devices', 'Devices (sync)', 'every network interface; what Mara Sync and tunnels connect to'],
+    ['admin', 'This admin page', 'this computer only'],
+    ['https', 'HTTPS (internet access)', 'forward the router\'s port 443 here'],
+  ];
+  const f = {};
+  const changed = rows.some(([k]) => now[k] != null && now[k] !== o.ports[k]);
+  return el('section', {},
+    el('h2', {}, 'Ports'),
+    rows.map(([k, label, hint]) => {
+      f[k] = el('input', { class: 'num', type: 'number', min: 1, max: 65535, value: o.ports[k] });
+      return el('label', {}, el('span', {}, label), f[k], el('small', { class: 'hint' }, ' ' + hint));
+    }),
+    changed
+      ? el('p', { class: 'hint' }, 'Saved ports differ from the ones in use: restart the server to apply them.')
+      : null,
+    action('Save ports', async () => {
+      await api('/api/ports', { devices: Number(f.devices.value), admin: Number(f.admin.value), https: Number(f.https.value) });
+    }, out, 'primary'),
+    el('p', { class: 'hint' }, 'Used from the next start. A new admin port moves this page: the server prints its address when it starts.'),
+    out);
+}
+
 function passwordSection() {
   const out = el('p', { class: 'msg' });
   const old = el('input', { type: 'password', autocomplete: 'current-password' });
@@ -401,7 +428,7 @@ async function show() {
   if (!s.logged_in) return loginView();
   const [o, net] = await Promise.all([api('/api/overview'), api('/api/internet')]);
   document.getElementById('version').textContent = 'version ' + o.version;
-  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
+  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), portsSection(o), passwordSection());
 }
 
 document.getElementById('logout').addEventListener('click', async () => {

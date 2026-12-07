@@ -202,11 +202,7 @@ impl Internet {
     /// What devices at home type: this computer's network address and the plain port.
     /// "Connecting" a UDP socket sends nothing; it only picks the outgoing address.
     pub fn home_url(&self) -> Option<String> {
-        let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
-        s.connect("192.0.2.1:9").ok()?;
-        let ip = s.local_addr().ok()?.ip();
-        (!ip.is_unspecified() && !ip.is_loopback())
-            .then(|| format!("http://{ip}:{}", self.plain_port))
+        home_ip().map(|ip| format!("http://{ip}:{}", self.plain_port))
     }
 
     /// The port the HTTPS listener uses (forward 443 to it by hand).
@@ -298,6 +294,34 @@ impl Internet {
     }
 }
 
+/// This computer's address on the home network. "Connecting" a UDP socket sends nothing;
+/// it only picks the outgoing interface.
+pub fn home_ip() -> Option<std::net::IpAddr> {
+    let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+    s.connect("192.0.2.1:9").ok()?;
+    let ip = s.local_addr().ok()?.ip();
+    (!ip.is_unspecified() && !ip.is_loopback()).then_some(ip)
+}
+
+/// What devices type to reach a listener on `addr`, with where each works. 0.0.0.0 is
+/// only where the server listens (every interface); nobody can connect to it.
+pub fn device_urls(addr: std::net::SocketAddr) -> Vec<(String, &'static str)> {
+    let port = addr.port();
+    if !addr.ip().is_unspecified() {
+        let place = if addr.ip().is_loopback() {
+            "this computer only"
+        } else {
+            "this network"
+        };
+        return vec![(format!("http://{addr}"), place)];
+    }
+    let mut v = Vec::new();
+    if let Some(ip) = home_ip() {
+        v.push((format!("http://{ip}:{port}"), "devices on this network"));
+    }
+    v.push((format!("http://127.0.0.1:{port}"), "this computer"));
+    v
+}
 #[cfg(test)]
 mod tests {
     use super::*;

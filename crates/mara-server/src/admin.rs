@@ -74,6 +74,8 @@ pub struct Admin {
     throttle: Throttle,
     /// Internet access controls; None when the server runs `--https` from the command line.
     internet: Option<Arc<crate::internet::Internet>>,
+    /// The port this page is on (the saved setting may differ until a restart).
+    port: u16,
 }
 
 impl Admin {
@@ -100,6 +102,7 @@ impl Admin {
             // One admin: a global throttle. 5 free tries, then 2 s doubling to 15 min.
             throttle: Throttle::new(5, Duration::from_secs(2), Duration::from_secs(15 * 60)),
             internet,
+            port,
         });
         (admin, link)
     }
@@ -235,6 +238,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/password", post(change_password))
         .route("/api/signup", post(set_signup))
         .route("/api/limits", post(set_limits))
+        .route("/api/ports", post(set_ports))
         .route("/api/accounts/{user}/approve", post(approve))
         .route("/api/accounts/{user}/remove", post(remove))
         .route("/api/accounts/{user}/password", post(reset_password))
@@ -489,6 +493,16 @@ struct Overview {
     accounts: Vec<AccountView>,
     /// Open account codes: (id, expiry, username).
     invites: Vec<(String, u64, Option<String>)>,
+    /// Saved ports, and the ones in use now (they differ until a restart; None: unknown).
+    ports: crate::config::Ports,
+    ports_now: PortsNow,
+}
+
+#[derive(Serialize)]
+struct PortsNow {
+    devices: Option<u16>,
+    admin: u16,
+    https: Option<u16>,
 }
 
 async fn overview(State(a): St) -> Json<Overview> {
@@ -531,7 +545,21 @@ async fn overview(State(a): St) -> Json<Overview> {
         mail_presets: crate::email::PRESETS.to_vec(),
         accounts,
         invites: a.store.settings.invites(),
+        ports: c.ports,
+        ports_now: PortsNow {
+            devices: a.internet.as_ref().map(|i| i.plain_port()),
+            admin: a.port,
+            https: a.internet.as_ref().map(|i| i.port()),
+        },
     })
+}
+
+/// Save the ports for the next start (a running listener can't move).
+async fn set_ports(State(a): St, Json(p): Json<crate::config::Ports>) -> Response {
+    if let Err(e) = p.check() {
+        return say(StatusCode::BAD_REQUEST, &e);
+    }
+    saved(a.store.settings.update(|c| c.ports = p))
 }
 
 fn saved(r: Result<impl Sized, String>) -> Response {

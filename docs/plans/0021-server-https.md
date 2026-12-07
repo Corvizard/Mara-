@@ -355,3 +355,8 @@ Windows/macOS).
   password. Checked in the real Mara Sync webview against a scratch server (account
   created encrypted, synced, code used up) and the page in headless Chromium. Still open
   from the user's list: console prints real URLs, first-run port prompt + ports on the page.
+- 2026-12-07: console prints device addresses (home IP + 127.0.0.1) instead of 0.0.0.0;
+  `config.json` `ports` (devices/admin/https), asked on the first start in a console
+  (Enter = default, each tried by binding), CLI flags override; admin page "Ports" saves
+  for the next start and flags a pending restart. Prompt checked in a pty, page in
+  headless Chromium.

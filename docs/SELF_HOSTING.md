@@ -28,8 +28,9 @@ server for your system:
 ### 2. Start the server
 
 **Windows:** double-click **Start Mara server** in the extracted folder. A window opens
-and stays open while the server runs (closing it stops the server), and your browser
-opens the admin page. If Windows says "Windows protected your PC", click **More info →
+and stays open while the server runs (closing it stops the server). On the first start it
+asks which ports to use (press Enter for the defaults, below), then your browser opens the
+admin page. If Windows says "Windows protected your PC", click **More info →
 Run anyway** (the server isn't signed by a paid certificate). When Windows Firewall asks,
 allow **private networks** (your home network). Your notes are kept in
 `%LOCALAPPDATA%\mara-server`.
@@ -40,14 +41,27 @@ allow **private networks** (your home network). Your notes are kept in
 ./mara-server serve --data ~/mara-data --open
 ```
 
-`--open` opens the admin page in your browser. Without a desktop, leave it out: the
-server prints a setup link instead, which you open on the server's own computer (or
-through SSH, see [The admin page](#the-admin-page)).
+On the first start it asks which ports to use (Enter keeps the default). `--open` opens
+the admin page in your browser. Without a desktop, leave it out: the server prints a setup
+link instead, which you open on the server's own computer (or through SSH, see [The admin
+page](#the-admin-page)).
 
-The server uses ports 8787 (devices), 8788 (admin page, this computer only) and 8443
-(built-in HTTPS). If another program already uses one, choose another with `--listen
-0.0.0.0:PORT`, `--admin 127.0.0.1:PORT` or `--https-listen 0.0.0.0:PORT` (on Windows, add
-them to the `mara-server.exe` line in `Start Mara server.cmd`).
+**Ports:** 8787 for devices, 8788 for the admin page (this computer only) and 8443 for
+built-in HTTPS, unless you chose others at the first start. They are saved in the data
+folder; change them on the admin page under **Ports** (applied at the next start). A
+`--listen 0.0.0.0:PORT`, `--admin 127.0.0.1:PORT` or `--https-listen 0.0.0.0:PORT` flag
+overrides the saved setting.
+
+At every start the console prints the address devices use, for example:
+
+```text
+mara-server: in Mara Sync, use the server address
+               http://192.168.1.10:8787      (devices on this network)
+               http://127.0.0.1:8787         (this computer)
+```
+
+(The server listens on `0.0.0.0`, meaning "every network interface"; that is not an
+address you can connect to.)
 
 ### 3. Set the admin password
 
@@ -125,7 +139,7 @@ DNS avoids this).
 
 Use them. Mara doesn't take them over: it gets **its own name** next to your existing
 site, e.g. `notes.example.com`, and your tunnel or web server forwards that name to the
-Mara server's home-network port (8787, or what you gave `--listen`). Your existing site
+Mara server's devices port (8787, or the one you chose; admin page → Ports). Your existing site
 keeps working unchanged, and your tunnel or web server provides the HTTPS.
 
 **Leave the admin page's Internet access off, and enter nothing there.** Its address field
@@ -291,7 +305,7 @@ mid-write may end in a partial record (the server cuts that off when it next rea
 
 ```
 secret                       random; for fake salts and code hashes
-config.json                  sign-up mode, limits, mail account, internet address (owner-only)
+config.json                  sign-up mode, limits, mail account, internet address, ports (owner-only)
 invites.json                 open account codes (hashed) and their usernames
 admin.json                   admin password: salt and hash
 tls/                         certificates and Let's Encrypt account keys
@@ -307,7 +321,7 @@ All commands take `--data DIR` (default: `./mara-data`) and work while the serve
 
 | Command | Does |
 |---|---|
-| `serve` | Run. Home network on `--listen` (default `0.0.0.0:8787`); admin page on `--admin` (default `127.0.0.1:8788`, loopback only; `--no-admin` turns it off; `--open` opens it in the browser); HTTPS from the page on `--https-listen` (default `0.0.0.0:8443`). |
+| `serve` | Run. Home network on `--listen` (default `0.0.0.0:` + the saved devices port, 8787); admin page on `--admin` (default `127.0.0.1:8788`, loopback only; `--no-admin` turns it off; `--open` opens it in the browser); HTTPS from the page on `--https-listen` (default `0.0.0.0:8443`). The first start in a console asks for the ports and saves them (Ports on the admin page). |
 | `serve --https [ADDRESS] [--staging]` | HTTPS only, set up from the command line instead of the page (`--listen` default `0.0.0.0:8443`). Without ADDRESS the router is asked. `--staging`: Let's Encrypt test certificates. |
 | `add-user NAME` | Create an account, or reset an unencrypted account's password (password from stdin). |
 | `accounts`, `approve NAME`, `remove-user NAME` | List accounts; approve a request; delete an account and its data (or deny a request). |

@@ -45,6 +45,62 @@ fn main() {
     }
 }
 
+/// First start in a console: ask which ports to use (Enter keeps the default). Each is
+/// tried at once, so a busy one is caught here rather than at start.
+fn ask_ports(mut p: mara_server::config::Ports) -> Result<mara_server::config::Ports, String> {
+    use std::io::{BufRead, Write};
+    eprintln!("mara-server: first start. Which ports should it use? (Enter keeps the default)");
+    let ask = |what: &str, default: u16, host: &str, taken: &[u16]| -> Result<u16, String> {
+        loop {
+            eprint!("  {what} [{default}]: ");
+            std::io::stderr().flush().ok();
+            let mut line = String::new();
+            if std::io::stdin()
+                .lock()
+                .read_line(&mut line)
+                .map_err(|e| e.to_string())?
+                == 0
+            {
+                return Ok(default); // stdin closed: keep the default
+            }
+            let line = line.trim();
+            let port = if line.is_empty() {
+                default
+            } else {
+                match line.parse::<u16>() {
+                    Ok(n) if n > 0 => n,
+                    _ => {
+                        eprintln!("    a port is a number from 1 to 65535");
+                        continue;
+                    }
+                }
+            };
+            if taken.contains(&port) {
+                eprintln!("    {port} is already used above; pick another");
+                continue;
+            }
+            match std::net::TcpListener::bind((host, port)) {
+                Ok(_) => return Ok(port),
+                Err(e) => eprintln!("    can't use {port}: {e}"),
+            }
+        }
+    };
+    p.devices = ask("Port for devices (sync)", p.devices, "0.0.0.0", &[])?;
+    p.admin = ask(
+        "Port for the admin page (this computer only)",
+        p.admin,
+        "127.0.0.1",
+        &[p.devices],
+    )?;
+    if p.https == p.devices || p.https == p.admin {
+        p.https = (8443..u16::MAX)
+            .find(|n| *n != p.devices && *n != p.admin)
+            .unwrap_or(8443);
+    }
+    eprintln!("  Saved. Change them later on the admin page (Ports).");
+    Ok(p)
+}
+
 fn run() -> Result<(), String> {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let opt = |name: &str, default: &str| -> String {
@@ -57,11 +113,11 @@ fn run() -> Result<(), String> {
     let data = opt("--data", "mara-data");
     // The admin page's listener: loopback only (its Host checks assume it, and nothing
     // else on the network should reach it). A busy port isn't fatal.
-    let admin = || -> Result<Option<mara_server::AdminPage>, String> {
+    let admin = |port: u16| -> Result<Option<mara_server::AdminPage>, String> {
         if args.iter().any(|a| a == "--no-admin") {
             return Ok(None);
         }
-        let addr: std::net::SocketAddr = opt("--admin", "127.0.0.1:8788")
+        let addr: std::net::SocketAddr = opt("--admin", &format!("127.0.0.1:{port}"))
             .parse()
             .map_err(|_| "--admin takes an address like 127.0.0.1:8788")?;
         if !addr.ip().is_loopback() {
@@ -93,6 +149,7 @@ fn run() -> Result<(), String> {
             let listener =
                 std::net::TcpListener::bind(&addr).map_err(|e| format!("listen {addr}: {e}"))?;
             eprintln!("mara-server: serving {data} on {addr} (HTTPS)");
+            let admin_port = store.settings.get().ports.admin;
             let note = if staging {
                 " (staging certificate: devices won't trust it)"
             } else {
@@ -104,20 +161,38 @@ fn run() -> Result<(), String> {
                 std::path::Path::new(&data),
                 address,
                 staging,
-                admin()?,
+                admin(admin_port)?,
                 move |url| eprintln!("mara-server: ready. In Mara Sync, connect to {url}{note}"),
             )
         }
         Some("serve") => {
-            let addr = opt("--listen", "0.0.0.0:8787");
+            let first = !std::path::Path::new(&data).join("config.json").exists();
             let store = Arc::new(Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?);
+            let flags = ["--listen", "--admin", "--https-listen"];
+            if first
+                && !args.iter().any(|a| flags.contains(&a.as_str()))
+                && std::io::IsTerminal::is_terminal(&std::io::stdin())
+            {
+                let ports = ask_ports(store.settings.get().ports)?;
+                store.settings.update(|c| c.ports = ports)?;
+            }
+            let ports = store.settings.get().ports;
+            let addr = opt("--listen", &format!("0.0.0.0:{}", ports.devices));
             let listener =
                 std::net::TcpListener::bind(&addr).map_err(|e| format!("listen {addr}: {e}"))?;
-            eprintln!(
-                "mara-server: serving {data} on http://{addr} (put TLS in front for remote access)"
+            let at = listener.local_addr().map_err(|e| e.to_string())?;
+            let mut lines = format!(
+                "mara-server: data folder {data}\nmara-server: in Mara Sync, use the server address"
             );
-            let https = opt("--https-listen", "0.0.0.0:8443");
-            mara_server::serve_with_admin_blocking(store, listener, admin()?, Some(https))
+            for (url, place) in mara_server::internet::device_urls(at) {
+                lines += &format!("\n               {url:<28}  ({place})");
+            }
+            eprintln!(
+                "{lines}\n             From outside your home: admin page → Internet access."
+            );
+            let https = opt("--https-listen", &format!("0.0.0.0:{}", ports.https));
+            let admin = admin(ports.admin)?;
+            mara_server::serve_with_admin_blocking(store, listener, admin, Some(https))
                 .map_err(|e| e.to_string())
         }
         Some("add-user") => {

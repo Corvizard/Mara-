@@ -271,6 +271,27 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
         p.store.settings.get().signup,
         mara_server::config::Signup::Invite
     );
+    // Ports are saved for the next start; they must differ.
+    ok(p.post(
+        "/api/ports",
+        Some(&s),
+        r#"{"devices":9000,"admin":9001,"https":9002}"#,
+    ));
+    assert_eq!(p.store.settings.get().ports.devices, 9000);
+    assert_eq!(
+        p.post(
+            "/api/ports",
+            Some(&s),
+            r#"{"devices":9000,"admin":9000,"https":9002}"#
+        )
+        .code,
+        400
+    );
+    assert!(
+        p.get("/api/overview", Some(&s))
+            .body
+            .contains(r#""ports_now""#)
+    );
     // Accounts are added by code: the host names them, the owner sets the password.
     let r = p.post("/api/invites", Some(&s), r#"{"user":"gil"}"#);
     assert!(r.body.contains(r#""code":""#), "{}", r.body);

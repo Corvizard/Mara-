@@ -1,7 +1,7 @@
 //! Server settings and invites (plan 0021 step 3), in the data folder:
 //!
 //! ```text
-//! <data>/config.json     sign-up mode, limits, public address (written by the admin)
+//! <data>/config.json     sign-up mode, limits, public address, ports (written by the admin)
 //! <data>/invites.json    single-use invite codes, stored hashed
 //! ```
 //!
@@ -64,6 +64,44 @@ pub struct Config {
     pub email_verification: bool,
     /// The outgoing mail account for those codes.
     pub smtp: Option<crate::email::Smtp>,
+    /// The ports `serve` listens on, unless a flag says otherwise. Changes apply at the next
+    /// start.
+    pub ports: Ports,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
+#[serde(default)]
+pub struct Ports {
+    /// Devices sync here (plain HTTP; on every interface).
+    pub devices: u16,
+    /// The admin page (this computer only).
+    pub admin: u16,
+    /// HTTPS for internet access (forward 443 here).
+    pub https: u16,
+}
+
+impl Default for Ports {
+    fn default() -> Self {
+        Self {
+            devices: 8787,
+            admin: 8788,
+            https: 8443,
+        }
+    }
+}
+
+impl Ports {
+    /// Ports must differ and be non-zero.
+    pub fn check(&self) -> Result<(), String> {
+        let p = [self.devices, self.admin, self.https];
+        if p.contains(&0) {
+            return Err("ports are 1-65535".into());
+        }
+        if p[0] == p[1] || p[0] == p[2] || p[1] == p[2] {
+            return Err("the three ports must differ".into());
+        }
+        Ok(())
+    }
 }
 
 impl Default for Config {
@@ -80,6 +118,7 @@ impl Default for Config {
             address: None,
             email_verification: false,
             smtp: None,
+            ports: Ports::default(),
         }
     }
 }
