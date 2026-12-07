@@ -13,6 +13,8 @@ const USAGE: &str = "usage:
       If it can't, forward the port by hand and give ADDRESS (your public IP address or
       domain). --staging: Let's Encrypt's test certificates (not trusted; for trying it
       out). See SELF_HOSTING.md.
+  Both serve the admin page at http://127.0.0.1:8788 (this computer only); change it
+  with --admin ADDR (a loopback address) or turn it off with --no-admin.
   mara-server add-user NAME [--data DIR]           (reads the password from stdin)
 
 Accounts and sign-up (also while the server runs; all take --data DIR):
@@ -48,6 +50,26 @@ fn run() -> Result<(), String> {
             .unwrap_or_else(|| default.to_owned())
     };
     let data = opt("--data", "mara-data");
+    // The admin page's listener: loopback only (its Host checks assume it, and nothing
+    // else on the network should reach it). A busy port isn't fatal.
+    let admin = || -> Result<Option<std::net::TcpListener>, String> {
+        if args.iter().any(|a| a == "--no-admin") {
+            return Ok(None);
+        }
+        let addr: std::net::SocketAddr = opt("--admin", "127.0.0.1:8788")
+            .parse()
+            .map_err(|_| "--admin takes an address like 127.0.0.1:8788")?;
+        if !addr.ip().is_loopback() {
+            return Err("--admin must be a loopback address (127.0.0.1 or [::1]); reach it from elsewhere through SSH".into());
+        }
+        match std::net::TcpListener::bind(addr) {
+            Ok(l) => Ok(Some(l)),
+            Err(e) => {
+                eprintln!("mara-server: no admin page: can't listen on {addr}: {e}");
+                Ok(None)
+            }
+        }
+    };
     match args.first().map(String::as_str) {
         Some("serve") if args.iter().any(|a| a == "--https") => {
             // The address after --https, if given; without it the router is asked.
@@ -74,6 +96,7 @@ fn run() -> Result<(), String> {
                 std::path::Path::new(&data),
                 address,
                 staging,
+                admin()?,
                 move |url| eprintln!("mara-server: ready. In Mara Sync, connect to {url}{note}"),
             )
         }
@@ -85,7 +108,8 @@ fn run() -> Result<(), String> {
             eprintln!(
                 "mara-server: serving {data} on http://{addr} (put TLS in front for remote access)"
             );
-            mara_server::serve_blocking(store, listener).map_err(|e| e.to_string())
+            mara_server::serve_with_admin_blocking(store, listener, admin()?)
+                .map_err(|e| e.to_string())
         }
         Some("add-user") => {
             let name = args.get(1).filter(|n| !n.starts_with("--")).ok_or(USAGE)?;

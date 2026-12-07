@@ -1,0 +1,303 @@
+// Mara server admin page (plan 0021 step 4). Builds everything with DOM calls and
+// textContent: nothing from the server is ever parsed as HTML.
+'use strict';
+
+const main = document.getElementById('main');
+
+/** Make an element: el('button', {class: 'x', onclick: f}, 'text', child…). */
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, '');
+    else if (v !== false && v != null) e.setAttribute(k, String(v));
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null) continue;
+    e.append(kid instanceof Node ? kid : document.createTextNode(String(kid)));
+  }
+  return e;
+}
+
+async function api(path, body) {
+  const opts = body === undefined
+    ? { credentials: 'same-origin' }
+    : {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json', 'X-Mara-Admin': '1' },
+        body: JSON.stringify(body),
+      };
+  const r = await fetch(path, opts);
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 && path !== '/api/login') {
+    show();
+    throw new Error('log in again');
+  }
+  if (!r.ok) throw new Error(data.error || 'HTTP ' + r.status);
+  return data;
+}
+
+function message(where, text, error) {
+  where.textContent = text;
+  where.className = 'msg' + (error ? ' err' : '');
+}
+
+/** A button that runs `f`, showing its result or error in `out`. */
+function action(label, f, out, cls) {
+  return el('button', {
+    class: cls,
+    onclick: async (ev) => {
+      ev.target.disabled = true;
+      try {
+        const done = await f();
+        if (done !== false) await show();
+      } catch (e) {
+        if (out) message(out, e.message, true);
+        else alert(e.message);
+      } finally {
+        ev.target.disabled = false;
+      }
+    },
+  }, label);
+}
+
+function size(bytes) {
+  if (bytes == null) return '—';
+  const u = ['B', 'KB', 'MB', 'GB', 'TB'];
+  let i = 0;
+  while (bytes >= 1024 && i < u.length - 1) { bytes /= 1024; i++; }
+  return (i ? bytes.toFixed(1) : bytes) + ' ' + u[i];
+}
+
+function date(secs) {
+  return secs ? new Date(secs * 1000).toLocaleDateString() : '—';
+}
+
+/* ------------------------------------------------------------ first start --- */
+
+function setupView() {
+  const token = new URLSearchParams(location.hash.slice(1)).get('setup') || '';
+  const pw = el('input', { type: 'password', autocomplete: 'new-password', minlength: 10 });
+  const again = el('input', { type: 'password', autocomplete: 'new-password' });
+  const out = el('p', { class: 'msg' });
+  const form = el('section', {},
+    el('h2', {}, 'Set the admin password'),
+    el('p', { class: 'hint' },
+      token
+        ? 'This password protects this page. At least 10 characters.'
+        : 'Open the setup link the server printed in its console when it started.'),
+    el('label', {}, el('span', {}, 'Password'), pw),
+    el('label', {}, el('span', {}, 'Again'), again),
+    action('Save', async () => {
+      if (pw.value !== again.value) throw new Error("the passwords don't match");
+      await api('/api/setup', { token, password: pw.value });
+      history.replaceState(null, '', '/'); // drop the token from the address bar
+    }, out, 'primary'),
+    out);
+  main.replaceChildren(form);
+}
+
+function loginView() {
+  const pw = el('input', { type: 'password', autocomplete: 'current-password' });
+  const out = el('p', { class: 'msg' });
+  const go = action('Log in', async () => {
+    await api('/api/login', { password: pw.value });
+  }, out, 'primary');
+  pw.addEventListener('keydown', (e) => { if (e.key === 'Enter') go.click(); });
+  main.replaceChildren(el('section', {},
+    el('h2', {}, 'Log in'),
+    el('label', {}, el('span', {}, 'Admin password'), pw),
+    go, out));
+  pw.focus();
+}
+
+/* --------------------------------------------------------------- sections --- */
+
+function accountsSection(o) {
+  const out = el('p', { class: 'msg' });
+  const pending = o.accounts.filter((a) => a.pending || a.unverified).length;
+  const rows = o.accounts.map((a) => {
+    const state = a.unverified
+      ? el('span', { class: 'tag wait' }, 'waiting for email code')
+      : a.pending
+        ? el('span', { class: 'tag wait' }, 'waiting for approval')
+        : el('span', { class: 'tag' }, a.encrypted ? 'encrypted' : 'not encrypted');
+    const buttons = [];
+    if (a.pending) {
+      buttons.push(action('Approve', () => api(`/api/accounts/${encodeURIComponent(a.user)}/approve`, {}), out, 'primary'));
+    }
+    if (!a.encrypted && !a.pending && !a.unverified) {
+      buttons.push(action('Reset password', async () => {
+        const p = prompt(`New password for ${a.user} (at least 8 characters). Tell them yourself.`);
+        if (!p) return false;
+        await api(`/api/accounts/${encodeURIComponent(a.user)}/password`, { password: p });
+        message(out, `Password of ${a.user} changed.`);
+        return false;
+      }, out));
+    }
+    buttons.push(action(a.pending ? 'Deny' : 'Remove', async () => {
+      const what = a.pending
+        ? `Deny ${a.user}'s request?`
+        : `Delete ${a.user} and all their notes on this server? Their devices keep their own copies.`;
+      if (!confirm(what)) return false;
+      await api(`/api/accounts/${encodeURIComponent(a.user)}/remove`, {});
+    }, out, 'danger'));
+    return el('tr', {},
+      el('td', {}, a.user, a.email ? el('div', { class: 'hint' }, a.email) : null),
+      el('td', {}, state),
+      el('td', {}, a.pending || a.unverified ? '—' : `${size(a.bytes)} · ${a.notes} notes · ${a.images} images`),
+      el('td', {}, date(a.created)),
+      el('td', { class: 'actions' }, buttons));
+  });
+  return el('section', {},
+    el('h2', {}, `Accounts (${o.accounts.length}${pending ? `, ${pending} waiting` : ''})`),
+    rows.length
+      ? el('table', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'State'), el('th', {}, 'Stored'), el('th', {}, 'Since'), el('th', {})), rows)
+      : el('p', { class: 'hint' }, 'No accounts yet. People create them from Mara Sync (Sync → Server → Create account).'),
+    out);
+}
+
+function signupSection(o) {
+  const out = el('p', { class: 'msg' });
+  const modes = [
+    ['request', 'Anyone may ask; I approve each account (recommended)'],
+    ['invite', 'Only people I give an invite code'],
+    ['open', 'Anyone, at once'],
+  ];
+  const select = el('select', {}, modes.map(([v, t]) =>
+    el('option', { value: v, selected: v === o.signup }, t)));
+  const invites = o.invites.map(([id, exp]) => el('tr', {},
+    el('td', {}, id), el('td', {}, 'expires ' + date(exp)),
+    el('td', { class: 'actions' }, action('Revoke', () => api(`/api/invites/${encodeURIComponent(id)}/revoke`, {}), out, 'danger'))));
+  const codeOut = el('p', { class: 'code' });
+  return el('section', {},
+    el('h2', {}, 'Who can create accounts'),
+    el('div', { class: 'row' }, select,
+      action('Save', async () => {
+        if (select.value === 'open' && !confirm('Anyone who finds this server can then create an account and store notes on it. Continue?')) return false;
+        await api('/api/signup', { mode: select.value });
+      }, out, 'primary')),
+    o.signup === 'open' && !o.email_verification
+      ? el('p', { class: 'hint' }, 'Tip: on a server reachable from the internet, require email verification below.')
+      : null,
+    el('h2', {}, 'Invites'),
+    el('p', { class: 'hint' }, 'Single-use codes, valid 7 days. Shown once: copy it before leaving the page.'),
+    action('New invite code', async () => {
+      const r = await api('/api/invites', {});
+      await show();
+      codeOut.textContent = r.code;
+      document.getElementById('invite-out')?.replaceWith(codeOut);
+      return false;
+    }, out),
+    el('span', { id: 'invite-out' }),
+    invites.length ? el('table', {}, invites) : null,
+    out);
+}
+
+function mailSection(o) {
+  const out = el('p', { class: 'msg' });
+  const m = o.mail || { host: '', port: 465, user: '', from: '' };
+  const host = el('input', { value: m.host, placeholder: 'smtp.example.com', size: 28 });
+  const port = el('input', { class: 'num', value: m.port, type: 'number', min: 1, max: 65535 });
+  const user = el('input', { value: m.user, autocomplete: 'off', size: 28 });
+  const pass = el('input', { type: 'password', autocomplete: 'new-password', placeholder: o.mail ? '(unchanged)' : '', size: 28 });
+  const from = el('input', { value: m.from, placeholder: 'Mara <you@example.com>', size: 28 });
+  const preset = el('select', {
+    onchange: () => {
+      const p = o.mail_presets[preset.value];
+      if (p) { host.value = p[1]; port.value = p[2]; }
+    },
+  }, el('option', { value: '' }, 'Fill in for…'), o.mail_presets.map((p, i) => el('option', { value: i }, p[0])));
+  const to = el('input', { type: 'email', placeholder: 'you@example.com', size: 28 });
+  return el('section', {},
+    el('h2', {}, 'Email verification'),
+    el('p', { class: 'hint' },
+      'New accounts must confirm an email address with a mailed code. Your server sends it through an email account you own (for Gmail, create an "app password").'),
+    el('label', {}, el('input', {
+      type: 'checkbox', checked: o.email_verification,
+      onchange: async (e) => {
+        try { await api('/api/verify-email', { on: e.target.checked }); await show(); }
+        catch (err) { e.target.checked = !e.target.checked; message(out, err.message, true); }
+      },
+    }), ' Require a verified email address for new accounts'),
+    el('div', { class: 'row' }, preset),
+    el('label', {}, el('span', {}, 'Mail server'), host, ' port ', port),
+    el('label', {}, el('span', {}, 'Username'), user),
+    el('label', {}, el('span', {}, 'Password'), pass),
+    el('label', {}, el('span', {}, 'Sender'), from),
+    action('Save mail account', () => api('/api/mail', {
+      host: host.value, port: Number(port.value), user: user.value, password: pass.value, from: from.value,
+    }), out, 'primary'),
+    el('div', { class: 'row' }, to, action('Send test email', async () => {
+      await api('/api/mail/test', { to: to.value });
+      message(out, 'Sent. Check the inbox (and the spam folder).');
+      return false;
+    }, out)),
+    out);
+}
+
+function limitsSection(o) {
+  const out = el('p', { class: 'msg' });
+  const gib = (b) => (b / 2 ** 30).toFixed(1).replace(/\.0$/, '');
+  const f = {
+    max_accounts: el('input', { class: 'num', type: 'number', min: 1, value: o.max_accounts }),
+    max_pending: el('input', { class: 'num', type: 'number', min: 0, value: o.max_pending }),
+    quota: el('input', { class: 'num', type: 'number', min: 0.01, step: 0.5, value: gib(o.quota_bytes) }),
+    notes: el('input', { class: 'num', type: 'number', min: 1, value: o.quota_notes }),
+    images: el('input', { class: 'num', type: 'number', min: 0, value: o.quota_images }),
+    total: el('input', { class: 'num', type: 'number', min: 0, step: 1, value: o.total_bytes ? gib(o.total_bytes) : '', placeholder: 'no limit' }),
+  };
+  return el('section', {},
+    el('h2', {}, 'Limits'),
+    el('label', {}, el('span', {}, 'Accounts'), f.max_accounts),
+    el('label', {}, el('span', {}, 'Waiting requests'), f.max_pending),
+    el('label', {}, el('span', {}, 'Storage per account'), f.quota, ' GB'),
+    el('label', {}, el('span', {}, 'Notes per account'), f.notes),
+    el('label', {}, el('span', {}, 'Images per account'), f.images),
+    el('label', {}, el('span', {}, 'All accounts together'), f.total, ' GB'),
+    action('Save limits', () => api('/api/limits', {
+      max_accounts: Number(f.max_accounts.value),
+      max_pending: Number(f.max_pending.value),
+      quota_bytes: Math.round(Number(f.quota.value) * 2 ** 30),
+      quota_notes: Number(f.notes.value),
+      quota_images: Number(f.images.value),
+      total_bytes: f.total.value ? Math.round(Number(f.total.value) * 2 ** 30) : null,
+    }), out, 'primary'),
+    out);
+}
+
+function passwordSection() {
+  const out = el('p', { class: 'msg' });
+  const old = el('input', { type: 'password', autocomplete: 'current-password' });
+  const next = el('input', { type: 'password', autocomplete: 'new-password' });
+  return el('section', {},
+    el('h2', {}, 'Admin password'),
+    el('label', {}, el('span', {}, 'Current'), old),
+    el('label', {}, el('span', {}, 'New'), next),
+    action('Change', async () => {
+      await api('/api/password', { old: old.value, new: next.value });
+      message(out, 'Changed. Other browsers must log in again.');
+      return false;
+    }, out),
+    out);
+}
+
+/* ------------------------------------------------------------------- main --- */
+
+async function show() {
+  const s = await api('/api/state');
+  document.getElementById('logout').hidden = !s.logged_in;
+  if (s.setup_needed) return setupView();
+  if (!s.logged_in) return loginView();
+  const o = await api('/api/overview');
+  document.getElementById('version').textContent = 'version ' + o.version;
+  main.replaceChildren(accountsSection(o), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
+}
+
+document.getElementById('logout').addEventListener('click', async () => {
+  await api('/api/logout', {});
+  show();
+});
+
+show().catch((e) => message(main, e.message, true));

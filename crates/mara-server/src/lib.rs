@@ -3,6 +3,7 @@
 
 pub mod store;
 
+pub mod admin;
 pub mod config;
 pub mod email;
 pub mod limits;
@@ -834,6 +835,7 @@ pub fn serve_https_blocking(
     data: &std::path::Path,
     address: Option<String>,
     staging: bool,
+    admin: Option<std::net::TcpListener>,
     ready: impl FnOnce(String) + Send + 'static,
 ) -> Result<(), String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -844,6 +846,9 @@ pub fn serve_https_blocking(
         .build()
         .map_err(|e| e.to_string())?;
     rt.block_on(async move {
+        if let Some(admin) = admin {
+            start_admin(&store, admin).map_err(|e| e.to_string())?;
+        }
         let router = match upnp::Router::open(port).await {
             Ok((router, public)) => {
                 eprintln!(
@@ -941,12 +946,44 @@ async fn stop_signal() {
 
 /// Serve on an already-bound listener until the process ends (used by `main` and tests).
 pub fn serve_blocking(store: Arc<Store>, listener: std::net::TcpListener) -> std::io::Result<()> {
+    serve_with_admin_blocking(store, listener, None)
+}
+
+/// Start the admin page on `admin` (plan 0021 step 4), printing the first-start setup link.
+fn start_admin(store: &Arc<Store>, admin: std::net::TcpListener) -> std::io::Result<()> {
+    admin.set_nonblocking(true)?;
+    let port = admin.local_addr()?.port();
+    let (state, link) = admin::Admin::new(store.clone(), port);
+    match link {
+        Some(link) => eprintln!(
+            "mara-server: set the admin password (once) at {link}\n             (open it on this computer; the link works until the password is set)"
+        ),
+        None => eprintln!("mara-server: admin page at http://127.0.0.1:{port}"),
+    }
+    let listener = tokio::net::TcpListener::from_std(admin)?;
+    tokio::spawn(async move {
+        if let Err(e) = admin::serve(state, listener).await {
+            eprintln!("mara-server: admin page stopped: {e}");
+        }
+    });
+    Ok(())
+}
+
+/// Like [`serve_blocking`], with the admin page on `admin` if given.
+pub fn serve_with_admin_blocking(
+    store: Arc<Store>,
+    listener: std::net::TcpListener,
+    admin: Option<std::net::TcpListener>,
+) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_io()
         .enable_time()
         .build()?;
     rt.block_on(async move {
+        if let Some(admin) = admin {
+            start_admin(&store, admin)?;
+        }
         let listener = limits::PlainListener::new(tokio::net::TcpListener::from_std(listener)?);
         axum::serve(
             listener,

@@ -180,6 +180,9 @@ pub fn recovery_keys(code: &RecoveryCode) -> Derived {
     }
 }
 
+/// Shortest account password accepted (the app, `add-user` and the admin page).
+pub const MIN_PASSWORD: usize = 8;
+
 /// A fresh random salt for a (new) password.
 pub fn new_salt() -> Result<[u8; SALT_LEN], String> {
     let mut s = [0u8; SALT_LEN];

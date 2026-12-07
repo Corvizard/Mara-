@@ -1,0 +1,297 @@
+//! The admin page (plan 0021 step 4) against what a hostile website in the admin's own
+//! browser could send: other Host names (DNS rebinding), cross-site posts, no session.
+//! Raw sockets, so each request is exactly what is written here.
+
+use std::io::{Read, Write};
+use std::net::TcpStream;
+use std::sync::Arc;
+use std::time::Duration;
+
+use mara_server::Store;
+use mara_server::admin::{self, Admin};
+
+const ADMIN_PASSWORD: &str = "a long admin password";
+
+struct Page {
+    addr: String,
+    store: Arc<Store>,
+    token: String,
+}
+
+fn page(name: &str) -> Page {
+    let dir = std::env::temp_dir().join(format!("mara-admin-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let store = Arc::new(Store::open(&dir).unwrap());
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let (state, link) = Admin::new(store.clone(), listener.local_addr().unwrap().port());
+    let token = link.unwrap().split_once("#setup=").unwrap().1.to_owned();
+    std::thread::spawn(move || {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        rt.block_on(async move {
+            let l = tokio::net::TcpListener::from_std(listener).unwrap();
+            admin::serve(state, l).await
+        })
+    });
+    Page { addr, store, token }
+}
+
+struct Reply {
+    code: u16,
+    head: String,
+    body: String,
+}
+
+impl Page {
+    /// One request with the given extra header lines (each ending in \r\n).
+    fn raw(&self, method: &str, path: &str, headers: &str, body: &str) -> Reply {
+        let mut s = TcpStream::connect(&self.addr).unwrap();
+        s.set_read_timeout(Some(Duration::from_secs(30))).unwrap();
+        let req = format!(
+            "{method} {path} HTTP/1.1\r\nConnection: close\r\n{headers}Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        s.write_all(req.as_bytes()).unwrap();
+        let mut out = Vec::new();
+        let _ = s.read_to_end(&mut out);
+        let text = String::from_utf8_lossy(&out).into_owned();
+        let (head, body) = text.split_once("\r\n\r\n").unwrap_or((&text, ""));
+        Reply {
+            code: head
+                .split(' ')
+                .nth(1)
+                .and_then(|c| c.parse().ok())
+                .unwrap_or(0),
+            head: head.to_ascii_lowercase(),
+            body: body.to_owned(),
+        }
+    }
+
+    fn host(&self) -> String {
+        format!("Host: {}\r\n", self.addr)
+    }
+
+    /// What the page's own script sends.
+    fn post(&self, path: &str, cookie: Option<&str>, body: &str) -> Reply {
+        let cookie = cookie
+            .map(|c| format!("Cookie: mara_admin={c}\r\n"))
+            .unwrap_or_default();
+        let h = format!(
+            "{}Origin: http://{}\r\nX-Mara-Admin: 1\r\nContent-Type: application/json\r\n{cookie}",
+            self.host(),
+            self.addr
+        );
+        self.raw("POST", path, &h, body)
+    }
+
+    fn get(&self, path: &str, cookie: Option<&str>) -> Reply {
+        let cookie = cookie
+            .map(|c| format!("Cookie: mara_admin={c}\r\n"))
+            .unwrap_or_default();
+        self.raw("GET", path, &format!("{}{cookie}", self.host()), "")
+    }
+
+    fn set_up(&self) -> String {
+        let r = self.post(
+            "/api/setup",
+            None,
+            &format!(
+                r#"{{"token":"{}","password":"{ADMIN_PASSWORD}"}}"#,
+                self.token
+            ),
+        );
+        assert_eq!(r.code, 200, "{}", r.body);
+        session_of(&r)
+    }
+}
+
+fn session_of(r: &Reply) -> String {
+    let line = r
+        .head
+        .lines()
+        .find(|l| l.starts_with("set-cookie: mara_admin="))
+        .unwrap();
+    assert!(
+        line.contains("httponly") && line.contains("samesite=strict"),
+        "{line}"
+    );
+    line["set-cookie: mara_admin=".len()..]
+        .split(';')
+        .next()
+        .unwrap()
+        .to_owned()
+}
+
+#[test]
+fn other_host_names_are_refused() {
+    let p = page("host");
+    // A DNS-rebinding page reaches this port under its own name.
+    let r = p.raw("GET", "/api/state", "Host: evil.example:8788\r\n", "");
+    assert_eq!(r.code, 421);
+    let r = p.raw("GET", "/", "", "");
+    assert_eq!(r.code, 421, "no Host at all");
+    let r = p.get("/", None);
+    assert_eq!(r.code, 200);
+    assert!(
+        r.head
+            .contains("content-security-policy: default-src 'none'")
+    );
+    assert!(r.head.contains("x-frame-options: deny"));
+}
+
+#[test]
+fn changes_need_this_pages_origin_and_header() {
+    let p = page("origin");
+    let body = format!(r#"{{"token":"{}","password":"{ADMIN_PASSWORD}"}}"#, p.token);
+    let json = "Content-Type: application/json\r\n";
+    // A cross-site form or fetch: wrong Origin, or none, or no custom header.
+    for extra in [
+        format!("Origin: http://evil.example\r\nX-Mara-Admin: 1\r\n{json}"),
+        format!("X-Mara-Admin: 1\r\n{json}"),
+        format!("Origin: http://{}\r\n{json}", p.addr),
+        format!("Origin: null\r\nX-Mara-Admin: 1\r\n{json}"),
+    ] {
+        let r = p.raw("POST", "/api/setup", &format!("{}{extra}", p.host()), &body);
+        assert_eq!(r.code, 403, "{extra}");
+    }
+    // Still not set up.
+    assert!(
+        p.get("/api/state", None)
+            .body
+            .contains(r#""setup_needed":true"#)
+    );
+}
+
+#[test]
+fn setup_works_once_with_the_printed_token() {
+    let p = page("setup");
+    let wrong = p.post(
+        "/api/setup",
+        None,
+        &format!(
+            r#"{{"token":"{}","password":"{ADMIN_PASSWORD}"}}"#,
+            "0".repeat(48)
+        ),
+    );
+    assert_eq!(wrong.code, 403);
+    let short = p.post(
+        "/api/setup",
+        None,
+        &format!(r#"{{"token":"{}","password":"short"}}"#, p.token),
+    );
+    assert_eq!(short.code, 400);
+    let session = p.set_up();
+    let again = p.post(
+        "/api/setup",
+        None,
+        &format!(r#"{{"token":"{}","password":"another password"}}"#, p.token),
+    );
+    assert_eq!(again.code, 409);
+    assert_eq!(p.get("/api/overview", Some(&session)).code, 200);
+    // The password file is owner-only and holds no password.
+    let file = p.store.dir().join("admin.json");
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(!text.contains(ADMIN_PASSWORD));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(
+            std::fs::metadata(&file).unwrap().permissions().mode() & 0o777,
+            0o600
+        );
+    }
+}
+
+#[test]
+fn sessions_gate_everything_and_end_on_logout() {
+    let p = page("session");
+    let first = p.set_up();
+    assert_eq!(p.get("/api/overview", None).code, 401);
+    assert_eq!(p.get("/api/overview", Some("00ff")).code, 401);
+    assert_eq!(p.post("/api/signup", None, r#"{"mode":"open"}"#).code, 401);
+    // Log in again from "another browser".
+    assert_eq!(
+        p.post("/api/login", None, r#"{"password":"wrong password!"}"#)
+            .code,
+        401
+    );
+    let r = p.post(
+        "/api/login",
+        None,
+        &format!(r#"{{"password":"{ADMIN_PASSWORD}"}}"#),
+    );
+    assert_eq!(r.code, 200);
+    let second = session_of(&r);
+    assert_ne!(first, second);
+    assert_eq!(p.post("/api/logout", Some(&first), "{}").code, 200);
+    assert_eq!(p.get("/api/overview", Some(&first)).code, 401);
+    assert_eq!(p.get("/api/overview", Some(&second)).code, 200);
+}
+
+#[test]
+fn manages_accounts_and_settings_without_leaking_secrets() {
+    let p = page("manage");
+    let s = p.set_up();
+    let ok = |r: Reply| assert_eq!(r.code, 200, "{}", r.body);
+    ok(p.post("/api/signup", Some(&s), r#"{"mode":"invite"}"#));
+    assert_eq!(
+        p.store.settings.get().signup,
+        mara_server::config::Signup::Invite
+    );
+    let r = p.post("/api/invites", Some(&s), "{}");
+    assert!(r.body.contains(r#""code":""#));
+    ok(p.post(
+        "/api/mail",
+        Some(&s),
+        r#"{"host":"smtp.example.com","port":465,"user":"me","password":"mail-secret-123","from":"Mara <me@example.com>"}"#,
+    ));
+    // Saving without a password keeps the old one.
+    ok(p.post(
+        "/api/mail",
+        Some(&s),
+        r#"{"host":"smtp.example.com","port":587,"user":"me","from":"me@example.com"}"#,
+    ));
+    let smtp = p.store.settings.get().smtp.unwrap();
+    assert_eq!(
+        (smtp.port, smtp.password.as_str()),
+        (587, "mail-secret-123")
+    );
+    // A host that could smuggle anything else is refused.
+    assert_eq!(
+        p.post(
+            "/api/mail",
+            Some(&s),
+            r#"{"host":"x\r\nRCPT TO:<a@b>","port":25,"user":"","from":"me@example.com"}"#,
+        )
+        .code,
+        400
+    );
+    ok(p.post("/api/verify-email", Some(&s), r#"{"on":true}"#));
+    // A pending account, approved from the page.
+    p.store
+        .sign_up("ann", &[7; 16], &[9; 32], true, None)
+        .unwrap();
+    let o = p.get("/api/overview", Some(&s)).body;
+    assert!(o.contains(r#""user":"ann""#) && o.contains(r#""pending":true"#));
+    assert!(
+        !o.contains("mail-secret-123"),
+        "the mail password never leaves the server"
+    );
+    ok(p.post("/api/accounts/ann/approve", Some(&s), "{}"));
+    assert!(!p.store.accounts()[0].pending);
+    // Names that aren't accounts, including path tricks, find nothing.
+    assert_eq!(
+        p.post("/api/accounts/..%2Fconfig/remove", Some(&s), "{}")
+            .code,
+        404
+    );
+    ok(p.post("/api/accounts/ann/remove", Some(&s), "{}"));
+    assert!(p.store.accounts().is_empty());
+    // Limits that would lock everyone out are refused.
+    let none = r#"{"max_accounts":0,"max_pending":0,"quota_bytes":0,"quota_notes":0,"quota_images":0,"total_bytes":null}"#;
+    assert_eq!(p.post("/api/limits", Some(&s), none).code, 400);
+}

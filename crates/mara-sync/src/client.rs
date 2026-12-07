@@ -64,8 +64,7 @@ pub struct RemoteNote {
     pub deleted: bool,
 }
 
-/// Shortest password accepted (the server's `add-user` asks the same).
-pub const MIN_PASSWORD: usize = 8;
+pub use crate::keys::MIN_PASSWORD;
 
 fn check_password(p: &str) -> Result<(), Error> {
     if p.chars().count() < MIN_PASSWORD {

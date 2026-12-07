@@ -313,7 +313,7 @@ pub struct Store {
 }
 
 /// Compare without an early exit, so timing doesn't leak how much matched.
-fn same(a: &[u8], b: &[u8]) -> bool {
+pub fn same(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
 }
 
@@ -371,6 +371,11 @@ impl Store {
             tokens: Mutex::default(),
             users: Mutex::default(),
         })
+    }
+
+    /// The data folder.
+    pub fn dir(&self) -> &std::path::Path {
+        &self.dir
     }
 
     fn user_path(&self, user: &str) -> PathBuf {

@@ -145,7 +145,7 @@ this list, recorded in the Log.
   `/v1/signup`, login answers for pending accounts; tests in `crates/mara-server/tests/`.
 - [x] 3b. Email verification: SMTP settings, codes (expiry, tries, single use), sign-up
   with email when on; tests with a fake mail sender (no network).
-- [ ] 4. Admin listener + page: setup token, admin password (derived hash, like accounts),
+- [x] 4. Admin listener + page: setup token, admin password (derived hash, like accounts),
   session, Origin/Host checks; status, accounts, sign-up mode, invites. Tests for auth and
   the checks.
 - [ ] 5. Internet access on the page: address, UPnP or by-hand steps, staging check, real
@@ -301,3 +301,19 @@ Windows/macOS).
   Audit: an open server with verification still mails whoever signs up (bounded by the
   sign-up limits: 3/address/hour, 30/hour); addresses are personal data, shown only to the
   admin (CLI now, admin page in step 4).
+- 2026-12-06: step 4. `src/admin.rs` + `admin/{index.html,admin.js,admin.css}` (embedded
+  with `include_str!`), on `--admin` (default 127.0.0.1:8788; non-loopback refused, busy
+  port only warns). Defences: Host must be this listener's loopback name (421 otherwise:
+  DNS rebinding); every non-GET needs `Origin` = the page and `X-Mara-Admin` (403);
+  setup link with a 24-byte token, printed once, constant-time compare; admin password
+  Argon2id + SHA-256 in `admin.json` (0600), min 10 chars; sessions HttpOnly
+  SameSite=Strict, 30 min idle / 12 h max, 32 kept, all dropped on password change;
+  one global throttle for login/setup/password change (5 free, then 2 s doubling to 15
+  min); CSP `default-src 'none'`, no inline script or style, frame-ancestors none,
+  no-store; the script only uses `textContent`; the mail password is never sent back
+  (empty field keeps it); mail host restricted to name characters. `keys::MIN_PASSWORD`
+  now the one copy (client re-exports). Tests: `tests/admin.rs` (5: host, origin, setup,
+  sessions, management without leaks). Checked in headless Chromium: setup, invite,
+  log out/in, no CSP violations.
+  Accepted: a local process on the server can reach the page (it can read the data folder
+  anyway); the global throttle lets a local process delay the admin's login.

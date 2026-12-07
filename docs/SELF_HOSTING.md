@@ -80,6 +80,23 @@ Unverified accounts are deleted after a day.
 mara-server serve --data /srv/mara --listen 127.0.0.1:8787
 ```
 
+### The admin page
+
+`serve` also opens an admin page at <http://127.0.0.1:8788>, reachable only from the
+server's own computer. It does what the account commands above do: approve requests,
+remove accounts, make invites, choose who may sign up, set limits and the mail account.
+On the first start the server prints a one-time setup link (in the console, or
+`journalctl -u mara-server`); open it to choose the admin password (at least 10
+characters). On a server without a screen, reach the page through SSH:
+
+```bash
+ssh -L 8788:127.0.0.1:8788 you@server    # then open http://127.0.0.1:8788 on your computer
+```
+
+`--admin ADDR` moves it (loopback addresses only); `--no-admin` turns it off. Forgot the
+admin password? Stop the server, delete `admin.json` from the data folder, and start it
+again for a new setup link.
+
 As a systemd service:
 
 ```ini
@@ -155,7 +172,10 @@ The server protects itself against abuse (plan 0021); the values are built in fo
 ## What's on disk
 
 ```
-/srv/mara/secret                       random; used for fake salts
+/srv/mara/secret                       random; used for fake salts and code hashes
+/srv/mara/config.json                  sign-up mode, limits, mail account (owner-only)
+/srv/mara/invites.json                 open invites, hashed
+/srv/mara/admin.json                   admin page password: salt and hash
 /srv/mara/users/<user>.json            salt, login key hash; encrypted accounts also the
                                        master key and recovery entry, both encrypted
 /srv/mara/users/<user>.key             older servers' master key file (moved into .json)

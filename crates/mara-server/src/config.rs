@@ -146,7 +146,7 @@ impl<T: for<'de> Deserialize<'de> + Default> Cached<T> {
 }
 
 /// Write `value` atomically, readable by the server's user only.
-fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
+pub fn save<T: Serialize>(path: &Path, value: &T) -> Result<(), String> {
     let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
     let tmp = path.with_extension(format!("tmp-{}", to_hex(&random::<8>())));
     fs::write(&tmp, json).map_err(|e| e.to_string())?;
