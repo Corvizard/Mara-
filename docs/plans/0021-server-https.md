@@ -360,3 +360,16 @@ Windows/macOS).
   (Enter = default, each tried by binding), CLI flags override; admin page "Ports" saves
   for the next start and flags a pending restart. Prompt checked in a pty, page in
   headless Chromium.
+- 2026-12-07: step 6, sign-up without a code (mara-sync). Sync panel: "Create an account"
+  → server address → `sync_signup_mode` → form for open/request (email field when
+  verification is on), or "Ask for a code" for invite mode and old servers (→ the code
+  form, address filled in). `sync_sign_up` takes an optional code and email and returns
+  `{state: active|pending|verify, status}`; new `sync_verify_email`, `sync_new_email_code`.
+  Screens: "Check your email" (code, send a new one), "Waiting for approval" (Check
+  again). Connect on a waiting or unverified account opens the matching screen. Encrypted
+  accounts are offered their recovery code right after creation (code sign-up too).
+  Checked in the real Mara Sync webview against a scratch server: request (pending, "Not
+  approved yet", approve, recovery code, encrypted sync), open (plain account, synced),
+  invite (→ code form → carol created), Connect on a waiting account. **Not checked:** the
+  emailed-code screen (needs a real mail account: the server won't turn verification on
+  without one), Android. Left in step 6: desktop "Manage server" link, emulator check.

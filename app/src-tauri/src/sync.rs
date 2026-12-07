@@ -437,31 +437,105 @@ pub fn sync_connect(
     use_session(s, url, user, &session)
 }
 
-/// Create the account the server's owner named, with the code they gave (plan 0021), then
-/// connect. Only a fresh salt and the key derived from `password` reach the server.
+/// How a server takes new accounts, for the sign-up form (plan 0021). None when the
+/// server is too old to create accounts from the app.
+#[tauri::command(async)]
+pub fn sync_signup_mode(app: AppHandle, url: String) -> Result<Option<client::SignupMode>, String> {
+    let url = check_url(&url)?;
+    allow_network(&app, &url)?;
+    client::signup_mode(&url).map_err(|e| e.to_string())
+}
+
+/// What a sign-up step left to do; on "active" the app is connected and `status` set.
+#[derive(Serialize)]
+pub struct SignUpResult {
+    /// "active", "pending" (waits for the owner's approval) or "verify" (emailed code).
+    state: &'static str,
+    status: Option<Status>,
+}
+
+/// Connect once the account is active; otherwise say what it waits for.
+fn after_sign_up(
+    s: &Shared,
+    signed: client::Signed,
+    url: String,
+    user: String,
+    password: &str,
+    encrypt: bool,
+) -> Result<SignUpResult, String> {
+    let state = match signed {
+        client::Signed::Pending => "pending",
+        client::Signed::Verify => "verify",
+        client::Signed::Active => {
+            let session =
+                client::connect(&url, &user, password, encrypt).map_err(|e| e.to_string())?;
+            let status = use_session(s, url, user, &session)?;
+            return Ok(SignUpResult {
+                state: "active",
+                status: Some(status),
+            });
+        }
+    };
+    Ok(SignUpResult {
+        state,
+        status: None,
+    })
+}
+
+/// Create an account (plan 0021): with the code the server's owner gave (ADR 0023), or
+/// without one where the server takes sign-ups, then connect if it's active at once. Only
+/// a fresh salt and the key derived from `password` reach the server.
 #[tauri::command(async)]
 pub fn sync_sign_up(
     app: AppHandle,
     url: String,
     user: String,
-    code: String,
+    code: Option<String>,
+    email: Option<String>,
     password: String,
     encrypt: bool,
-) -> Result<Status, String> {
+) -> Result<SignUpResult, String> {
     let s = shared()?;
     let url = check_url(&url)?;
     allow_network(&app, &url)?;
     let user = user.trim().to_lowercase();
-    match client::sign_up(&url, &user, &password, Some(code.trim()), None)
-        .map_err(|e| e.to_string())?
-    {
-        client::Signed::Active => {}
-        // A code skips approval and email on current servers; older ones may not.
-        client::Signed::Pending => return Err(client::PENDING.into()),
-        client::Signed::Verify => return Err(client::UNVERIFIED.into()),
-    }
-    let session = client::connect(&url, &user, &password, encrypt).map_err(|e| e.to_string())?;
-    use_session(s, url, user, &session)
+    let code = code.as_deref().map(str::trim).filter(|c| !c.is_empty());
+    let email = email.as_deref().map(str::trim).filter(|e| !e.is_empty());
+    let signed = client::sign_up(&url, &user, &password, code, email).map_err(|e| e.to_string())?;
+    after_sign_up(s, signed, url, user, &password, encrypt)
+}
+
+/// Finish a sign-up with the emailed code, then connect if the account is active.
+#[tauri::command(async)]
+pub fn sync_verify_email(
+    app: AppHandle,
+    url: String,
+    user: String,
+    password: String,
+    code: String,
+    encrypt: bool,
+) -> Result<SignUpResult, String> {
+    let s = shared()?;
+    let url = check_url(&url)?;
+    allow_network(&app, &url)?;
+    let user = user.trim().to_lowercase();
+    let signed =
+        client::verify_email(&url, &user, &password, code.trim()).map_err(|e| e.to_string())?;
+    after_sign_up(s, signed, url, user, &password, encrypt)
+}
+
+/// Email a new sign-up code.
+#[tauri::command(async)]
+pub fn sync_new_email_code(
+    app: AppHandle,
+    url: String,
+    user: String,
+    password: String,
+) -> Result<(), String> {
+    let url = check_url(&url)?;
+    allow_network(&app, &url)?;
+    client::new_code(&url, user.trim().to_lowercase().as_str(), &password)
+        .map_err(|e| e.to_string())
 }
 
 fn check_url(url: &str) -> Result<String, String> {

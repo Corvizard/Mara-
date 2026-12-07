@@ -1,6 +1,6 @@
 //! Blocking HTTP client for mara-server (plan 0005). Runs on the sync thread.
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::codec::Codec;
 use crate::keys::{self, AuthKey, MasterKey, RecoveryCode};
@@ -80,7 +80,7 @@ pub const PENDING: &str = "your account is waiting for the server owner's approv
 pub const UNVERIFIED: &str = "enter the code we emailed you to finish creating your account";
 
 /// How a server takes new accounts (`GET /v1/signup`).
-#[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Deserialize, Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct SignupMode {
     /// "open", "request" or "invite".
     pub mode: String,

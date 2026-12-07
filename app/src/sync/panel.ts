@@ -20,6 +20,30 @@ interface Status {
   syncing: boolean;
 }
 
+interface SignupMode {
+  mode: "open" | "request" | "invite";
+  email: boolean;
+}
+
+/** Where a new account stands after a sign-up step (`sync_sign_up`, `sync_verify_email`). */
+interface SignUpResult {
+  state: "active" | "pending" | "verify";
+  status: Status | null;
+}
+
+/** What a sign-up needs to go on (check approval, enter the emailed code, connect). */
+interface NewAccount {
+  url: string;
+  user: string;
+  password: string;
+  encrypt: boolean;
+}
+
+// Errors from logging in to an account that isn't active yet (mara-sync `client::PENDING`
+// and `client::UNVERIFIED`): the panel then shows the matching sign-up step.
+const PENDING = "your account is waiting for the server owner's approval";
+const UNVERIFIED = "enter the code we emailed you to finish creating your account";
+
 interface Device {
   key: string;
   name: string;
@@ -293,12 +317,14 @@ function serverSection(s: Status): HTMLElement[] {
   if (!s.configured) {
     const connect = el("button", { type: "button", textContent: "Connect to a server" });
     connect.addEventListener("click", showConnect);
+    const create = el("button", { type: "button", textContent: "Create an account" });
+    create.addEventListener("click", () => showCreate());
     const code = el("button", { type: "button", textContent: "I have an account code" });
-    code.addEventListener("click", showSignUp);
+    code.addEventListener("click", () => showSignUp());
     return [
       el("h3", { className: "sync-server", textContent: "Server" }),
-      el("p", { className: "sync-hint", textContent: "Or sync from anywhere through your own Mara server." }),
-      el("div", { className: "sync-actions" }, connect, code),
+      el("p", { className: "sync-hint", textContent: "Or sync from anywhere through a Mara server." }),
+      el("div", { className: "sync-actions" }, connect, create, code),
     ];
   }
   const line = s.last_error
@@ -370,6 +396,9 @@ function showConnect(): void {
       });
       back();
     } catch (err) {
+      const acct = { url: url.value, user: user.value, password: pass.value, encrypt: encrypt.checked };
+      if (String(err) === PENDING) return showPending(acct);
+      if (String(err) === UNVERIFIED) return showVerifyEmail(acct);
       msg.textContent = String(err);
       connect.disabled = false;
     }
@@ -381,9 +410,9 @@ function showConnect(): void {
 
 /** Create the account a server's owner named, with the code they gave (plan 0021): the
  *  password is chosen here and never leaves this device. */
-function showSignUp(): void {
+function showSignUp(urlValue = ""): void {
   subview = true;
-  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
+  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true, value: urlValue });
   const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
   const code = el("input", { placeholder: "XXXX-XXXX-XXXX", autocomplete: "one-time-code", required: true });
   const pass = el("input", { type: "password", placeholder: "new password", autocomplete: "new-password", required: true, minLength: 8 });
@@ -424,14 +453,8 @@ function showSignUp(): void {
     create.disabled = true;
     msg.textContent = "Creating your account…";
     try {
-      status = await invoke<Status>("sync_sign_up", {
-        url: url.value,
-        user: user.value,
-        code: code.value,
-        password: pass.value,
-        encrypt: encrypt.checked,
-      });
-      back();
+      const acct = { url: url.value, user: user.value, password: pass.value, encrypt: encrypt.checked };
+      signedUp(await invoke<SignUpResult>("sync_sign_up", { ...acct, code: code.value, email: null }), acct);
     } catch (err) {
       msg.textContent = String(err);
       create.disabled = false;
@@ -440,12 +463,191 @@ function showSignUp(): void {
   panel.replaceChildren(el("h3", { textContent: "Create your account" }), form, el("div", { className: "sync-actions" }, backButton()));
 }
 
+/** Create an account without a code (plan 0021): first ask the server how it takes new
+ *  accounts, then show the form that fits (approval, email address, or "ask for a code"). */
+function showCreate(urlValue = ""): void {
+  subview = true;
+  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true, value: urlValue });
+  const msg = el("p", { className: "sync-msg" });
+  const next = el("button", { type: "submit", textContent: "Next" });
+  let warned = false;
+  const form = el(
+    "form",
+    {},
+    el("p", { className: "sync-hint", textContent: "Enter the address of the Mara server you want to join." }),
+    el("label", {}, "Server", url),
+    next,
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (insecure(url.value) && !warned) {
+      warned = true;
+      msg.textContent = "This address isn't encrypted (http://). Your login could be read on the way. Use https://, or press Next again to continue anyway.";
+      return;
+    }
+    next.disabled = true;
+    msg.textContent = "Asking the server…";
+    try {
+      const mode = await invoke<SignupMode | null>("sync_signup_mode", { url: url.value });
+      if (mode && mode.mode !== "invite") return showCreateForm(url.value, mode);
+      const toCode = el("button", { type: "button", textContent: "I have an account code" });
+      toCode.addEventListener("click", () => showSignUp(url.value));
+      panel.replaceChildren(
+        el("h3", { textContent: "Ask for a code" }),
+        el("p", {
+          textContent: mode
+            ? "This server only takes new accounts with a code from its owner. Ask them for one, then enter it here."
+            : "This server can't create accounts from the app. Ask its owner for an account code, or to update the server.",
+        }),
+        el("div", { className: "sync-actions" }, toCode, backButton()),
+      );
+    } catch (err) {
+      msg.textContent = String(err);
+      next.disabled = false;
+    }
+  });
+  panel.replaceChildren(el("h3", { textContent: "Create an account" }), form, el("div", { className: "sync-actions" }, backButton()));
+}
+
+function showCreateForm(urlValue: string, mode: SignupMode): void {
+  const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
+  const email = el("input", { type: "email", placeholder: "you@example.com", autocomplete: "email", required: true });
+  const pass = el("input", { type: "password", placeholder: "new password", autocomplete: "new-password", required: true, minLength: 8 });
+  const again = el("input", { type: "password", placeholder: "again", autocomplete: "new-password", required: true });
+  const encrypt = el("input", { type: "checkbox", checked: true });
+  const msg = el("p", { className: "sync-msg" });
+  const create = el("button", { type: "submit", textContent: mode.mode === "request" ? "Ask for an account" : "Create account" });
+  const hints = [
+    mode.mode === "request" ? "The server's owner approves new accounts before you can sync." : "",
+    mode.email ? "We'll email you a code to confirm your address." : "",
+    "You choose the password: only a key derived from it is sent.",
+  ].filter(Boolean);
+  const form = el(
+    "form",
+    {},
+    el("p", { className: "sync-hint", textContent: hints.join(" ") }),
+    el("label", {}, "Username", user),
+    ...(mode.email ? [el("label", {}, "Email", email)] : []),
+    el("label", {}, "New password", pass),
+    el("label", {}, "Again", again),
+    el(
+      "label",
+      { className: "sync-encrypt", title: "The server stores only encrypted data it can't read. Can't be changed later." },
+      encrypt,
+      " Encrypt my notes (recommended)",
+    ),
+    create,
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (pass.value !== again.value) {
+      msg.textContent = "The passwords don't match.";
+      return;
+    }
+    create.disabled = true;
+    msg.textContent = "Creating your account…";
+    try {
+      const acct = { url: urlValue, user: user.value, password: pass.value, encrypt: encrypt.checked };
+      const r = await invoke<SignUpResult>("sync_sign_up", { ...acct, code: null, email: mode.email ? email.value : null });
+      signedUp(r, acct);
+    } catch (err) {
+      msg.textContent = String(err);
+      create.disabled = false;
+    }
+  });
+  panel.replaceChildren(
+    el("h3", { textContent: "Create an account" }),
+    el("p", { textContent: urlValue }),
+    form,
+    el("div", { className: "sync-actions" }, backButton()),
+  );
+}
+
+/** Show the next step after a sign-up step. */
+function signedUp(r: SignUpResult, acct: NewAccount): void {
+  if (r.state === "verify") return showVerifyEmail(acct);
+  if (r.state === "pending") return showPending(acct);
+  status = r.status;
+  ready();
+}
+
+/** The account works and this device is connected: encrypted accounts are offered their
+ *  recovery code right away, the one moment the user is sure to see it. */
+function ready(): void {
+  if (status?.encrypted) showNewRecoveryCode(true);
+  else back();
+}
+
+function showVerifyEmail(acct: NewAccount): void {
+  subview = true;
+  const code = el("input", { placeholder: "code", autocomplete: "one-time-code", inputMode: "numeric", required: true });
+  const msg = el("p", { className: "sync-msg" });
+  const confirm = el("button", { type: "submit", textContent: "Confirm" });
+  const resend = el("button", { type: "button", textContent: "Send a new code" });
+  resend.addEventListener("click", async () => {
+    resend.disabled = true;
+    try {
+      await invoke("sync_new_email_code", { url: acct.url, user: acct.user, password: acct.password });
+      msg.textContent = "A new code is on its way.";
+    } catch (err) {
+      msg.textContent = String(err);
+    }
+    resend.disabled = false;
+  });
+  const form = el(
+    "form",
+    {},
+    el("p", { textContent: `We emailed a code to the address you gave for ${acct.user}. It works for 15 minutes.` }),
+    el("label", {}, "Code", code),
+    el("div", { className: "sync-actions" }, confirm, resend),
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    confirm.disabled = true;
+    msg.textContent = "Checking…";
+    try {
+      signedUp(await invoke<SignUpResult>("sync_verify_email", { ...acct, code: code.value }), acct);
+    } catch (err) {
+      msg.textContent = String(err);
+      confirm.disabled = false;
+    }
+  });
+  panel.replaceChildren(el("h3", { textContent: "Check your email" }), form, el("div", { className: "sync-actions" }, backButton()));
+}
+
+function showPending(acct: NewAccount): void {
+  subview = true;
+  const msg = el("p", { className: "sync-msg" });
+  const check = el("button", { type: "button", textContent: "Check again" });
+  check.addEventListener("click", async () => {
+    check.disabled = true;
+    msg.textContent = "Checking…";
+    try {
+      status = await invoke<Status>("sync_connect", { ...acct });
+      ready();
+    } catch (err) {
+      msg.textContent = String(err) === PENDING ? "Not approved yet." : String(err);
+      check.disabled = false;
+    }
+  });
+  panel.replaceChildren(
+    el("h3", { textContent: "Waiting for approval" }),
+    el("p", { textContent: `Your account ${acct.user} is created and waits for the server's owner to approve it.` }),
+    el("p", { className: "sync-hint", textContent: "Check again later here, or once they tell you, use Connect to a server with your username and password." }),
+    el("div", { className: "sync-actions" }, check, backButton("Close")),
+    msg,
+  );
+}
+
 function accountButtons(s: Status): HTMLButtonElement[] {
   const pw = el("button", { type: "button", textContent: "Change password" });
   pw.addEventListener("click", showChangePassword);
   if (!s.encrypted) return [pw];
   const rc = el("button", { type: "button", textContent: "Recovery code" });
-  rc.addEventListener("click", showNewRecoveryCode);
+  rc.addEventListener("click", () => showNewRecoveryCode());
   return [pw, rc];
 }
 
@@ -502,7 +704,8 @@ function showChangePassword(): void {
   panel.replaceChildren(el("h3", { textContent: "Change password" }), form);
 }
 
-function showNewRecoveryCode(): void {
+/** `fresh`: right after creating the account (its first code; "Later" instead of "Cancel"). */
+function showNewRecoveryCode(fresh = false): void {
   subview = true;
   const msg = el("p", { className: "sync-msg" });
   const make = el("button", { type: "button", textContent: "Make a new code" });
@@ -523,11 +726,12 @@ function showNewRecoveryCode(): void {
       make.disabled = false;
     }
   });
+  if (fresh) make.textContent = "Make my recovery code";
   panel.replaceChildren(
-    el("h3", { textContent: "Recovery code" }),
+    el("h3", { textContent: fresh ? "Account ready" : "Recovery code" }),
     el("p", { textContent: "If you forget your password, a recovery code lets you set a new one without losing your notes. Nobody else can reset it: the server can't read your notes." }),
-    el("p", { textContent: "Making a new code replaces any earlier one." }),
-    el("div", { className: "sync-actions" }, make, backButton()),
+    el("p", { textContent: fresh ? "Make one now; you can also make it later under Recovery code." : "Making a new code replaces any earlier one." }),
+    el("div", { className: "sync-actions" }, make, backButton(fresh ? "Later" : "Cancel")),
     msg,
   );
 }

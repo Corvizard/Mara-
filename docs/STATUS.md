@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
@@ -21,7 +21,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Works (plan 0019, ADR 0021; in `main`): **pinch** scales and turns an item or a selected group at once (text: size + width; media keep proportions; drawings scale points and width); **Snap to grid** (per device, 20 units, guide lines while dragging, no dots; Alt places freely, `G`); **export as PNG** (webview draws an SVG `foreignObject` copy; verified on WebKitGTK) **or Markdown** (rows by vertical overlap, left to right; media as placeholders); saved through the system dialog + `tauri-plugin-fs`. The header's "⋯" menu holds Page size, Snap to grid, both exports (replaces the Page button). All popovers share `.panel` + `dom.dismissable`.
 - Works (mara-sync, plan 0020, ADR 0022; branch `feat/nearby-sync`, not merged): **nearby sync**: devices pair with a 4-character code and sync directly on the same network, no server, next to server sync (Sync panel: "Nearby devices" + "Server"). mDNS discovery, TLS with device keys, one group spread by every meeting. **Keep syncing** in the tray (desktop) or in the background (Android foreground service), both off by default. Verified: 11 Rust tests, two desktop instances, Android 17 emulator ↔ desktop (background sync works; without it the app freezes). Android 17 local-network permission asked on first LAN use (server sync too). Not yet tried by the user.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
-- In progress (mara-server, plan 0021, branch `feat/nearby-sync`): built-in HTTPS with Let's Encrypt (domain or IP) and UPnP; hardening for an open internet server (throttling, sessions, body/connection/memory limits, quotas, image collection); sign-up modes (open / request / invite) with optional email verification; **admin page** at 127.0.0.1:8788 (accounts, invites, mail, limits, internet access on/off). App sign-up UI not built yet (step 6). Not yet tried on the internet.
+- In progress (mara-server, plan 0021, branch `feat/nearby-sync`): built-in HTTPS with Let's Encrypt (domain or IP) and UPnP; hardening for an open internet server (throttling, sessions, body/connection/memory limits, quotas, image collection); sign-up modes (open / request / invite) with optional email verification; **admin page** at 127.0.0.1:8788 (accounts, invites, mail, limits, internet access on/off). Mara Sync sign-up without a code built (step 6: Create an account → request/open/invite, email code, waiting for approval, recovery code); emailed-code screen and Android unchecked. Not yet tried on the internet.
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
@@ -37,7 +37,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.8`** (draft release, all platforms + APKs): account codes, device addresses, ports, Mara Sync desktop sync UI, AppImage media fix. Fix what they report first. Flow and its rules: `docs/decisions/0023-account-codes.md`; guide `docs/SELF_HOSTING.md` "4. Add your account".
-- **Plan 0021** `docs/plans/0021-server-https.md` "Steps" then the last Log entries: next is the rest of step 6 (Mara Sync sign-up without a code: open/request modes, pending and email states, in `app/src/sync/panel.ts` next to `showSignUp`), then 7–8.
+- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: step 6 left = desktop "Manage server" link, emulator check of the new sign-up screens (`app/src/sync/panel.ts` `showCreate`, `showPending`, `showVerifyEmail`), the emailed-code screen with a real mail account; then 7–8.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
@@ -51,6 +51,13 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-07 (Mara Sync sign-up without a code; plan 0021 step 6): Claude Code / claude-opus-5-5
+
+- Done: "Create an account" in the Sync panel (asks the server's mode; request → waiting screen with Check again; open → connected; invite/old server → code form). Email-code screen, Connect routes waiting/unverified accounts to their screen, recovery code offered after any sign-up. Commands `sync_signup_mode`, `sync_verify_email`, `sync_new_email_code`; `sync_sign_up` code optional.
+- Verified: `just check`; real Mara Sync webview (wk-eval) against a scratch server in request, open and invite modes. Not checked: emailed-code screen (no mail account here), Android.
+- Next: plan 0021 last Log entry (Manage server link, emulator), then step 7 docs.
+- KB: nothing transferable.
 
 ### 2026-12-07 (release fixes, account codes, ports; plan 0021): Claude Code / claude-opus-5-5
 

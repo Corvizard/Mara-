@@ -221,11 +221,12 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
   an unencrypted account (encrypted ones can't be reset: their users change it in the app,
   or use their recovery code); remove an account and everything it stored.
 - **Internet access:** see [above](#sync-from-outside-your-home).
-- **Who can create accounts** and **Email verification** are for strangers making accounts
-  without a code. The app can't do that yet (it arrives in a later version); account codes
-  work today.
+- **Who can create accounts** and **Email verification** are for people making accounts
+  without a code: in Mara Sync, **Sync → Create an account** → the server address, then a
+  username, password (and email address, when verification is on).
   - Modes: *anyone may ask, I approve* (default), *only people I give a code*, or *anyone,
-    at once*.
+    at once*. A request shows under Accounts as waiting; once you approve it, the person
+    presses **Check again** in the app (or later connects with **Connect to a server**).
   - Email verification makes new accounts confirm an address with a mailed 6-digit code.
     The server sends it through a mail account you own (for Gmail, create an "app
     password"; port 465). Save the account, send a test mail, then switch verification on.
