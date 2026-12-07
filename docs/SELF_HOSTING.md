@@ -89,7 +89,10 @@ Devices accept plain `http://` only on your home network (private addresses, `.l
 sets that up itself, with a free [Let's Encrypt](https://letsencrypt.org) certificate it
 renews on its own.
 
-On the admin page, under **Internet access**:
+**Already running a Cloudflare Tunnel or a website on port 443?** Use that instead: see
+[the section below](#already-have-a-cloudflare-tunnel-or-a-website-on-port-443).
+
+Otherwise, on the admin page, under **Internet access**:
 
 - **Set up automatically** asks your router to forward port 443 to the server (UPnP).
   Many routers refuse this; then use the next option.
@@ -110,22 +113,71 @@ already uses port 443. A certificate for a bare IP address lasts about 6 days an
 itself; if your provider changes your address, set it up again (a domain name with dynamic
 DNS avoids this).
 
+### Already have a Cloudflare Tunnel or a website on port 443?
+
+Then don't use the admin page's Internet access at all: let what you already have pass
+Mara's traffic to the server's home-network port (8787, or what you gave `--listen`). It
+provides HTTPS itself. Give Mara its own name, e.g. `notes.example.com`. The admin page
+shows the same instructions with your port filled in (**Internet access → I already have a
+Cloudflare Tunnel or a website on port 443**).
+
+**Cloudflare Tunnel.** In the Cloudflare dashboard, open your tunnel (**Zero Trust →
+Networks → Tunnels**) and add a **public hostname**: your Mara name, service type
+**HTTP**, URL `localhost:8787`. If `cloudflared` runs on another computer, use the Mara
+server's network address instead of `localhost`. With a config file instead, add this
+before the catch-all rule and restart `cloudflared`:
+
+```yaml
+- hostname: notes.example.com
+  service: http://localhost:8787
+```
+
+Cloudflare decrypts what passes through its tunnel, so use **encrypted** accounts: it then
+sees only encrypted notes. If devices get errors that the browser doesn't, check that
+Cloudflare's bot protection doesn't challenge this hostname (the app can't answer a
+challenge page).
+
+**A web server already on port 443.** Add a site for your Mara name that forwards to the
+server. Caddy gets the certificate for the new name by itself:
+
+```
+notes.example.com {
+    reverse_proxy localhost:8787
+}
+```
+
+nginx (certificate for the new name as for your site, e.g. certbot):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name notes.example.com;
+    # ssl_certificate / ssl_certificate_key as for your site
+    client_max_body_size 100m;       # nginx's default 1 MB blocks images
+    location / {
+        proxy_pass http://localhost:8787;
+        proxy_read_timeout 120s;
+    }
+}
+```
+
+In both cases devices connect to `https://notes.example.com`, and the server can keep its
+default `--listen 0.0.0.0:8787` so devices at home also reach it directly. If you only
+want it reachable through the tunnel or web server, start it with `--listen
+127.0.0.1:8787` (same computer only).
+
+Behind a tunnel or proxy every request seems to come from the proxy, so the limits on
+wrong passwords and sign-ups count everyone together: someone guessing passwords can
+make everyone wait.
+
 ### When port forwarding can't work
 
 Some providers share one public address among many customers (CGNAT; the server tells you
-when it sees this), and some routers can't be changed. Then:
-
-- **Tailscale** (or another VPN mesh): install it on the server and on your devices, and
-  connect to `http://<server>.<tailnet>.ts.net:8787` or its `100.x.y.z` address. Nothing is
-  exposed to the internet.
-- **Cloudflare Tunnel**: forwards `https://notes.example.com` to `127.0.0.1:8787` without
-  opening ports. Cloudflare decrypts the traffic in between, so use an **encrypted**
-  account: it then sees only encrypted notes.
-- **A reverse proxy on a rented server**, e.g. Caddy with
-  `notes.example.com { reverse_proxy <server>:8787 }`.
-
-Behind a tunnel or proxy every request seems to come from the proxy, so the per-address
-limits (login attempts, sign-ups) apply to everyone together.
+when it sees this), and some routers can't be changed. Then use a Cloudflare Tunnel (see
+above; free, needs a domain on Cloudflare) or **Tailscale** (or another VPN mesh): install
+it on the server and on your devices, and connect to `http://<server>.<tailnet>.ts.net:8787`
+or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts plain
+`http://` on Tailscale addresses.
 
 ## The admin page
 

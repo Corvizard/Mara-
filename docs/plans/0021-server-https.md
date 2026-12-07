@@ -333,3 +333,9 @@ Windows/macOS).
   checked in headless Chromium (off and failed states). Not tested: the real UPnP and
   Let's Encrypt path (needs the user's router; step 8). SELF_HOSTING section 4 written
   (it was referenced by server messages but missing).
+- 2026-12-07: user asked how to use an existing Cloudflare Tunnel or web server on 443. Works
+  with no server change: point it at the plain port. Page: third option under Internet
+  access with Cloudflare / Caddy / nginx snippets using the real port (`plain_port` in
+  `/api/internet`); fixed a stray "null" (Element.append prints null). SELF_HOSTING:
+  section "Already have a Cloudflare Tunnel or a website on port 443?". Open: a
+  `--trusted-proxy` option so per-address limits work behind them (offered, not approved).

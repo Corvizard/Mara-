@@ -323,7 +323,8 @@ function internetSection(net) {
   }
   // Off, or failed.
   const address = el('input', { placeholder: 'your public IP address or domain', size: 32, value: net.address || '' });
-  box.append(
+  const port = net.plain_port;
+  const parts = [
     st.state === 'failed' ? el('pre', { class: 'msg err' }, st.error) : null,
     el('p', { class: 'hint' },
       'Lets your devices sync from anywhere over HTTPS, with a free Let\'s Encrypt certificate that renews by itself.'),
@@ -337,9 +338,32 @@ function internetSection(net) {
         el('li', {}, 'Enter your public IP address (your router\'s status page shows it) or a domain name pointing to it:')),
       el('div', { class: 'row' }, address,
         action('Start', () => api('/api/internet/start', { address: address.value }), out, 'primary'))),
+    el('details', {},
+      el('summary', {}, 'I already have a Cloudflare Tunnel or a website on port 443'),
+      el('p', {}, 'Then leave the options above alone: let what you have pass Mara\'s traffic to this server\'s home-network port, ',
+        el('strong', {}, String(port)), '. It already provides HTTPS. Give Mara its own name, like ',
+        el('em', {}, 'notes.example.com'), '.'),
+      el('p', {}, el('strong', {}, 'Cloudflare Tunnel: '),
+        'in the Cloudflare dashboard, open your tunnel (Zero Trust → Networks → Tunnels) and add a public hostname: your Mara name, service type HTTP, URL ',
+        el('code', {}, `localhost:${port}`),
+        ' (or this computer\'s network address and port, if the tunnel runs on another computer). With a config file instead, add before the catch-all rule:'),
+      el('pre', { class: 'snippet' }, `- hostname: notes.example.com\n  service: http://localhost:${port}`),
+      el('p', {}, el('strong', {}, 'Web server on port 443: '),
+        'add a site for your Mara name that forwards to this server. Caddy (gets the certificate itself):'),
+      el('pre', { class: 'snippet' }, `notes.example.com {\n    reverse_proxy localhost:${port}\n}`),
+      el('p', {}, 'nginx (certificate for the new name as for your site; raise the upload limit, or images fail):'),
+      el('pre', { class: 'snippet' },
+        `server {\n    listen 443 ssl;\n    server_name notes.example.com;\n    # ssl_certificate … as for your site\n    client_max_body_size 100m;\n    location / {\n        proxy_pass http://localhost:${port};\n        proxy_read_timeout 120s;\n    }\n}`),
+      el('p', {}, 'Devices then connect to ', el('code', {}, 'https://notes.example.com'),
+        '. Cloudflare sees what passes through its tunnel, so prefer encrypted accounts there.'),
+      el('p', { class: 'hint' },
+        'Through a tunnel or proxy, every device seems to come from the same address, so the limits on wrong passwords count everyone together.')),
     el('p', { class: 'hint' },
       'Can\'t forward ports (some providers share one address among customers)? See "When port forwarding can\'t work" in SELF_HOSTING.md.'),
-    out);
+    out,
+  ];
+  // Element.append prints null as text: leave empty parts out.
+  box.append(...parts.filter(Boolean));
   return box;
 }
 

@@ -38,6 +38,8 @@ pub struct Internet {
     data: PathBuf,
     /// Where the HTTPS listener binds (default 0.0.0.0:8443).
     listen: String,
+    /// The plain home-network port, for an existing tunnel or web server to forward to.
+    plain_port: u16,
     app: axum::Router,
     status: Mutex<Status>,
     /// Set to true to end the setup, the HTTPS listener and the router forwarding.
@@ -116,11 +118,18 @@ pub fn check_address(s: &str) -> Option<String> {
 }
 
 impl Internet {
-    pub fn new(store: Arc<Store>, data: PathBuf, listen: String, app: axum::Router) -> Arc<Self> {
+    pub fn new(
+        store: Arc<Store>,
+        data: PathBuf,
+        listen: String,
+        plain_port: u16,
+        app: axum::Router,
+    ) -> Arc<Self> {
         Arc::new(Self {
             store,
             data,
             listen,
+            plain_port,
             app,
             status: Mutex::new(Status::Off),
             stop: Mutex::default(),
@@ -183,6 +192,11 @@ impl Internet {
         tokio::time::timeout(std::time::Duration::from_secs(5), stop.closed())
             .await
             .ok();
+    }
+
+    /// The plain home-network port.
+    pub fn plain_port(&self) -> u16 {
+        self.plain_port
     }
 
     /// The port the HTTPS listener uses (forward 443 to it by hand).

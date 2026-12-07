@@ -45,6 +45,7 @@ fn page_with(name: &str, https_listen: Option<String>) -> Page {
                     store2.clone(),
                     dir,
                     l,
+                    8787,
                     mara_server::app(store2.clone()),
                 )
             });

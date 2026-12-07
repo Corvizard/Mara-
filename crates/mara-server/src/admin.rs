@@ -713,6 +713,8 @@ struct InternetView {
     status: Option<crate::internet::Status>,
     /// The port to forward 443 to, when forwarding by hand.
     port: Option<u16>,
+    /// The plain home-network port: what an existing tunnel or web server forwards to.
+    plain_port: Option<u16>,
     address: Option<String>,
 }
 
@@ -720,6 +722,7 @@ async fn internet_status(State(a): St) -> Json<InternetView> {
     Json(InternetView {
         status: a.internet.as_ref().map(|i| i.status()),
         port: a.internet.as_ref().map(|i| i.port()),
+        plain_port: a.internet.as_ref().map(|i| i.plain_port()),
         address: a.store.settings.get().address,
     })
 }

@@ -960,8 +960,15 @@ pub fn serve_with_admin_blocking(
     rt.block_on(async move {
         // One router for both listeners: the abuse limits count across them.
         let app = app(store.clone());
+        let plain_port = listener.local_addr()?.port();
         let internet = https_listen.map(|listen| {
-            internet::Internet::new(store.clone(), store.dir().to_owned(), listen, app.clone())
+            internet::Internet::new(
+                store.clone(),
+                store.dir().to_owned(),
+                listen,
+                plain_port,
+                app.clone(),
+            )
         });
         if let Some(i) = &internet
             && let Some(address) = store.settings.get().address

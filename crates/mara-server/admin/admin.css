@@ -47,3 +47,6 @@ pre.msg { white-space: pre-wrap; font: inherit; }
 details { margin: 8px 0; }
 summary { cursor: pointer; }
 ol { padding-left: 20px; }
+pre.snippet { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
+  padding: 8px 10px; font: 13px ui-monospace, monospace; overflow-x: auto; }
+code { font: 13px ui-monospace, monospace; }
