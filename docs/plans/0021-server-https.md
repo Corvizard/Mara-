@@ -373,3 +373,8 @@ Windows/macOS).
   invite (→ code form → carol created), Connect on a waiting account. **Not checked:** the
   emailed-code screen (needs a real mail account: the server won't turn verification on
   without one), Android. Left in step 6: desktop "Manage server" link, emulator check.
+- 2026-12-07: emulator check (Android 17, `just apk-sync-emu`, server at 10.0.2.2): request
+  flow end to end (waiting, "Not approved yet", approve, recovery code, encrypted sync);
+  the three server buttons stack on a phone. Driven over CDP (ANDROID.md "Driving the
+  webview"). Left in step 6: the "Manage server" link (open question to the user: the admin
+  page only opens on the server's own computer).
