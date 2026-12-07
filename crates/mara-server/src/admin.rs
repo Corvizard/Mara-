@@ -235,6 +235,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/password", post(change_password))
         .route("/api/signup", post(set_signup))
         .route("/api/limits", post(set_limits))
+        .route("/api/accounts", post(create_account))
         .route("/api/accounts/{user}/approve", post(approve))
         .route("/api/accounts/{user}/remove", post(remove))
         .route("/api/accounts/{user}/password", post(reset_password))
@@ -592,6 +593,33 @@ async fn remove(State(a): St, Path(user): Path<String>) -> Response {
     }
 }
 
+#[derive(Deserialize)]
+struct NewAccount {
+    user: String,
+    password: String,
+}
+
+/// Create an account (what `add-user` does), for setting up without a terminal. Like an
+/// account from `add-user`, the first device to connect decides whether it's encrypted.
+async fn create_account(State(a): St, Json(req): Json<NewAccount>) -> Response {
+    let user = req.user.trim().to_owned();
+    if req.password.chars().count() < keys::MIN_PASSWORD {
+        return say(
+            StatusCode::BAD_REQUEST,
+            &format!(
+                "use a password of at least {} characters",
+                keys::MIN_PASSWORD
+            ),
+        );
+    }
+    if a.store.accounts().iter().any(|x| x.user == user) {
+        return say(StatusCode::CONFLICT, "that name is taken");
+    }
+    let store = a.store.clone();
+    let r = tokio::task::spawn_blocking(move || store.set_user(&user, &req.password)).await;
+    saved(r.map_err(|e| e.to_string()).and_then(|r| r))
+}
+
 /// Reset an unencrypted account's password (encrypted ones are refused by the store: a
 /// password set here couldn't open their notes).
 async fn reset_password(
@@ -715,6 +743,8 @@ struct InternetView {
     port: Option<u16>,
     /// The plain home-network port: what an existing tunnel or web server forwards to.
     plain_port: Option<u16>,
+    /// What devices at home connect to, e.g. `http://192.168.1.10:8787`.
+    home_url: Option<String>,
     address: Option<String>,
 }
 
@@ -723,6 +753,7 @@ async fn internet_status(State(a): St) -> Json<InternetView> {
         status: a.internet.as_ref().map(|i| i.status()),
         port: a.internet.as_ref().map(|i| i.port()),
         plain_port: a.internet.as_ref().map(|i| i.plain_port()),
+        home_url: a.internet.as_ref().and_then(|i| i.home_url()),
         address: a.store.settings.get().address,
     })
 }

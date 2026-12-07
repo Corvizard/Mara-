@@ -14,7 +14,8 @@ const USAGE: &str = "usage:
       domain). --staging: Let's Encrypt's test certificates (not trusted; for trying it
       out). See SELF_HOSTING.md.
   Both serve the admin page at http://127.0.0.1:8788 (this computer only); change it
-  with --admin ADDR (a loopback address) or turn it off with --no-admin. Without --https,
+  with --admin ADDR (a loopback address) or turn it off with --no-admin. --open opens it
+  in the browser at start (the Windows launcher uses it). Without --https,
   the page can turn on internet access (HTTPS on --https-listen, default 0.0.0.0:8443).
   mara-server add-user NAME [--data DIR]           (reads the password from stdin)
 
@@ -53,7 +54,7 @@ fn run() -> Result<(), String> {
     let data = opt("--data", "mara-data");
     // The admin page's listener: loopback only (its Host checks assume it, and nothing
     // else on the network should reach it). A busy port isn't fatal.
-    let admin = || -> Result<Option<std::net::TcpListener>, String> {
+    let admin = || -> Result<Option<mara_server::AdminPage>, String> {
         if args.iter().any(|a| a == "--no-admin") {
             return Ok(None);
         }
@@ -64,7 +65,10 @@ fn run() -> Result<(), String> {
             return Err("--admin must be a loopback address (127.0.0.1 or [::1]); reach it from elsewhere through SSH".into());
         }
         match std::net::TcpListener::bind(addr) {
-            Ok(l) => Ok(Some(l)),
+            Ok(listener) => Ok(Some(mara_server::AdminPage {
+                listener,
+                open: args.iter().any(|a| a == "--open"),
+            })),
             Err(e) => {
                 eprintln!("mara-server: no admin page: can't listen on {addr}: {e}");
                 Ok(None)

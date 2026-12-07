@@ -114,7 +114,7 @@ function loginView() {
 
 /* --------------------------------------------------------------- sections --- */
 
-function accountsSection(o) {
+function accountsSection(o, net) {
   const out = el('p', { class: 'msg' });
   const pending = o.accounts.filter((a) => a.pending || a.unverified).length;
   const rows = o.accounts.map((a) => {
@@ -122,7 +122,12 @@ function accountsSection(o) {
       ? el('span', { class: 'tag wait' }, 'waiting for email code')
       : a.pending
         ? el('span', { class: 'tag wait' }, 'waiting for approval')
-        : el('span', { class: 'tag' }, a.encrypted ? 'encrypted' : 'not encrypted');
+        : a.encrypted
+          ? el('span', { class: 'tag' }, 'encrypted')
+          : a.notes === 0 && a.images === 0
+            // The first device to connect decides whether it's encrypted.
+            ? el('span', { class: 'tag' }, 'new: no device yet')
+            : el('span', { class: 'tag' }, 'not encrypted');
     const buttons = [];
     if (a.pending) {
       buttons.push(action('Approve', () => api(`/api/accounts/${encodeURIComponent(a.user)}/approve`, {}), out, 'primary'));
@@ -150,11 +155,24 @@ function accountsSection(o) {
       el('td', {}, date(a.created)),
       el('td', { class: 'actions' }, buttons));
   });
+  const name = el('input', { autocomplete: 'off', placeholder: 'name', size: 16 });
+  const pw = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'password', size: 16 });
+  const again = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'again', size: 16 });
+  const where = net.home_url || 'http://<this computer\'s address>:8787';
   return el('section', {},
     el('h2', {}, `Accounts (${o.accounts.length}${pending ? `, ${pending} waiting` : ''})`),
     rows.length
       ? el('table', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'State'), el('th', {}, 'Stored'), el('th', {}, 'Since'), el('th', {})), rows)
-      : el('p', { class: 'hint' }, 'No accounts yet. People create them from Mara Sync (Sync → Server → Create account).'),
+      : el('p', { class: 'hint' }, 'No accounts yet: create yours below.'),
+    el('h2', {}, 'Create an account'),
+    el('div', { class: 'row' }, name, pw, again,
+      action('Create', async () => {
+        if (pw.value !== again.value) throw new Error("the passwords don't match");
+        await api('/api/accounts', { user: name.value.trim(), password: pw.value });
+      }, out, 'primary')),
+    el('p', { class: 'hint' }, 'Names: a–z, 0–9, _ and -. Passwords: at least 8 characters.'),
+    el('p', {}, 'Then in ', el('strong', {}, 'Mara Sync'), ' on each device: Sync → Server → address ',
+      el('code', {}, where), ', that name and password → Connect.'),
     out);
 }
 
@@ -378,7 +396,7 @@ async function show() {
   if (!s.logged_in) return loginView();
   const [o, net] = await Promise.all([api('/api/overview'), api('/api/internet')]);
   document.getElementById('version').textContent = 'version ' + o.version;
-  main.replaceChildren(accountsSection(o), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
+  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
 }
 
 document.getElementById('logout').addEventListener('click', async () => {

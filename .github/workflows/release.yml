@@ -102,7 +102,7 @@ jobs:
           cargo build --release -p mara-server
           $name = "mara-server-$env:GITHUB_REF_NAME-windows-x86_64"
           New-Item -ItemType Directory -Force $name, out | Out-Null
-          Copy-Item target/release/mara-server.exe, LICENSE, docs/SELF_HOSTING.md $name
+          Copy-Item target/release/mara-server.exe, LICENSE, docs/SELF_HOSTING.md, "crates/mara-server/windows/Start Mara server.cmd" $name
           Compress-Archive -Path $name -DestinationPath "out/$name.zip"
       - uses: actions/upload-artifact@v4
         with:

@@ -344,3 +344,9 @@ Windows/macOS).
   folder chmod (Windows relies on the profile folder's ACL; documented). Untested on a real
   Windows machine until the user's test. Guide: Windows steps (PowerShell, firewall, ports,
   Task Scheduler); existing tunnel / web server: "its own name", "enter nothing on the page".
+- 2026-12-07: double-click start (user). `Start Mara server.cmd` in the Windows zip (a .ps1
+  opens in Notepad and is blocked by the execution policy), `serve --open` opens the admin
+  page (setup link on first start), "Create an account" form on the page, the page shows
+  the home address for devices (UDP connect picks the interface, nothing sent), fresh
+  accounts shown as "new". Launcher checked under Wine (server up, data in
+  AppData\Local); page checked in headless Chromium. Quick start rewritten browser-first.

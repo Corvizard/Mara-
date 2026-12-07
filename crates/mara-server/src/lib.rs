@@ -836,7 +836,7 @@ pub fn serve_https_blocking(
     data: &std::path::Path,
     address: Option<String>,
     staging: bool,
-    admin: Option<std::net::TcpListener>,
+    admin: Option<AdminPage>,
     ready: impl FnOnce(String) + Send + 'static,
 ) -> Result<(), String> {
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
@@ -920,19 +920,55 @@ pub fn serve_blocking(store: Arc<Store>, listener: std::net::TcpListener) -> std
 }
 
 /// Start the admin page on `admin` (plan 0021 step 4), printing the first-start setup link.
+/// The admin page's listener, and whether to open it in the browser at start (the
+/// double-click launcher does; plan 0021).
+pub struct AdminPage {
+    pub listener: std::net::TcpListener,
+    pub open: bool,
+}
+
+/// Open `url` in the default browser; on failure, say so (the link is printed anyway).
+fn open_browser(url: &str) {
+    #[cfg(windows)]
+    let r = std::process::Command::new("cmd")
+        .args(["/C", "start", "", url])
+        .spawn();
+    #[cfg(target_os = "macos")]
+    let r = std::process::Command::new("open").arg(url).spawn();
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let r = std::process::Command::new("xdg-open").arg(url).spawn();
+    if let Err(e) = r {
+        eprintln!("mara-server: couldn't open a browser ({e}); open the link above yourself");
+    }
+}
+
 fn start_admin(
     store: &Arc<Store>,
-    admin: std::net::TcpListener,
+    admin: AdminPage,
     internet: Option<Arc<internet::Internet>>,
 ) -> std::io::Result<()> {
+    let AdminPage {
+        listener: admin,
+        open,
+    } = admin;
     admin.set_nonblocking(true)?;
     let port = admin.local_addr()?.port();
     let (state, link) = admin::Admin::new(store.clone(), port, internet);
-    match link {
-        Some(link) => eprintln!(
-            "mara-server: set the admin password (once) at {link}\n             (open it on this computer; the link works until the password is set)"
-        ),
-        None => eprintln!("mara-server: admin page at http://127.0.0.1:{port}"),
+    let url = match link {
+        Some(link) => {
+            eprintln!(
+                "mara-server: set the admin password (once) at {link}\n             (open it on this computer; the link works until the password is set)"
+            );
+            link
+        }
+        None => {
+            let url = format!("http://127.0.0.1:{port}");
+            eprintln!("mara-server: admin page at {url}");
+            url
+        }
+    };
+    if open {
+        open_browser(&url);
     }
     let listener = tokio::net::TcpListener::from_std(admin)?;
     tokio::spawn(async move {
@@ -949,7 +985,7 @@ fn start_admin(
 pub fn serve_with_admin_blocking(
     store: Arc<Store>,
     listener: std::net::TcpListener,
-    admin: Option<std::net::TcpListener>,
+    admin: Option<AdminPage>,
     https_listen: Option<String>,
 ) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;

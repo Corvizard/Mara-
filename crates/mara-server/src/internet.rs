@@ -199,6 +199,16 @@ impl Internet {
         self.plain_port
     }
 
+    /// What devices at home type: this computer's network address and the plain port.
+    /// "Connecting" a UDP socket sends nothing; it only picks the outgoing address.
+    pub fn home_url(&self) -> Option<String> {
+        let s = std::net::UdpSocket::bind("0.0.0.0:0").ok()?;
+        s.connect("192.0.2.1:9").ok()?;
+        let ip = s.local_addr().ok()?.ip();
+        (!ip.is_unspecified() && !ip.is_loopback())
+            .then(|| format!("http://{ip}:{}", self.plain_port))
+    }
+
     /// The port the HTTPS listener uses (forward 443 to it by hand).
     pub fn port(&self) -> u16 {
         self.listen

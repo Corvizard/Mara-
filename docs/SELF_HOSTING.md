@@ -7,9 +7,7 @@ people's). It is one program and one data folder: no database, no containers.
 Intel/AMD). ARM (Raspberry Pi) builds are not available yet. On each device, the **Mara Sync**
 app (not plain Mara, which never goes online).
 
-**State of v0.3.4:** the server is managed from an admin page in your browser, but two
-steps still need a terminal: starting the server and creating your account. The app's own
-"Create account" form comes in a later version.
+Everything after starting the server happens in your browser, on the server's admin page.
 
 ## Quick start (home network)
 
@@ -19,77 +17,56 @@ your home comes after, in [Sync from outside your home](#sync-from-outside-your-
 ### 1. Download
 
 From the [releases page](https://github.com/Corvizard/Mara-/releases), download the
-server for your system and unpack it:
+server for your system:
 
-- **Linux:** `mara-server-<version>-linux-x86_64.tar.gz`
-
-  ```bash
-  tar xzf mara-server-*-linux-x86_64.tar.gz
-  cd mara-server-*-linux-x86_64
-  ```
-
-- **Windows:** `mara-server-<version>-windows-x86_64.zip`. Right-click → **Extract All**,
-  then open PowerShell in the extracted folder (Shift + right-click inside it → **Open
-  PowerShell window here**, or `cd` there).
-
-(Optional: check it against `SHA256SUMS.txt` from the same page with `sha256sum`.)
+- **Windows:** `mara-server-<version>-windows-x86_64.zip`. Before unpacking, right-click
+  it → **Properties** → tick **Unblock** → **OK** (otherwise Windows warns about every
+  file in it). Then right-click → **Extract All**.
+- **Linux:** `mara-server-<version>-linux-x86_64.tar.gz`, unpacked with
+  `tar xzf mara-server-*-linux-x86_64.tar.gz`.
 
 ### 2. Start the server
 
+**Windows:** double-click **Start Mara server** in the extracted folder. A window opens
+and stays open while the server runs (closing it stops the server), and your browser
+opens the admin page. If Windows says "Windows protected your PC", click **More info →
+Run anyway** (the server isn't signed by a paid certificate). When Windows Firewall asks,
+allow **private networks** (your home network). Your notes are kept in
+`%LOCALAPPDATA%\mara-server`.
+
+**Linux:** in the unpacked folder:
+
 ```bash
-./mara-server serve --data ~/mara-data                       # Linux
-.\mara-server.exe serve --data $env:LOCALAPPDATA\mara-server  # Windows (PowerShell)
+./mara-server serve --data ~/mara-data --open
 ```
 
-The data folder is created if needed; everything the server keeps goes there. On
-Windows, keep it inside your user profile as above: Linux locks the folder to the
-server's user, but on Windows it relies on the folder's location for that. Windows
-Firewall asks whether to allow the server: allow **private networks** (your home
-network). The server uses ports 8787 (devices), 8788 (admin page, this computer only) and
-8443 (built-in HTTPS); if another service already uses one, pick another with `--listen
-0.0.0.0:PORT`, `--admin 127.0.0.1:PORT` or `--https-listen 0.0.0.0:PORT`.
+`--open` opens the admin page in your browser. Without a desktop, leave it out: the
+server prints a setup link instead, which you open on the server's own computer (or
+through SSH, see [The admin page](#the-admin-page)).
 
-It prints:
-
-```
-mara-server: serving /home/you/mara-data on http://0.0.0.0:8787 …
-mara-server: set the admin password (once) at http://127.0.0.1:8788/#setup=3f9c…
-```
-
-Leave it running in this terminal. (To run it in the background and at boot, see
-[Run it as a service](#run-it-as-a-service).)
+The server uses ports 8787 (devices), 8788 (admin page, this computer only) and 8443
+(built-in HTTPS). If another program already uses one, choose another with `--listen
+0.0.0.0:PORT`, `--admin 127.0.0.1:PORT` or `--https-listen 0.0.0.0:PORT` (on Windows, add
+them to the `mara-server.exe` line in `Start Mara server.cmd`).
 
 ### 3. Set the admin password
 
-Open the `#setup=` link from step 2 in a browser **on the same computer** and choose an
-admin password (at least 10 characters). You land on the admin page. Later visits go to
-<http://127.0.0.1:8788> and ask for that password.
+The browser shows **Set the admin password**: choose one of at least 10 characters. It
+protects the admin page; later visits go to <http://127.0.0.1:8788> and ask for it.
 
 ### 4. Create your account
 
-In a second terminal, in the same folder:
+On the admin page, under **Accounts → Create an account**: a name (`a-z`, `0-9`, `_` and
+`-`) and a password of at least 8 characters, twice → **Create**. The server stores only
+a salted hash of the password.
 
-```bash
-./mara-server add-user alice --data ~/mara-data                       # Linux
-.\mara-server.exe add-user alice --data $env:LOCALAPPDATA\mara-server  # Windows
-```
-
-Type the account's password and press Enter (it shows as you type; clear the terminal
-afterwards). Names are 1–32 of `a-z`, `0-9`, `_` and `-`; passwords at least 8
-characters. The server stores only a salted hash. This works while the server runs, and
-the account appears on the admin page.
+(From a terminal instead: `mara-server add-user NAME --data DIR`, typing the password.)
 
 ### 5. Connect your devices
 
-Find the server computer's address on your network:
-
-```bash
-hostname -I        # Linux, e.g. 192.168.1.10
-ipconfig           # Windows: "IPv4 Address" of your network adapter
-```
-
-On each device, in **Mara Sync**: **Sync** (top right) → **Server** → address
-`http://192.168.1.10:8787`, your username and password → **Connect**. Notes already on the
+The admin page shows the address for devices at home under the account form, e.g.
+`http://192.168.1.10:8787`. On each device, in **Mara Sync**: **Sync** (top right) →
+**Server** → that address, your username and password → **Connect**. Notes already on the
 device are uploaded; notes from other devices appear. On Android, install **Mara Sync**
 (`org.mara.sync`) and connect the same way.
 
@@ -212,7 +189,7 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
 
 <http://127.0.0.1:8788>, reachable only from the server's own computer.
 
-- **Accounts:** storage used per account; approve or deny requests; reset the password of
+- **Accounts:** create accounts; storage used per account; approve or deny requests; reset the password of
   an unencrypted account (encrypted ones can't be reset: their users change it in the app,
   or use their recovery code); remove an account and everything it stored.
 - **Internet access:** see [above](#sync-from-outside-your-home).
@@ -238,11 +215,12 @@ start it again, and use the new setup link it prints.
 
 ## Run it as a service
 
-**Windows:** to start it with Windows, use Task Scheduler: **Create Task** → run whether
-the user is logged on or not; trigger **At startup**; action: start
-`mara-server.exe` with arguments `serve --data C:\Users\<you>\AppData\Local\mara-server`.
-The admin setup link is printed only to the console, so do the first start by hand
-(Quick start step 2) before setting up the task.
+**Windows:** the simplest is to put a shortcut to **Start Mara server** in your Startup
+folder (Win + R → `shell:startup`): the server then starts when you log in, in its own
+window. To run it without anyone logged in, use Task Scheduler: **Create Task** → run
+whether the user is logged on or not; trigger **At startup**; action: start
+`mara-server.exe` with arguments `serve --data C:\Users\<you>\AppData\Local\mara-server`
+(do the first start and the admin password with the launcher first).
 
 **Linux:** to start it at boot and keep it running (systemd):
 
@@ -315,7 +293,7 @@ All commands take `--data DIR` (default: `./mara-data`) and work while the serve
 
 | Command | Does |
 |---|---|
-| `serve` | Run. Home network on `--listen` (default `0.0.0.0:8787`); admin page on `--admin` (default `127.0.0.1:8788`, loopback only; `--no-admin` turns it off); HTTPS from the page on `--https-listen` (default `0.0.0.0:8443`). |
+| `serve` | Run. Home network on `--listen` (default `0.0.0.0:8787`); admin page on `--admin` (default `127.0.0.1:8788`, loopback only; `--no-admin` turns it off; `--open` opens it in the browser); HTTPS from the page on `--https-listen` (default `0.0.0.0:8443`). |
 | `serve --https [ADDRESS] [--staging]` | HTTPS only, set up from the command line instead of the page (`--listen` default `0.0.0.0:8443`). Without ADDRESS the router is asked. `--staging`: Let's Encrypt test certificates. |
 | `add-user NAME` | Create an account, or reset an unencrypted account's password (password from stdin). |
 | `accounts`, `approve NAME`, `remove-user NAME` | List accounts; approve a request; delete an account and its data (or deny a request). |
