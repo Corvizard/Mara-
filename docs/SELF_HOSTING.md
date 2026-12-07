@@ -114,16 +114,58 @@ Restart=on-failure
 WantedBy=multi-user.target
 ```
 
-## 4. Put HTTPS in front (for anything beyond your home network)
+## 4. Reach it from anywhere (HTTPS)
 
-The server speaks plain HTTP. On a home network that's acceptable; anywhere else, put a
-reverse proxy with a certificate in front, for example Caddy:
+On your home network, devices connect to `http://<this computer's address>:8787`. To sync
+from anywhere, the server needs to be reachable from the internet and use HTTPS. It does
+both itself, with a free [Let's Encrypt](https://letsencrypt.org) certificate that renews
+on its own.
 
+**From the admin page** (recommended): **Internet access → Set up automatically**. The
+server asks your router to forward port 443 to it (UPnP), checks with Let's Encrypt's test
+service that the internet reaches it, gets the real certificate and starts HTTPS, without
+a restart. The page then shows the address devices connect to (`https://<your public
+address>`). It stays on across restarts until you turn it off.
+
+If your router can't forward ports by itself (UPnP off or missing), do it by hand: give
+this computer a fixed address on your network (a DHCP reservation), forward TCP port 443
+to its port 8443 (`--https-listen` changes it), then use **I'll forward the port myself**
+with your public IP address or a domain name that points to it.
+
+**From the command line**, without the plain listener:
+
+```bash
+mara-server serve --https --data /srv/mara                 # asks the router
+mara-server serve --https home.example.com --data /srv/mara # forwarded by hand
 ```
-notes.example.com {
-    reverse_proxy 127.0.0.1:8787
-}
-```
+
+`--staging` uses Let's Encrypt's test certificates (devices won't trust them) to try the
+setup without counting against Let's Encrypt's limits.
+
+A certificate for a bare IP address lasts about 6 days and renews automatically; if your
+provider changes your address, set it up again (or use a domain name with dynamic DNS).
+
+### Other ways to reach your server
+
+Port forwarding can't work when your provider shares one public address among customers
+(CGNAT; the server tells you when it sees this) or when you can't change the router.
+
+- **Tailscale** (or another VPN mesh): install it on the server and your devices, then
+  connect to `http://<server>.ts.net:8787` or its `100.x.y.z` address. Nothing is exposed
+  to the internet. The app accepts plain `http://` on Tailscale addresses.
+- **Cloudflare Tunnel**: forwards `https://notes.example.com` to `127.0.0.1:8787` without
+  opening ports. Cloudflare decrypts the traffic in between: use an **encrypted** account
+  so it only ever sees encrypted notes.
+- **A reverse proxy on a rented server** (VPS), for example Caddy:
+
+  ```
+  notes.example.com {
+      reverse_proxy 127.0.0.1:8787
+  }
+  ```
+
+Behind a tunnel or proxy every request seems to come from the proxy, so the per-address
+limits (login attempts, sign-ups) apply to everyone together.
 
 The app refuses `http://` for anything but this machine, your home network (private
 addresses, `.local`, `.lan`, `.home.arpa`) and Tailscale (`100.64.0.0/10`, `.ts.net`): on

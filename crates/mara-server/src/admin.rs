@@ -72,11 +72,17 @@ pub struct Admin {
     setup: Mutex<Option<String>>,
     sessions: Mutex<HashMap<String, (Instant, Instant)>>,
     throttle: Throttle,
+    /// Internet access controls; None when the server runs `--https` from the command line.
+    internet: Option<Arc<crate::internet::Internet>>,
 }
 
 impl Admin {
     /// Returns the admin state and, on first start, the setup link to print.
-    pub fn new(store: Arc<Store>, port: u16) -> (Arc<Self>, Option<String>) {
+    pub fn new(
+        store: Arc<Store>,
+        port: u16,
+        internet: Option<Arc<crate::internet::Internet>>,
+    ) -> (Arc<Self>, Option<String>) {
         let needs_setup = !store.dir().join("admin.json").exists();
         let token = needs_setup.then(|| keys::to_hex(&random::<24>()));
         let link = token
@@ -93,6 +99,7 @@ impl Admin {
             sessions: Mutex::default(),
             // One admin: a global throttle. 5 free tries, then 2 s doubling to 15 min.
             throttle: Throttle::new(5, Duration::from_secs(2), Duration::from_secs(15 * 60)),
+            internet,
         });
         (admin, link)
     }
@@ -236,6 +243,9 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/mail", post(set_mail))
         .route("/api/mail/test", post(test_mail))
         .route("/api/verify-email", post(set_verify_email))
+        .route("/api/internet", get(internet_status))
+        .route("/api/internet/start", post(internet_start))
+        .route("/api/internet/stop", post(internet_stop))
         .route_layer(axum::middleware::from_fn_with_state(
             admin.clone(),
             logged_in,
@@ -695,4 +705,68 @@ async fn set_verify_email(State(a): St, Json(r): Json<OnReq>) -> Response {
         return say(StatusCode::CONFLICT, "save a mail account first");
     }
     saved(a.store.settings.update(|c| c.email_verification = r.on))
+}
+
+#[derive(Serialize)]
+struct InternetView {
+    /// None: managed from the command line (`serve --https`).
+    status: Option<crate::internet::Status>,
+    /// The port to forward 443 to, when forwarding by hand.
+    port: Option<u16>,
+    address: Option<String>,
+}
+
+async fn internet_status(State(a): St) -> Json<InternetView> {
+    Json(InternetView {
+        status: a.internet.as_ref().map(|i| i.status()),
+        port: a.internet.as_ref().map(|i| i.port()),
+        address: a.store.settings.get().address,
+    })
+}
+
+#[derive(Deserialize)]
+struct StartReq {
+    /// Forwarded by hand to this address; None asks the router.
+    #[serde(default)]
+    address: Option<String>,
+}
+
+async fn internet_start(State(a): St, Json(r): Json<StartReq>) -> Response {
+    let Some(internet) = &a.internet else {
+        return say(
+            StatusCode::CONFLICT,
+            "this server was started with --https; manage it there",
+        );
+    };
+    let address = match r
+        .address
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        None => None,
+        Some(s) => match crate::internet::check_address(s) {
+            Some(ok) => Some(ok),
+            None => {
+                return say(
+                    StatusCode::BAD_REQUEST,
+                    "enter your public IP address or a domain name (like home.example.com)",
+                );
+            }
+        },
+    };
+    match internet.start(address) {
+        Ok(()) => saved(Ok(())),
+        Err(e) => say(StatusCode::CONFLICT, &e),
+    }
+}
+
+async fn internet_stop(State(a): St) -> Response {
+    match &a.internet {
+        Some(i) => saved(i.stop()),
+        None => say(
+            StatusCode::CONFLICT,
+            "this server was started with --https; manage it there",
+        ),
+    }
 }

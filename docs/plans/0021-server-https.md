@@ -148,7 +148,7 @@ this list, recorded in the Log.
 - [x] 4. Admin listener + page: setup token, admin password (derived hash, like accounts),
   session, Origin/Host checks; status, accounts, sign-up mode, invites. Tests for auth and
   the checks.
-- [ ] 5. Internet access on the page: address, UPnP or by-hand steps, staging check, real
+- [x] 5. Internet access on the page: address, UPnP or by-hand steps, staging check, real
   certificate, certificate status; runtime switch from plain HTTP to HTTPS without restart.
 - [ ] 6. Mara Sync: sign-up form, invite field, email + code entry, pending state, recovery code after sign-up;
   desktop "Manage server" link. Real webview + emulator check.
@@ -319,3 +319,17 @@ Windows/macOS).
   can't expose the page (KB local-web-app-security.md, da2fe1f).
   Accepted: a local process on the server can reach the page (it can read the data folder
   anyway); the global throttle lets a local process delay the admin's login.
+- 2026-12-06: step 5. `src/internet.rs`: `Internet` state (off / working{step} / on{url,
+  router} / failed{error}); `start(address?)` binds `--https-listen` (default
+  0.0.0.0:8443), asks the router (`ask_router`, now shared with `serve --https`), serves
+  TLS with the same `Router` value as the plain listener (one set of abuse limits), proves
+  reachability with a staging certificate, then gets the real one (`Https::sharing` puts
+  both into one `Certs`), saves `config.address`, keeps renewing. A `watch` channel stops
+  setup, listener and forwarding (a `Notify` lost early stops); `shut_down` on Ctrl+C
+  removes the forwarding but keeps the address, and the next start resumes. Admin:
+  `GET /api/internet`, `POST /api/internet/start|stop`; addresses must be a public IP or
+  a domain (`check_address`). Page section polls while working. Tests: 2 more in
+  `tests/admin.rs` (failure path via a busy port, no network), address unit test; page
+  checked in headless Chromium (off and failed states). Not tested: the real UPnP and
+  Let's Encrypt path (needs the user's router; step 8). SELF_HOSTING section 4 written
+  (it was referenced by server messages but missing).

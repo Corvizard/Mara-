@@ -19,24 +19,43 @@ struct Page {
 }
 
 fn page(name: &str) -> Page {
+    page_with(name, None)
+}
+
+/// `https_listen`: give the page internet access controls, listening there.
+fn page_with(name: &str, https_listen: Option<String>) -> Page {
     let dir = std::env::temp_dir().join(format!("mara-admin-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let store = Arc::new(Store::open(&dir).unwrap());
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let addr = listener.local_addr().unwrap().to_string();
-    let (state, link) = Admin::new(store.clone(), listener.local_addr().unwrap().port());
-    let token = link.unwrap().split_once("#setup=").unwrap().1.to_owned();
+    let port = listener.local_addr().unwrap().port();
+    let store2 = store.clone();
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .unwrap();
         rt.block_on(async move {
+            let internet = https_listen.map(|l| {
+                let dir = store2.dir().to_owned();
+                mara_server::internet::Internet::new(
+                    store2.clone(),
+                    dir,
+                    l,
+                    mara_server::app(store2.clone()),
+                )
+            });
+            let (state, link) = Admin::new(store2, port, internet);
+            tx.send(link).unwrap();
             let l = tokio::net::TcpListener::from_std(listener).unwrap();
             admin::serve(state, l).await
         })
     });
+    let link = rx.recv().unwrap();
+    let token = link.unwrap().split_once("#setup=").unwrap().1.to_owned();
     Page { addr, store, token }
 }
 
@@ -303,4 +322,61 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
     // Limits that would lock everyone out are refused.
     let none = r#"{"max_accounts":0,"max_pending":0,"quota_bytes":0,"quota_notes":0,"quota_images":0,"total_bytes":null}"#;
     assert_eq!(p.post("/api/limits", Some(&s), none).code, 400);
+}
+
+#[test]
+fn internet_access_reports_failures_and_turns_off() {
+    // A taken port: setting up fails at once, before asking the router or Let's Encrypt.
+    let busy = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let p = page_with("internet", Some(busy.local_addr().unwrap().to_string()));
+    let s = p.set_up();
+    assert!(
+        p.get("/api/internet", Some(&s))
+            .body
+            .contains(r#""state":"off""#)
+    );
+    for bad in ["192.168.1.2", "localhost", "evil.com:443", "a b.com"] {
+        let r = p.post(
+            "/api/internet/start",
+            Some(&s),
+            &format!(r#"{{"address":"{bad}"}}"#),
+        );
+        assert_eq!(r.code, 400, "{bad}");
+    }
+    let r = p.post(
+        "/api/internet/start",
+        Some(&s),
+        r#"{"address":"203.0.113.7"}"#,
+    );
+    assert_eq!(r.code, 200, "{}", r.body);
+    let mut status = String::new();
+    for _ in 0..50 {
+        status = p.get("/api/internet", Some(&s)).body;
+        if status.contains("failed") {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(status.contains("can't listen"), "{status}");
+    // Nothing was saved, and it can be turned off (and started again later).
+    assert_eq!(p.store.settings.get().address, None);
+    assert_eq!(p.post("/api/internet/stop", Some(&s), "{}").code, 200);
+    assert!(
+        p.get("/api/internet", Some(&s))
+            .body
+            .contains(r#""state":"off""#)
+    );
+    drop(busy);
+}
+
+#[test]
+fn internet_controls_are_absent_for_command_line_https() {
+    let p = page("internet-cli");
+    let s = p.set_up();
+    assert!(
+        p.get("/api/internet", Some(&s))
+            .body
+            .contains(r#""status":null"#)
+    );
+    assert_eq!(p.post("/api/internet/start", Some(&s), "{}").code, 409);
 }

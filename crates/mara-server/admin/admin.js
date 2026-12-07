@@ -283,6 +283,66 @@ function passwordSection() {
     out);
 }
 
+let internetTimer = null;
+
+/** Internet access (plan 0021 step 5). Re-renders itself while a setup runs. */
+function internetSection(net) {
+  clearTimeout(internetTimer);
+  const out = el('p', { class: 'msg' });
+  const box = el('section', { id: 'internet' }, el('h2', {}, 'Internet access'));
+  const st = net.status;
+  const refresh = async () => {
+    try {
+      const next = internetSection(await api('/api/internet'));
+      document.getElementById('internet')?.replaceWith(next);
+    } catch (e) { message(out, e.message, true); }
+  };
+  if (!st) {
+    box.append(el('p', { class: 'hint' },
+      `This server was started with --https${net.address ? ' for ' + net.address : ''}: it manages internet access itself.`));
+    return box;
+  }
+  if (st.state === 'working') {
+    box.append(el('p', {}, el('span', { class: 'tag wait' }, 'setting up'), ' ', st.step, '…'),
+      el('p', { class: 'hint' }, 'This can take a minute.'),
+      action('Cancel', () => api('/api/internet/stop', {}), out, 'danger'), out);
+    internetTimer = setTimeout(refresh, 2000);
+    return box;
+  }
+  if (st.state === 'on') {
+    box.append(
+      el('p', {}, el('span', { class: 'tag' }, 'on'), ' Devices anywhere connect to ', el('span', { class: 'code' }, st.url)),
+      el('p', { class: 'hint' }, st.router
+        ? 'Your router forwards port 443 here while the server runs. The certificate renews by itself.'
+        : 'Port 443 is forwarded by hand. The certificate renews by itself.'),
+      action('Turn off', async () => {
+        if (!confirm('Devices outside your home network will stop syncing. Turn off?')) return false;
+        await api('/api/internet/stop', {});
+      }, out, 'danger'), out);
+    return box;
+  }
+  // Off, or failed.
+  const address = el('input', { placeholder: 'your public IP address or domain', size: 32, value: net.address || '' });
+  box.append(
+    st.state === 'failed' ? el('pre', { class: 'msg err' }, st.error) : null,
+    el('p', { class: 'hint' },
+      'Lets your devices sync from anywhere over HTTPS, with a free Let\'s Encrypt certificate that renews by itself.'),
+    el('p', {}, action('Set up automatically', () => api('/api/internet/start', {}), out, 'primary'),
+      ' asks your router to forward port 443 here (UPnP).'),
+    el('details', {},
+      el('summary', {}, 'My router can\'t do that: I\'ll forward the port myself'),
+      el('ol', {},
+        el('li', {}, 'Give this computer a fixed address on your network (your router calls it a DHCP reservation).'),
+        el('li', {}, `Forward TCP port 443 from the internet to this computer's port ${net.port}.`),
+        el('li', {}, 'Enter your public IP address (your router\'s status page shows it) or a domain name pointing to it:')),
+      el('div', { class: 'row' }, address,
+        action('Start', () => api('/api/internet/start', { address: address.value }), out, 'primary'))),
+    el('p', { class: 'hint' },
+      'Can\'t forward ports (some providers share one address among customers)? See "Other ways to reach your server" in SELF_HOSTING.md.'),
+    out);
+  return box;
+}
+
 /* ------------------------------------------------------------------- main --- */
 
 async function show() {
@@ -290,9 +350,9 @@ async function show() {
   document.getElementById('logout').hidden = !s.logged_in;
   if (s.setup_needed) return setupView();
   if (!s.logged_in) return loginView();
-  const o = await api('/api/overview');
+  const [o, net] = await Promise.all([api('/api/overview'), api('/api/internet')]);
   document.getElementById('version').textContent = 'version ' + o.version;
-  main.replaceChildren(accountsSection(o), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
+  main.replaceChildren(accountsSection(o), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), passwordSection());
 }
 
 document.getElementById('logout').addEventListener('click', async () => {

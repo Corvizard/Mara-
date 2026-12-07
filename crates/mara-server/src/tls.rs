@@ -232,6 +232,12 @@ impl Https {
         })
     }
 
+    /// Install certificates into `certs` (another manager's, so one listener serves both).
+    pub fn sharing(mut self, certs: Arc<Certs>) -> Self {
+        self.certs = certs;
+        self
+    }
+
     fn identifier(&self) -> Identifier {
         match self.address.parse::<IpAddr>() {
             Ok(ip) => Identifier::Ip(ip),

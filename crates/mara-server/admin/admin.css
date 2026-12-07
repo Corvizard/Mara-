@@ -43,3 +43,7 @@ td.actions button { margin-left: 4px; }
 .code { font: 600 18px ui-monospace, monospace; letter-spacing: 1px; }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .num { width: 7em; }
+pre.msg { white-space: pre-wrap; font: inherit; }
+details { margin: 8px 0; }
+summary { cursor: pointer; }
+ol { padding-left: 20px; }

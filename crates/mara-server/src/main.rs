@@ -14,7 +14,8 @@ const USAGE: &str = "usage:
       domain). --staging: Let's Encrypt's test certificates (not trusted; for trying it
       out). See SELF_HOSTING.md.
   Both serve the admin page at http://127.0.0.1:8788 (this computer only); change it
-  with --admin ADDR (a loopback address) or turn it off with --no-admin.
+  with --admin ADDR (a loopback address) or turn it off with --no-admin. Without --https,
+  the page can turn on internet access (HTTPS on --https-listen, default 0.0.0.0:8443).
   mara-server add-user NAME [--data DIR]           (reads the password from stdin)
 
 Accounts and sign-up (also while the server runs; all take --data DIR):
@@ -108,7 +109,8 @@ fn run() -> Result<(), String> {
             eprintln!(
                 "mara-server: serving {data} on http://{addr} (put TLS in front for remote access)"
             );
-            mara_server::serve_with_admin_blocking(store, listener, admin()?)
+            let https = opt("--https-listen", "0.0.0.0:8443");
+            mara_server::serve_with_admin_blocking(store, listener, admin()?, Some(https))
                 .map_err(|e| e.to_string())
         }
         Some("add-user") => {

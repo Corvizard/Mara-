@@ -6,6 +6,7 @@ pub mod store;
 pub mod admin;
 pub mod config;
 pub mod email;
+pub mod internet;
 pub mod limits;
 pub mod tls;
 pub mod upnp;
@@ -821,7 +822,7 @@ async fn put_key(
 }
 
 /// What to say when the router can't set things up and no address was given.
-const BY_HAND: &str = "Set it up by hand instead: on your router, forward port 443 to this \
+pub(crate) const BY_HAND: &str = "Set it up by hand instead: on your router, forward port 443 to this \
 computer, then start the server with your public address: mara-server serve --https ADDRESS \
 (your router's status page shows the address). See SELF_HOSTING.md.";
 
@@ -847,46 +848,15 @@ pub fn serve_https_blocking(
         .map_err(|e| e.to_string())?;
     rt.block_on(async move {
         if let Some(admin) = admin {
-            start_admin(&store, admin).map_err(|e| e.to_string())?;
+            start_admin(&store, admin, None).map_err(|e| e.to_string())?;
         }
-        let router = match upnp::Router::open(port).await {
-            Ok((router, public)) => {
-                eprintln!(
-                    "mara-server: the router forwards port {} to {} (UPnP); its internet address is {public}",
-                    upnp::PUBLIC_PORT,
-                    router.local()
-                );
-                if upnp::not_public(public) {
-                    let why = format!(
-                        "your router's internet address {public} isn't public: your provider \
-                         shares one address among customers (CGNAT), or another router sits \
-                         in front of this one. Devices outside your home can't reach this \
-                         server by port forwarding. See SELF_HOSTING.md, \"Other ways to \
-                         reach your server\"."
-                    );
-                    if address.is_none() {
-                        router.close().await;
-                        return Err(why);
-                    }
-                    eprintln!("mara-server: warning: {why}");
-                }
-                Some((router, public))
-            }
-            Err(e) if address.is_none() => return Err(format!("{e}. {BY_HAND}")),
-            Err(e) => {
-                eprintln!("mara-server: the router didn't forward the port ({e}); expecting it forwarded by hand");
-                None
-            }
-        };
+        let router = internet::ask_router(port, address.as_deref()).await?;
         let address = match (address, &router) {
             (Some(a), _) => a,
             (None, Some((_, public))) => public.to_string(),
             (None, None) => unreachable!("returned above"),
         };
-        let url = match address.parse::<std::net::IpAddr>() {
-            Ok(std::net::IpAddr::V6(ip)) => format!("https://[{ip}]"),
-            _ => format!("https://{address}"),
-        };
+        let url = internet::url_for(&address);
         let https = Arc::new(tls::Https::new(data, &address, staging).map_err(|e| e.to_string())?);
         let tcp = tokio::net::TcpListener::from_std(listener).map_err(|e| e.to_string())?;
         let tls = tls::TlsListener::new(tcp, tls::server_config(https.certs.clone())).map_err(|e| e.to_string())?;
@@ -946,14 +916,18 @@ async fn stop_signal() {
 
 /// Serve on an already-bound listener until the process ends (used by `main` and tests).
 pub fn serve_blocking(store: Arc<Store>, listener: std::net::TcpListener) -> std::io::Result<()> {
-    serve_with_admin_blocking(store, listener, None)
+    serve_with_admin_blocking(store, listener, None, None)
 }
 
 /// Start the admin page on `admin` (plan 0021 step 4), printing the first-start setup link.
-fn start_admin(store: &Arc<Store>, admin: std::net::TcpListener) -> std::io::Result<()> {
+fn start_admin(
+    store: &Arc<Store>,
+    admin: std::net::TcpListener,
+    internet: Option<Arc<internet::Internet>>,
+) -> std::io::Result<()> {
     admin.set_nonblocking(true)?;
     let port = admin.local_addr()?.port();
-    let (state, link) = admin::Admin::new(store.clone(), port);
+    let (state, link) = admin::Admin::new(store.clone(), port, internet);
     match link {
         Some(link) => eprintln!(
             "mara-server: set the admin password (once) at {link}\n             (open it on this computer; the link works until the password is set)"
@@ -969,11 +943,14 @@ fn start_admin(store: &Arc<Store>, admin: std::net::TcpListener) -> std::io::Res
     Ok(())
 }
 
-/// Like [`serve_blocking`], with the admin page on `admin` if given.
+/// Like [`serve_blocking`], with the admin page on `admin` if given. With `https_listen`,
+/// internet access (HTTPS on that address) can be switched on from the page, and comes
+/// back on by itself if it was on before (plan 0021 step 5).
 pub fn serve_with_admin_blocking(
     store: Arc<Store>,
     listener: std::net::TcpListener,
     admin: Option<std::net::TcpListener>,
+    https_listen: Option<String>,
 ) -> std::io::Result<()> {
     listener.set_nonblocking(true)?;
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -981,14 +958,29 @@ pub fn serve_with_admin_blocking(
         .enable_time()
         .build()?;
     rt.block_on(async move {
+        // One router for both listeners: the abuse limits count across them.
+        let app = app(store.clone());
+        let internet = https_listen.map(|listen| {
+            internet::Internet::new(store.clone(), store.dir().to_owned(), listen, app.clone())
+        });
+        if let Some(i) = &internet
+            && let Some(address) = store.settings.get().address
+        {
+            eprintln!("mara-server: turning internet access back on for {address}");
+            let _ = i.start(Some(address));
+        }
         if let Some(admin) = admin {
-            start_admin(&store, admin)?;
+            start_admin(&store, admin, internet.clone())?;
         }
         let listener = limits::PlainListener::new(tokio::net::TcpListener::from_std(listener)?);
-        axum::serve(
-            listener,
-            app(store).into_make_service_with_connect_info::<limits::PeerAddr>(),
-        )
-        .await
+        let served = tokio::select! {
+            r = axum::serve(listener, app.into_make_service_with_connect_info::<limits::PeerAddr>()).into_future() => r,
+            () = stop_signal() => Ok(()),
+        };
+        // Take the router's forwarding away, but keep the address for the next start.
+        if let Some(i) = internet {
+            i.shut_down().await;
+        }
+        served
     })
 }
