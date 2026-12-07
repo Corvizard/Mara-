@@ -36,7 +36,7 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- **Plan 0021 (internet-ready mara-server: HTTPS, sign-up, admin page, hardening)**, approved 2026-12-06: `docs/plans/0021-server-https.md` sections "Security" and "Steps", then its Log (last entries). Done: steps 1, 2, 3a, 3c; review R2, R6. Next: review fixes R3–R5, R7, R8 (Log, "full security review"), then steps 3, 3b, 4–8.
+- **Plan 0021 (internet-ready mara-server: HTTPS, sign-up, admin page, hardening)**, approved 2026-12-06: `docs/plans/0021-server-https.md` sections "Security" and "Steps", then its Log (last entries). Done: steps 1–3c and review fixes (R1 accepted). Next: step 4 (admin page), then 5–8.
 - **The user's combined sync test** (server + nearby): `docs/SYNC-TEST.md` sections 1–5 on fresh builds of `feat/nearby-sync` (`just run-sync`, `just apk-sync`; Windows needs a CI build of the branch). Fix what they report, then merge (ask before pushing). Background: `docs/decisions/0022-nearby-sync.md`, `docs/plans/0020-nearby-sync.md` Log.
 - Plan 0019 (ADR 0021) is in `main`. The user should still try pinch on a phone (`just apk-test`) and both exports.
 - Then with the user: the **sync test** of both paradigms together (`docs/SYNC-TEST.md` gets a Nearby part in step 7), on fresh builds (not the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
@@ -66,12 +66,13 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
 
-### 2026-12-06 (server hardening + security review, plan 0021 steps 1–3c): Claude Code / claude-opus-5-5
+### 2026-12-06 (server hardening, security review, sign-up; plan 0021 steps 1–3c): Claude Code / claude-opus-5-5
 
 - Did: HTTPS + Let's Encrypt + UPnP (f96cf9d); plan 0021 rewritten (sign-up modes, email verification with `lettre`, admin page; approved); abuse limits (4959d8a); storage quotas, bounded cache, unknown-note delete (ebf11e4). `just check` passes.
 - Also: step 3c (82140dd: deleted notes freed, image collection, engine re-sends a note the server lost); full security review (findings R1–R9 in plan 0021 Log); R2+R6 fixed (03938c3). User accepted R1 (pairing, LAN-only) as is: document "pair on a trusted network".
-- Not done: R3–R5, R7, R8; steps 3, 3b, 4–8; `lettre` approved but not added; nothing pushed.
-- Next step: review fixes R3 (http only for local servers), R4, R5, R7, R8 per plan 0021 Log "full security review"; then step 3.
+- Also: review fixes R3–R5, R7, R8 (08f77db); step 3 sign-up modes + approvals + invites + CLI (35fb2bc); step 3b email verification with `lettre` (9058c15). Nearby fixes (R2, R6) not yet tried in the real app (two instances / emulator).
+- Not done: steps 4 (admin page), 5, 6 (app sign-up UI), 7, 8; nothing pushed.
+- Next step: step 4 in `docs/plans/0021-server-https.md` (admin page on 127.0.0.1:8788; Security rules list); API to wrap: `Store::accounts/approve/remove_user`, `store.settings` (`config.rs`).
 - Pointers: plan 0021 "Security" + Log; `crates/mara-server/src/limits.rs`, `store.rs` (`Quota`, `check_room`, `Cache`), `lib.rs` (`app`, `session`).
 - KB: used `home-server-reachability.md`, `local-web-app-security.md:12-36`; added `home-server-reachability.md` (AI_BASE 51c58e6).
 - Gotchas: background tasks from this session may still run (`just server-lan` on :8787, `just run-sync`). Behind a reverse proxy, per-address limits become global.
