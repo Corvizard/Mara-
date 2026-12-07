@@ -315,5 +315,7 @@ Windows/macOS).
   now the one copy (client re-exports). Tests: `tests/admin.rs` (5: host, origin, setup,
   sessions, management without leaks). Checked in headless Chromium: setup, invite,
   log out/in, no CSP violations.
+  Then: requests with proxy headers refused (403), so a local tunnel that rewrites Host
+  can't expose the page (KB local-web-app-security.md, da2fe1f).
   Accepted: a local process on the server can reach the page (it can read the data folder
   anyway); the global throttle lets a local process delay the admin's login.

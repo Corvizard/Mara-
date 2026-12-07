@@ -4,7 +4,8 @@
 //!
 //! Localhost is no protection by itself (KB `local-web-app-security.md`): any website the
 //! admin visits can send requests to it. So:
-//! - every request's `Host` must be this listener's loopback address (DNS rebinding);
+//! - every request's `Host` must be this listener's loopback address (DNS rebinding), and
+//!   requests carrying proxy headers are refused (a local tunnel can rewrite `Host`);
 //! - changes need a session cookie (`HttpOnly`, `SameSite=Strict`), an `Origin` of this
 //!   page and the `X-Mara-Admin` header (no plain form or cross-site fetch can set it);
 //! - the first start prints a one-time setup link; the admin password is stored like an
@@ -36,6 +37,18 @@ const STYLE: &str = include_str!("../admin/admin.css");
 
 const CSP: &str = "default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; \
 img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+
+/// Headers proxies and tunnels add (KB `local-web-app-security.md`).
+const PROXY_HEADERS: &[&str] = &[
+    "forwarded",
+    "x-forwarded-for",
+    "x-forwarded-host",
+    "x-forwarded-proto",
+    "x-real-ip",
+    "cf-connecting-ip",
+    "cf-ray",
+    "true-client-ip",
+];
 
 /// A session ends after this long unused, and after `SESSION_MAX` in all.
 const SESSION_IDLE: Duration = Duration::from_secs(30 * 60);
@@ -160,6 +173,14 @@ async fn guard(State(admin): State<Arc<Admin>>, req: Request, next: Next) -> Res
         return say(
             StatusCode::MISDIRECTED_REQUEST,
             "open this page at http://127.0.0.1",
+        );
+    }
+    // A tunnel or reverse proxy on this computer also arrives from loopback, and can be
+    // told to say Host: 127.0.0.1. The page is for this computer (or SSH) only.
+    if PROXY_HEADERS.iter().any(|h| req.headers().contains_key(*h)) {
+        return say(
+            StatusCode::FORBIDDEN,
+            "the admin page can't be reached through a proxy or tunnel; use SSH",
         );
     }
     if req.method() != Method::GET && req.method() != Method::HEAD {

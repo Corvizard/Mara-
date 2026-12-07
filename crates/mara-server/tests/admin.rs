@@ -134,6 +134,15 @@ fn other_host_names_are_refused() {
     assert_eq!(r.code, 421);
     let r = p.raw("GET", "/", "", "");
     assert_eq!(r.code, 421, "no Host at all");
+    // A local tunnel that rewrites Host still shows itself in its headers.
+    for proxy in [
+        "X-Forwarded-For: 203.0.113.9",
+        "CF-Connecting-IP: 203.0.113.9",
+        "Forwarded: for=203.0.113.9",
+    ] {
+        let r = p.raw("GET", "/api/state", &format!("{}{proxy}\r\n", p.host()), "");
+        assert_eq!(r.code, 403, "{proxy}");
+    }
     let r = p.get("/", None);
     assert_eq!(r.code, 200);
     assert!(
