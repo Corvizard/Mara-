@@ -83,9 +83,9 @@ fn open_mode_works_at_once_and_names_are_unique() {
 }
 
 #[test]
-fn invite_mode_needs_a_valid_unused_invite() {
+fn account_codes_create_the_named_account_once() {
     let (store, base) = server("invite", Signup::Invite);
-    assert!(refused(client::sign_up(&base, "cat", PASSWORD, None, None)).contains("invite"));
+    assert!(refused(client::sign_up(&base, "cat", PASSWORD, None, None)).contains("code"));
     assert!(
         refused(client::sign_up(
             &base,
@@ -94,27 +94,42 @@ fn invite_mode_needs_a_valid_unused_invite() {
             Some("AAAA-AAAA-AAAA"),
             None
         ))
-        .contains("invite")
+        .contains("code")
     );
-    let code = store.settings.new_invite().unwrap();
+    let code = store.new_account_code("cat").unwrap();
+    // The code is for "cat" only: another name can't use it, and nobody can take the name
+    // without it.
+    assert!(refused(client::sign_up(&base, "dan", PASSWORD, Some(&code), None)).contains("code"));
     assert_eq!(
         client::sign_up(&base, "cat", PASSWORD, Some(&code), None).unwrap(),
         Signed::Active
     );
-    assert!(refused(client::sign_up(&base, "dan", PASSWORD, Some(&code), None)).contains("invite"));
+    client::connect(&base, "cat", PASSWORD, true).unwrap();
+    assert!(refused(client::sign_up(&base, "cat", PASSWORD, Some(&code), None)).contains("taken"));
+    assert!(
+        store.new_account_code("cat").is_err(),
+        "no code for an existing account"
+    );
 }
 
 #[test]
-fn a_taken_name_doesnt_use_up_the_invite() {
-    let (store, base) = server("invite-taken", Signup::Invite);
-    let first = store.settings.new_invite().unwrap();
-    client::sign_up(&base, "eve", PASSWORD, Some(&first), None).unwrap();
-    let second = store.settings.new_invite().unwrap();
-    assert!(
-        refused(client::sign_up(&base, "eve", PASSWORD, Some(&second), None)).contains("taken")
-    );
+fn codes_work_in_every_mode_and_reserve_their_name() {
+    // Request mode: a code skips approval.
+    let (store, base) = server("code-request", Signup::Request);
+    let code = store.new_account_code("eve").unwrap();
+    assert!(refused(client::sign_up(&base, "eve", PASSWORD, None, None)).contains("taken"));
     assert_eq!(
-        client::sign_up(&base, "fay", PASSWORD, Some(&second), None).unwrap(),
+        client::sign_up(&base, "eve", PASSWORD, Some(&code), None).unwrap(),
+        Signed::Active
+    );
+    // Email verification on: a code skips it (the host vouches for its owner).
+    store
+        .settings
+        .update(|c| c.email_verification = true)
+        .unwrap();
+    let code = store.new_account_code("fay").unwrap();
+    assert_eq!(
+        client::sign_up(&base, "fay", PASSWORD, Some(&code), None).unwrap(),
         Signed::Active
     );
 }

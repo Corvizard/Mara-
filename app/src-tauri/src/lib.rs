@@ -83,6 +83,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         export::export_save,
         sync::sync_status,
         sync::sync_connect,
+        sync::sync_sign_up,
         sync::sync_now,
         sync::sync_disconnect,
         sync::sync_change_password,

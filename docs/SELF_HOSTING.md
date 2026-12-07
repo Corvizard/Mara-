@@ -54,21 +54,35 @@ them to the `mara-server.exe` line in `Start Mara server.cmd`).
 The browser shows **Set the admin password**: choose one of at least 10 characters. It
 protects the admin page; later visits go to <http://127.0.0.1:8788> and ask for it.
 
-### 4. Create your account
+### 4. Add your account
 
-On the admin page, under **Accounts → Create an account**: a name (`a-z`, `0-9`, `_` and
-`-`) and a password of at least 8 characters, twice → **Create**. The server stores only
-a salted hash of the password.
+Accounts are made in two halves: you name the account on the admin page, and its owner
+(you, for your own) chooses the password in the app. The server never sees the password,
+only a key derived from it.
 
-(From a terminal instead: `mara-server add-user NAME --data DIR`, typing the password.)
+1. Admin page → **Accounts → Add an account**: type a username (`a-z`, `0-9`, `_`, `-`)
+   → **Generate code**. The page shows a code like `041M-1JZ9-Q293` once, with the
+   server address to use at home (e.g. `http://192.168.1.10:8787`). The code works once,
+   for 7 days, and only for that username; until it's used the account shows *code not
+   used yet* (with **Revoke**).
+2. In **Mara Sync** on your first device: **Sync** (top right) → **Server** → **I have an
+   account code** → the server address, the username, the code and a new password (twice)
+   → **Create account**. The device is then connected and syncing.
 
-### 5. Connect your devices
+For someone else, send them the address, username and code (any way you like: the code is
+useless without the name, and is used up once their account exists). Codes work whatever
+**Who can create accounts** says, and skip approval and email verification: you vouch for
+the person.
 
-The admin page shows the address for devices at home under the account form, e.g.
-`http://192.168.1.10:8787`. On each device, in **Mara Sync**: **Sync** (top right) →
-**Server** → that address, your username and password → **Connect**. Notes already on the
-device are uploaded; notes from other devices appear. On Android, install **Mara Sync**
-(`org.mara.sync`) and connect the same way.
+(From a terminal: `mara-server invite NAME --data DIR` prints a code. `mara-server
+add-user NAME` still creates an account with a password you type, for scripts.)
+
+### 5. Connect your other devices
+
+On each further device, in **Mara Sync**: **Sync** → **Server** → **Connect to a server**
+→ the same address, username and password → **Connect**. Notes already on the device are
+uploaded; notes from other devices appear. On Android, install **Mara Sync**
+(`org.mara.sync`) and do the same.
 
 **Encrypt my notes** (on by default) is decided by the **first** device that connects to
 an account: the server then holds only encrypted data it can't read, and that can't be
@@ -189,15 +203,15 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
 
 <http://127.0.0.1:8788>, reachable only from the server's own computer.
 
-- **Accounts:** create accounts; storage used per account; approve or deny requests; reset the password of
+- **Accounts:** add accounts by code (see [step 4](#4-add-your-account)); storage used per account; approve or deny requests; reset the password of
   an unencrypted account (encrypted ones can't be reset: their users change it in the app,
   or use their recovery code); remove an account and everything it stored.
 - **Internet access:** see [above](#sync-from-outside-your-home).
-- **Who can create accounts**, **Invites** and **Email verification** are for letting other
-  people make their own accounts from the app. The app's form arrives in a later version;
-  until then these settings have no visible effect.
-  - Modes: *anyone may ask, I approve* (default), *only with an invite code*, or *anyone,
-    at once*. Invite codes are single-use and valid 7 days.
+- **Who can create accounts** and **Email verification** are for strangers making accounts
+  without a code. The app can't do that yet (it arrives in a later version); account codes
+  work today.
+  - Modes: *anyone may ask, I approve* (default), *only people I give a code*, or *anyone,
+    at once*.
   - Email verification makes new accounts confirm an address with a mailed 6-digit code.
     The server sends it through a mail account you own (for Gmail, create an "app
     password"; port 465). Save the account, send a test mail, then switch verification on.
@@ -245,8 +259,8 @@ sudo systemctl enable --now mara-server
 journalctl -u mara-server | grep setup=      # the admin setup link
 ```
 
-Create accounts as that user: `sudo -u mara mara-server add-user alice --data
-/srv/mara/data`.
+Make account codes as that user: `sudo -u mara mara-server invite alice --data
+/srv/mara/data` (or on the admin page).
 
 ## Limits and safety
 
@@ -278,7 +292,7 @@ mid-write may end in a partial record (the server cuts that off when it next rea
 ```
 secret                       random; for fake salts and code hashes
 config.json                  sign-up mode, limits, mail account, internet address (owner-only)
-invites.json                 open invites, hashed
+invites.json                 open account codes (hashed) and their usernames
 admin.json                   admin password: salt and hash
 tls/                         certificates and Let's Encrypt account keys
 users/<user>.json            salt, login key hash; encrypted accounts also the wrapped
@@ -297,8 +311,9 @@ All commands take `--data DIR` (default: `./mara-data`) and work while the serve
 | `serve --https [ADDRESS] [--staging]` | HTTPS only, set up from the command line instead of the page (`--listen` default `0.0.0.0:8443`). Without ADDRESS the router is asked. `--staging`: Let's Encrypt test certificates. |
 | `add-user NAME` | Create an account, or reset an unencrypted account's password (password from stdin). |
 | `accounts`, `approve NAME`, `remove-user NAME` | List accounts; approve a request; delete an account and its data (or deny a request). |
-| `signup open\|request\|invite` | Who may create accounts from the app. |
-| `invite`, `invites`, `revoke-invite ID` | Make, list and cancel invite codes. |
+| `invite NAME` | A one-time code that creates the account NAME; its owner sets the password in Mara Sync. |
+| `invites`, `revoke-invite ID` | List and cancel open codes. |
+| `signup open\|request\|invite` | Who may create accounts without a code (`invite`: nobody). |
 | `mail HOST PORT USER FROM`, `test-email ADDRESS`, `verify-email on\|off` | Mail account (password from stdin), test mail, email verification. |
 
 ## Building from source

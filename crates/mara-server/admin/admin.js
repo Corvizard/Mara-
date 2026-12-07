@@ -155,24 +155,44 @@ function accountsSection(o, net) {
       el('td', {}, date(a.created)),
       el('td', { class: 'actions' }, buttons));
   });
-  const name = el('input', { autocomplete: 'off', placeholder: 'name', size: 16 });
-  const pw = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'password', size: 16 });
-  const again = el('input', { type: 'password', autocomplete: 'new-password', placeholder: 'again', size: 16 });
-  const where = net.home_url || 'http://<this computer\'s address>:8787';
+  // Open codes: accounts the host named whose owner hasn't set a password yet.
+  const codes = o.invites.map(([id, exp, user]) => el('tr', {},
+    el('td', {}, user || '(any name)'),
+    el('td', {}, el('span', { class: 'tag wait' }, 'code not used yet')),
+    el('td', {}, 'expires ' + date(exp)),
+    el('td', {}),
+    el('td', { class: 'actions' },
+      action('Revoke', () => api(`/api/invites/${encodeURIComponent(id)}/revoke`, {}), out, 'danger'))));
+  const name = el('input', { autocomplete: 'off', placeholder: 'username', size: 20 });
+  const home = net.home_url || 'http://<this computer\'s address>:8787';
+  const online = net.status && net.status.state === 'on' ? net.status.url : null;
+  const generate = action('Generate code', async () => {
+    const user = name.value.trim();
+    const r = await api('/api/invites', { user });
+    await show();
+    // The code is shown once: put it where the re-rendered page left room for it.
+    document.getElementById('code-out')?.replaceWith(el('div', { class: 'code-box' },
+      el('p', {}, 'Give ', el('strong', {}, user), ' these, then they set their own password:'),
+      el('p', { class: 'code' }, r.code),
+      el('p', {}, 'In ', el('strong', {}, 'Mara Sync'), ': Sync → Server → ', el('strong', {}, 'I have an account code'),
+        ' → server address, username ', el('code', {}, user), ', this code, and a new password.'),
+      el('p', { class: 'hint' }, 'Server address: ', el('code', {}, home), ' at home',
+        online ? [', or ', el('code', {}, online), ' from anywhere'] : ' (or your internet address, e.g. your tunnel\'s https name)',
+        '. The code works once, for 7 days, and only for this username. It is shown only now.')));
+    return false;
+  }, out, 'primary');
+  name.addEventListener('keydown', (e) => { if (e.key === 'Enter') generate.click(); });
+  const all = rows.concat(codes);
   return el('section', {},
     el('h2', {}, `Accounts (${o.accounts.length}${pending ? `, ${pending} waiting` : ''})`),
-    rows.length
-      ? el('table', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'State'), el('th', {}, 'Stored'), el('th', {}, 'Since'), el('th', {})), rows)
-      : el('p', { class: 'hint' }, 'No accounts yet: create yours below.'),
-    el('h2', {}, 'Create an account'),
-    el('div', { class: 'row' }, name, pw, again,
-      action('Create', async () => {
-        if (pw.value !== again.value) throw new Error("the passwords don't match");
-        await api('/api/accounts', { user: name.value.trim(), password: pw.value });
-      }, out, 'primary')),
-    el('p', { class: 'hint' }, 'Names: a–z, 0–9, _ and -. Passwords: at least 8 characters.'),
-    el('p', {}, 'Then in ', el('strong', {}, 'Mara Sync'), ' on each device: Sync → Server → address ',
-      el('code', {}, where), ', that name and password → Connect.'),
+    all.length
+      ? el('table', {}, el('tr', {}, el('th', {}, 'Name'), el('th', {}, 'State'), el('th', {}, 'Stored'), el('th', {}, 'Since'), el('th', {})), all)
+      : el('p', { class: 'hint' }, 'No accounts yet: add yours below.'),
+    el('h2', {}, 'Add an account'),
+    el('p', { class: 'hint' },
+      'Choose the username; you get a one-time code for it. Its owner (you, for your own account) enters both in Mara Sync and chooses the password there: this page never sees it.'),
+    el('div', { class: 'row' }, name, generate),
+    el('div', { id: 'code-out' }),
     out);
 }
 
@@ -180,15 +200,11 @@ function signupSection(o) {
   const out = el('p', { class: 'msg' });
   const modes = [
     ['request', 'Anyone may ask; I approve each account (recommended)'],
-    ['invite', 'Only people I give an invite code'],
+    ['invite', 'Only people I give a code (Add an account)'],
     ['open', 'Anyone, at once'],
   ];
   const select = el('select', {}, modes.map(([v, t]) =>
     el('option', { value: v, selected: v === o.signup }, t)));
-  const invites = o.invites.map(([id, exp]) => el('tr', {},
-    el('td', {}, id), el('td', {}, 'expires ' + date(exp)),
-    el('td', { class: 'actions' }, action('Revoke', () => api(`/api/invites/${encodeURIComponent(id)}/revoke`, {}), out, 'danger'))));
-  const codeOut = el('p', { class: 'code' });
   return el('section', {},
     el('h2', {}, 'Who can create accounts'),
     el('div', { class: 'row' }, select,
@@ -199,17 +215,6 @@ function signupSection(o) {
     o.signup === 'open' && !o.email_verification
       ? el('p', { class: 'hint' }, 'Tip: on a server reachable from the internet, require email verification below.')
       : null,
-    el('h2', {}, 'Invites'),
-    el('p', { class: 'hint' }, 'Single-use codes, valid 7 days. Shown once: copy it before leaving the page.'),
-    action('New invite code', async () => {
-      const r = await api('/api/invites', {});
-      await show();
-      codeOut.textContent = r.code;
-      document.getElementById('invite-out')?.replaceWith(codeOut);
-      return false;
-    }, out),
-    el('span', { id: 'invite-out' }),
-    invites.length ? el('table', {}, invites) : null,
     out);
 }
 

@@ -98,6 +98,9 @@ impl Config {
 struct Invite {
     /// SHA-256 of the code (hex): a stolen invites.json can't be used.
     hash: String,
+    /// The username this code creates (the host chose it). None: older invites, any name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    user: Option<String>,
     /// Unix seconds.
     expires: u64,
 }
@@ -191,11 +194,14 @@ impl Settings {
     }
 
     /// A new invite code (shown once; only its hash is kept).
-    pub fn new_invite(&self) -> Result<String, String> {
+    /// A single-use code for creating the account `user` (plan 0021: the host names the
+    /// account, its owner sets the password). One open code per name: a new one replaces it.
+    pub fn new_invite(&self, user: &str) -> Result<String, String> {
         let mut inv = self.invites.lock().unwrap();
         inv.refresh();
         let t = now();
-        inv.value.retain(|i| i.expires > t);
+        inv.value
+            .retain(|i| i.expires > t && i.user.as_deref() != Some(user));
         if inv.value.len() >= MAX_INVITES {
             return Err(format!("{MAX_INVITES} invites are open; revoke some first"));
         }
@@ -206,6 +212,7 @@ impl Settings {
             .collect();
         inv.value.push(Invite {
             hash: hash_code(&code),
+            user: Some(user.to_owned()),
             expires: t + INVITE_DAYS * 24 * 3600,
         });
         save(&inv.path, &inv.value)?;
@@ -213,16 +220,16 @@ impl Settings {
         Ok(format!("{}-{}-{}", &code[..4], &code[4..8], &code[8..]))
     }
 
-    /// Open invites: (short id, expiry in Unix seconds). The id is the hash's start: it
-    /// names an invite for revoking without revealing the code.
-    pub fn invites(&self) -> Vec<(String, u64)> {
+    /// Open codes: (short id, expiry in Unix seconds, username). The id is the hash's
+    /// start: it names a code for revoking without revealing it.
+    pub fn invites(&self) -> Vec<(String, u64, Option<String>)> {
         let mut inv = self.invites.lock().unwrap();
         inv.refresh();
         let t = now();
         inv.value
             .iter()
             .filter(|i| i.expires > t)
-            .map(|i| (i.hash[..8].to_owned(), i.expires))
+            .map(|i| (i.hash[..8].to_owned(), i.expires, i.user.clone()))
             .collect()
     }
 
@@ -240,8 +247,16 @@ impl Settings {
         Ok(removed)
     }
 
-    /// Use up an invite: true if `code` was open (it then works no more).
-    pub fn take_invite(&self, code: &str) -> Result<bool, String> {
+    /// Whether an open code holds `user` for its owner.
+    pub fn reserved(&self, user: &str) -> bool {
+        self.invites()
+            .iter()
+            .any(|(_, _, u)| u.as_deref() == Some(user))
+    }
+
+    /// Use up the code for `user`: true if `code` was open for that name (it then works no
+    /// more). A code made for another name doesn't match.
+    pub fn take_invite(&self, code: &str, user: &str) -> Result<bool, String> {
         let Some(code) = normalize(code) else {
             return Ok(false);
         };
@@ -249,10 +264,11 @@ impl Settings {
         let mut inv = self.invites.lock().unwrap();
         inv.refresh();
         let t = now();
-        let found = inv
-            .value
-            .iter()
-            .position(|i| i.expires > t && same(i.hash.as_bytes(), h.as_bytes()));
+        let found = inv.value.iter().position(|i| {
+            i.expires > t
+                && same(i.hash.as_bytes(), h.as_bytes())
+                && i.user.as_deref().is_none_or(|u| u == user)
+        });
         let Some(at) = found else {
             return Ok(false);
         };
@@ -311,24 +327,35 @@ mod tests {
     }
 
     #[test]
-    fn invites_work_once_and_are_stored_hashed() {
+    fn codes_work_once_for_their_name_and_are_stored_hashed() {
         let d = dir("invites");
         let s = Settings::open(&d);
-        let code = s.new_invite().unwrap();
+        let code = s.new_invite("ann").unwrap();
         assert!(
             !fs::read_to_string(d.join("invites.json"))
                 .unwrap()
                 .contains(&code[..4])
         );
-        assert!(!s.take_invite("AAAA-AAAA-AAAA").unwrap());
+        assert!(s.reserved("ann") && !s.reserved("bob"));
+        assert!(!s.take_invite("AAAA-AAAA-AAAA", "ann").unwrap());
         assert!(
-            s.take_invite(&code.to_lowercase()).unwrap(),
+            !s.take_invite(&code, "bob").unwrap(),
+            "only for its own name"
+        );
+        assert!(
+            s.take_invite(&code.to_lowercase(), "ann").unwrap(),
             "case doesn't matter"
         );
-        assert!(!s.take_invite(&code).unwrap(), "used up");
-        let second = s.new_invite().unwrap();
-        let (id, _) = s.invites()[0].clone();
+        assert!(!s.take_invite(&code, "ann").unwrap(), "used up");
+        assert!(!s.reserved("ann"));
+        // A new code for a name replaces the old one.
+        let old = s.new_invite("cy").unwrap();
+        let new = s.new_invite("cy").unwrap();
+        assert_eq!(s.invites().len(), 1);
+        assert!(!s.take_invite(&old, "cy").unwrap(), "replaced");
+        let (id, _, user) = s.invites()[0].clone();
+        assert_eq!(user.as_deref(), Some("cy"));
         assert!(s.revoke_invite(&id).unwrap());
-        assert!(!s.take_invite(&second).unwrap(), "revoked");
+        assert!(!s.take_invite(&new, "cy").unwrap(), "revoked");
     }
 }

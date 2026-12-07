@@ -397,7 +397,11 @@ async fn signup(
         return slow_down(wait);
     }
     // Email verification: an address is needed, and a way to send mail.
-    let (email, mailer) = if config.email_verification {
+    // A code from the host (plan 0021): the host named this account and vouches for its
+    // owner, so it works in every mode, needs no approval or email, and skips the hourly
+    // sign-up limit (wrong codes still count as failed logins).
+    let coded = req.invite.as_deref().is_some_and(|c| !c.trim().is_empty());
+    let (email, mailer) = if config.email_verification && !coded {
         let Some(email) = req.email.as_deref().and_then(email::normalize_address) else {
             return status(
                 StatusCode::BAD_REQUEST,
@@ -414,23 +418,19 @@ async fn signup(
     } else {
         (None, None)
     };
-    let invited = match (mode, req.invite.as_deref()) {
-        (config::Signup::Invite, None) => {
-            return status(
-                StatusCode::FORBIDDEN,
-                "this server takes new accounts by invite only",
-            );
-        }
-        (config::Signup::Invite, Some(_)) => true,
-        _ => false,
-    };
+    if !coded && mode == config::Signup::Invite {
+        return status(
+            StatusCode::FORBIDDEN,
+            "this server takes new accounts only with a code from its owner",
+        );
+    }
     if !proto::valid_user(&req.user) {
         return status(
             StatusCode::BAD_REQUEST,
             "usernames are 1-32 of a-z, 0-9, _ and -",
         );
     }
-    if !guards.signup_ip.take(&ip) || !guards.signup_all.take("all") {
+    if !coded && (!guards.signup_ip.take(&ip) || !guards.signup_all.take("all")) {
         let mut r = status(
             StatusCode::TOO_MANY_REQUESTS,
             "too many new accounts; try again later",
@@ -443,8 +443,12 @@ async fn signup(
     }
     let salt = keys::from_hex(&req.salt).unwrap_or_default();
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
-    if invited {
-        // Checked last, so an invite is used up only by a sign-up that otherwise works.
+    if !coded && store.settings.reserved(&req.user) {
+        // The host made a code for this name: only its owner can take it.
+        return status(StatusCode::CONFLICT, "that username is taken");
+    }
+    if coded {
+        // Checked last, so a code is used up only by a sign-up that otherwise works.
         if salt.len() != keys::SALT_LEN || auth.len() != 32 {
             return status(StatusCode::BAD_REQUEST, "bad salt or login key");
         }
@@ -453,20 +457,20 @@ async fn signup(
         }
         match store
             .settings
-            .take_invite(req.invite.as_deref().unwrap_or_default())
+            .take_invite(req.invite.as_deref().unwrap_or_default(), &req.user)
         {
             Ok(true) => {}
             Ok(false) => {
                 guards.login_ip.failed(&ip);
                 return status(
                     StatusCode::FORBIDDEN,
-                    "that invite code isn't valid (or was used)",
+                    "that code isn't valid for this username (or was already used)",
                 );
             }
             Err(e) => return io_reply(&std::io::Error::other(e)),
         }
     }
-    let pending = mode == config::Signup::Request;
+    let pending = !coded && mode == config::Signup::Request;
     match store.sign_up(&req.user, &salt, &auth, pending, email.as_deref()) {
         Ok(Some(code)) => {
             let (subject, body) = email::code_mail(&req.user, &code);

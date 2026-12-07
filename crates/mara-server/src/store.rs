@@ -373,6 +373,18 @@ impl Store {
         })
     }
 
+    /// A single-use code for creating the account `user` (plan 0021): the host names the
+    /// account, its owner enters name and code in the app and chooses the password.
+    pub fn new_account_code(&self, user: &str) -> Result<String, String> {
+        if !valid_user(user) {
+            return Err("usernames are 1-32 of a-z, 0-9, _ and -".into());
+        }
+        if self.user_path(user).exists() {
+            return Err(format!("{user} already has an account"));
+        }
+        self.settings.new_invite(user)
+    }
+
     /// The data folder.
     pub fn dir(&self) -> &std::path::Path {
         &self.dir

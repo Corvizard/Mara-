@@ -437,6 +437,33 @@ pub fn sync_connect(
     use_session(s, url, user, &session)
 }
 
+/// Create the account the server's owner named, with the code they gave (plan 0021), then
+/// connect. Only a fresh salt and the key derived from `password` reach the server.
+#[tauri::command(async)]
+pub fn sync_sign_up(
+    app: AppHandle,
+    url: String,
+    user: String,
+    code: String,
+    password: String,
+    encrypt: bool,
+) -> Result<Status, String> {
+    let s = shared()?;
+    let url = check_url(&url)?;
+    allow_network(&app, &url)?;
+    let user = user.trim().to_lowercase();
+    match client::sign_up(&url, &user, &password, Some(code.trim()), None)
+        .map_err(|e| e.to_string())?
+    {
+        client::Signed::Active => {}
+        // A code skips approval and email on current servers; older ones may not.
+        client::Signed::Pending => return Err(client::PENDING.into()),
+        client::Signed::Verify => return Err(client::UNVERIFIED.into()),
+    }
+    let session = client::connect(&url, &user, &password, encrypt).map_err(|e| e.to_string())?;
+    use_session(s, url, user, &session)
+}
+
 fn check_url(url: &str) -> Result<String, String> {
     let url = url.trim().trim_end_matches('/').to_owned();
     if !(url.starts_with("http://") || url.starts_with("https://")) {

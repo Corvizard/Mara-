@@ -50,3 +50,4 @@ ol { padding-left: 20px; }
 pre.snippet { background: var(--bg); border: 1px solid var(--line); border-radius: 6px;
   padding: 8px 10px; font: 13px ui-monospace, monospace; overflow-x: auto; }
 code { font: 13px ui-monospace, monospace; }
+.code-box { border: 1px solid var(--accent); border-radius: 8px; padding: 4px 14px; margin: 10px 0; }

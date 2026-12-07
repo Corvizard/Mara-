@@ -271,8 +271,24 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
         p.store.settings.get().signup,
         mara_server::config::Signup::Invite
     );
-    let r = p.post("/api/invites", Some(&s), "{}");
-    assert!(r.body.contains(r#""code":""#));
+    // Accounts are added by code: the host names them, the owner sets the password.
+    let r = p.post("/api/invites", Some(&s), r#"{"user":"gil"}"#);
+    assert!(r.body.contains(r#""code":""#), "{}", r.body);
+    assert!(p.get("/api/overview", Some(&s)).body.contains(r#""gil"]"#));
+    assert_eq!(
+        p.post("/api/invites", Some(&s), r#"{"user":"../x"}"#).code,
+        400
+    );
+    assert_eq!(
+        p.post(
+            "/api/accounts",
+            Some(&s),
+            r#"{"user":"bob","password":"bob-password"}"#
+        )
+        .code,
+        404,
+        "the page doesn't set people's passwords"
+    );
     ok(p.post(
         "/api/mail",
         Some(&s),
@@ -300,45 +316,6 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
         400
     );
     ok(p.post("/api/verify-email", Some(&s), r#"{"on":true}"#));
-    // Accounts made on the page, like add-user.
-    ok(p.post(
-        "/api/accounts",
-        Some(&s),
-        r#"{"user":"bob","password":"bob-password"}"#,
-    ));
-    assert!(
-        p.store.login("bob", &[0; 32]).is_err(),
-        "a real login key is needed"
-    );
-    assert_eq!(
-        p.post(
-            "/api/accounts",
-            Some(&s),
-            r#"{"user":"bob","password":"another one"}"#
-        )
-        .code,
-        409,
-        "existing names aren't reset from here"
-    );
-    assert_eq!(
-        p.post(
-            "/api/accounts",
-            Some(&s),
-            r#"{"user":"cy","password":"short"}"#
-        )
-        .code,
-        400
-    );
-    assert_eq!(
-        p.post(
-            "/api/accounts",
-            Some(&s),
-            r#"{"user":"../x","password":"long enough"}"#
-        )
-        .code,
-        400
-    );
-    ok(p.post("/api/accounts/bob/remove", Some(&s), "{}"));
     // A pending account, approved from the page.
     p.store
         .sign_up("ann", &[7; 16], &[9; 32], true, None)

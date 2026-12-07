@@ -350,3 +350,8 @@ Windows/macOS).
   the home address for devices (UDP connect picks the interface, nothing sent), fresh
   accounts shown as "new". Launcher checked under Wine (server up, data in
   AppData\Local); page checked in headless Chromium. Quick start rewritten browser-first.
+- 2026-12-07: user-designed account codes (ADR 0023) replace the page's password form:
+  host names the account → code; Mara Sync "I have an account code" → owner sets the
+  password. Checked in the real Mara Sync webview against a scratch server (account
+  created encrypted, synced, code used up) and the page in headless Chromium. Still open
+  from the user's list: console prints real URLs, first-run port prompt + ports on the page.

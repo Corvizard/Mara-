@@ -293,10 +293,12 @@ function serverSection(s: Status): HTMLElement[] {
   if (!s.configured) {
     const connect = el("button", { type: "button", textContent: "Connect to a server" });
     connect.addEventListener("click", showConnect);
+    const code = el("button", { type: "button", textContent: "I have an account code" });
+    code.addEventListener("click", showSignUp);
     return [
       el("h3", { className: "sync-server", textContent: "Server" }),
       el("p", { className: "sync-hint", textContent: "Or sync from anywhere through your own Mara server." }),
-      el("div", { className: "sync-actions" }, connect),
+      el("div", { className: "sync-actions" }, connect, code),
     ];
   }
   const line = s.last_error
@@ -375,6 +377,67 @@ function showConnect(): void {
   const forgot = el("button", { type: "button", className: "sync-link", textContent: "Forgot password?" });
   forgot.addEventListener("click", () => showRecover(url.value, user.value));
   panel.replaceChildren(el("h3", { textContent: "Connect to a server" }), form, forgot, el("div", { className: "sync-actions" }, backButton()));
+}
+
+/** Create the account a server's owner named, with the code they gave (plan 0021): the
+ *  password is chosen here and never leaves this device. */
+function showSignUp(): void {
+  subview = true;
+  const url = el("input", { placeholder: "https://notes.example.com", type: "url", required: true });
+  const user = el("input", { placeholder: "username", autocomplete: "username", required: true });
+  const code = el("input", { placeholder: "XXXX-XXXX-XXXX", autocomplete: "one-time-code", required: true });
+  const pass = el("input", { type: "password", placeholder: "new password", autocomplete: "new-password", required: true, minLength: 8 });
+  const again = el("input", { type: "password", placeholder: "again", autocomplete: "new-password", required: true });
+  const encrypt = el("input", { type: "checkbox", checked: true });
+  const msg = el("p", { className: "sync-msg" });
+  const create = el("button", { type: "submit", textContent: "Create account" });
+  let warned = false;
+  const form = el(
+    "form",
+    {},
+    el("p", { className: "sync-hint", textContent: "The server's owner gives you its address, your username and a one-time code. You choose the password: only a key derived from it is sent." }),
+    el("label", {}, "Server", url),
+    el("label", {}, "Username", user),
+    el("label", {}, "Code", code),
+    el("label", {}, "New password", pass),
+    el("label", {}, "Again", again),
+    el(
+      "label",
+      { className: "sync-encrypt", title: "The server stores only encrypted data it can't read. Can't be changed later." },
+      encrypt,
+      " Encrypt my notes (recommended)",
+    ),
+    create,
+    msg,
+  );
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (pass.value !== again.value) {
+      msg.textContent = "The passwords don't match.";
+      return;
+    }
+    if (insecure(url.value) && !warned) {
+      warned = true;
+      msg.textContent = "This address isn't encrypted (http://). Your login could be read on the way. Use https://, or press Create account again to continue anyway.";
+      return;
+    }
+    create.disabled = true;
+    msg.textContent = "Creating your account…";
+    try {
+      status = await invoke<Status>("sync_sign_up", {
+        url: url.value,
+        user: user.value,
+        code: code.value,
+        password: pass.value,
+        encrypt: encrypt.checked,
+      });
+      back();
+    } catch (err) {
+      msg.textContent = String(err);
+      create.disabled = false;
+    }
+  });
+  panel.replaceChildren(el("h3", { textContent: "Create your account" }), form, el("div", { className: "sync-actions" }, backButton()));
 }
 
 function accountButtons(s: Status): HTMLButtonElement[] {

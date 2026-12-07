@@ -235,7 +235,6 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/password", post(change_password))
         .route("/api/signup", post(set_signup))
         .route("/api/limits", post(set_limits))
-        .route("/api/accounts", post(create_account))
         .route("/api/accounts/{user}/approve", post(approve))
         .route("/api/accounts/{user}/remove", post(remove))
         .route("/api/accounts/{user}/password", post(reset_password))
@@ -488,7 +487,8 @@ struct Overview {
     mail: Option<MailView>,
     mail_presets: Vec<(&'static str, &'static str, u16)>,
     accounts: Vec<AccountView>,
-    invites: Vec<(String, u64)>,
+    /// Open account codes: (id, expiry, username).
+    invites: Vec<(String, u64, Option<String>)>,
 }
 
 async fn overview(State(a): St) -> Json<Overview> {
@@ -593,33 +593,6 @@ async fn remove(State(a): St, Path(user): Path<String>) -> Response {
     }
 }
 
-#[derive(Deserialize)]
-struct NewAccount {
-    user: String,
-    password: String,
-}
-
-/// Create an account (what `add-user` does), for setting up without a terminal. Like an
-/// account from `add-user`, the first device to connect decides whether it's encrypted.
-async fn create_account(State(a): St, Json(req): Json<NewAccount>) -> Response {
-    let user = req.user.trim().to_owned();
-    if req.password.chars().count() < keys::MIN_PASSWORD {
-        return say(
-            StatusCode::BAD_REQUEST,
-            &format!(
-                "use a password of at least {} characters",
-                keys::MIN_PASSWORD
-            ),
-        );
-    }
-    if a.store.accounts().iter().any(|x| x.user == user) {
-        return say(StatusCode::CONFLICT, "that name is taken");
-    }
-    let store = a.store.clone();
-    let r = tokio::task::spawn_blocking(move || store.set_user(&user, &req.password)).await;
-    saved(r.map_err(|e| e.to_string()).and_then(|r| r))
-}
-
 /// Reset an unencrypted account's password (encrypted ones are refused by the store: a
 /// password set here couldn't open their notes).
 async fn reset_password(
@@ -641,8 +614,15 @@ async fn reset_password(
     saved(r.map_err(|e| e.to_string()).and_then(|r| r))
 }
 
-async fn new_invite(State(a): St) -> Response {
-    match a.store.settings.new_invite() {
+#[derive(Deserialize)]
+struct CodeReq {
+    user: String,
+}
+
+/// A code that creates the account `user` (plan 0021): the host names the account, its
+/// owner enters name and code in Mara Sync and chooses the password there.
+async fn new_invite(State(a): St, Json(r): Json<CodeReq>) -> Response {
+    match a.store.new_account_code(r.user.trim()) {
         Ok(code) => Json(serde_json::json!({ "code": code })).into_response(),
         Err(e) => say(StatusCode::BAD_REQUEST, &e),
     }

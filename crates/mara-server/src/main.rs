@@ -24,10 +24,13 @@ Accounts and sign-up (also while the server runs; all take --data DIR):
   mara-server approve NAME             let a pending account log in
   mara-server remove-user NAME         delete an account and all it stored (or deny a request)
   mara-server signup MODE              who may create accounts from the app:
-                                       open | request (you approve; default) | invite
-  mara-server invite                   make a single-use invite code (works 7 days)
-  mara-server invites                  list open invites
-  mara-server revoke-invite ID         cancel an invite
+                                       open | request (you approve; default) |
+                                       invite (only with a code from you)
+  mara-server invite NAME              a code that creates the account NAME: its owner enters
+                                       name and code in Mara Sync and chooses the password
+                                       (works once, 7 days; works in every sign-up mode)
+  mara-server invites                  list open codes
+  mara-server revoke-invite ID         cancel a code
 
 Email verification (sign-ups need an address and an emailed code):
   mara-server mail HOST PORT USER FROM  the outgoing mail account (password from stdin;
@@ -178,9 +181,10 @@ fn run() -> Result<(), String> {
                     println!("sign-up is now {}", arg()?);
                 }
                 "invite" => {
-                    let code = store.settings.new_invite()?;
+                    let name = arg()?;
+                    let code = store.new_account_code(name)?;
                     println!(
-                        "{code}\n(works once, for {} days)",
+                        "{code}\n(for the account {name}; works once, for {} days)",
                         mara_server::config::INVITE_DAYS
                     );
                 }
@@ -190,18 +194,22 @@ fn run() -> Result<(), String> {
                         .map_or(0, |d| d.as_secs());
                     let list = store.settings.invites();
                     if list.is_empty() {
-                        println!("no open invites");
+                        println!("no open codes");
                     }
-                    for (id, expires) in list {
-                        println!("{id}  expires in {} h", expires.saturating_sub(now) / 3600);
+                    for (id, expires, user) in list {
+                        println!(
+                            "{id}  {}  expires in {} h",
+                            user.as_deref().unwrap_or("(any name)"),
+                            expires.saturating_sub(now) / 3600
+                        );
                     }
                 }
                 _ => {
                     let id = arg()?;
                     if !store.settings.revoke_invite(id)? {
-                        return Err(format!("no open invite {id}"));
+                        return Err(format!("no open code {id}"));
                     }
-                    println!("invite {id} revoked");
+                    println!("code {id} revoked");
                 }
             }
             Ok(())
