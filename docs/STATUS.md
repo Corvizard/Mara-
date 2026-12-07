@@ -36,23 +36,9 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- **Plan 0021 (internet-ready mara-server: HTTPS, sign-up, admin page, hardening)**, approved 2026-12-06: `docs/plans/0021-server-https.md` sections "Security" and "Steps", then its Log (last entries). Done: steps 1–5 and review fixes (R1 accepted). Next: step 6 (Mara Sync sign-up UI, real-device checks), then 7–8.
-- **The user's combined sync test** (server + nearby): `docs/SYNC-TEST.md` sections 1–5 on fresh builds of `feat/nearby-sync` (`just run-sync`, `just apk-sync`; Windows needs a CI build of the branch). Fix what they report, then merge (ask before pushing). Background: `docs/decisions/0022-nearby-sync.md`, `docs/plans/0020-nearby-sync.md` Log.
-- Plan 0019 (ADR 0021) is in `main`. The user should still try pinch on a phone (`just apk-test`) and both exports.
-- Then with the user: the **sync test** of both paradigms together (`docs/SYNC-TEST.md` gets a Nearby part in step 7), on fresh builds (not the `v0.3.2` draft). Fix what they report. Naming (user, 2026-11-30): current builds are **betas of mara**; 1.0 once sync is finished.
-- `docs/decisions/0019-markdown-text-boxes.md` (live preview) + `app/src/markdown.ts`, `app/src/editor.ts`; `docs/plans/0016-url-attachments.md` Log; `app/src-tauri/src/files.rs`.
-- `docs/decisions/0019-markdown-text-boxes.md`; `app/src/markdown.ts`, `app/src/editor.ts`, `app/src/textbox.ts`; `docs/decisions/0020-audio-notes.md`, `app/src/audio.ts`.
-- `docs/decisions/0017-text-on-an-arc.md`; `app/src/arc.ts`; `app/src/canvas.ts` `drawBend` and the `bend` gesture.
-- `docs/decisions/0015-text-styles-and-fonts.md`; `app/src/textstyle.ts`, `app/src/textbar.ts`, `app/src-tauri/src/fonts.rs`.
-- `docs/decisions/0014-folders-in-notes.md`; `crates/mara-core/src/store.rs` (index cache, folders); `app/src/sidebar.ts`.
-- `docs/dev/ANDROID.md` "Two packages"; `scripts/android-variant.sh`; `docs/plans/0009-android-sync-package.md` (Log).
-- `docs/decisions/0013-password-recovery-compaction.md`; `docs/plans/0008-sync-phase3.md` (Log).
-- `app/src-tauri/src/sync.rs` (`sync_change_password`, `sync_new_recovery_code`, `sync_recover`, `AppLocal::snapshot`), `app/src/sync/panel.ts` (`subview`, `show*`).
-- `docs/decisions/0012-page-size.md`; `app/src/canvas.ts` "page" section (`clampItem`, `fitView`, `applyPage`), `app/src/page.ts`.
-- `app/src/canvas.ts`: gesture state machine (`rotate`, `twist`, pinch/pan) and `snapAngle`; `app/tests/ui.test.mjs` phone section (CDP multi-touch).
-- `docs/plans/0006-sync-phase2-encryption.md` (Log), `docs/decisions/0011-encrypted-accounts.md`.
-- `crates/mara-sync/src/codec.rs`: what the server sees.
-- `docs/dev/ANDROID.md`: phone APK and emulator testing.
+- **The user is testing `v0.3.8`** (draft release, all platforms + APKs): account codes, device addresses, ports, Mara Sync desktop sync UI, AppImage media fix. Fix what they report first. Flow and its rules: `docs/decisions/0023-account-codes.md`; guide `docs/SELF_HOSTING.md` "4. Add your account".
+- **Plan 0021** `docs/plans/0021-server-https.md` "Steps" then the last Log entries: next is the rest of step 6 (Mara Sync sign-up without a code: open/request modes, pending and email states, in `app/src/sync/panel.ts` next to `showSignUp`), then 7–8.
+- Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
 
@@ -65,6 +51,16 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-07 (release fixes, account codes, ports; plan 0021): Claude Code / claude-opus-5-5
+
+- Done: v0.3.7 (CI-built Mara Sync had no sync UI: flag in git-ignored `.env.sync`, now in `app/vite.config.ts` + positive boundary check; AppImage GStreamer plugins). Account codes per ADR 0023 (admin page / `invite NAME` → Mara Sync "I have an account code"; page password form removed). Console prints device addresses; `config.json` `ports` with a first-start prompt and admin "Ports". v0.3.8 tagged, pushed, APKs attached (user asked).
+- Verified: `just check`; codes in the real Mara Sync webview (wk-eval) against a scratch server; admin page in headless Chromium; port prompt in a pty. Not run: downloaded AppImage on Arch.
+- Unfinished: plan 0021 step 6 remainder (code-less sign-up UI), steps 7–8.
+- Next: user's v0.3.8 report; then `app/src/sync/panel.ts` sign-up for open/request modes (client already has `client::sign_up`, `verify_email`).
+- Pointers: `docs/decisions/0023-account-codes.md`; `crates/mara-server/src/lib.rs` signup handler (`coded`); `crates/mara-server/src/main.rs` `ask_ports`; `scripts/check-boundary.sh` end.
+- KB: added `~/AI_BASE/knowledge/tauri-2-release-builds.md` (AI_BASE 0ba6aa7: .env mode flag, AppImage GStreamer, appindicator); used none.
+- Gotchas: in wk-eval, scope `form` queries to the sync panel (other forms exist); `cargo clippy` doesn't rebuild `target/debug/mara-server`; don't read `app/.env.sync` (permission denied; now unused).
 
 ### 2026-12-06 (server hardening, security review, sign-up, admin page; plan 0021 steps 1–5): Claude Code / claude-opus-5-5
 
@@ -197,12 +193,3 @@ _Last updated: 2026-12-06 by Claude Code / claude-opus-5-5_
 - Pointers: `app/src/sidebar.ts` (`render`, `moveNote`, `toggleFolder`), `crates/mara-core/src/store.rs` (`list`, `mark_edited`, `set_folder`), `app/src-tauri/src/notes.rs` (folder commands).
 - KB: added `web-ui-gotchas.md` (flex input min-width; redraw kills dblclick).
 - Gotchas: moving the *open* note must go through `NoteDoc.folder` then `await flushed()` before reloading the list. `getCurrentWindow()` throws synchronously outside Tauri, so guard it.
-
-### 2026-11-28 (Android sync package): Claude Code / claude-opus-5-5
-
-- Did (builds: mara-sync, mara): plan 0009 done. `org.mara.sync` package through `scripts/android-variant.sh` (second generated project swapped in by rename) and `just apk-sync` / `apk-sync-emu`. Release mara drops INTERNET; release mara-sync allows http. Phone header fix `a4552b4` (the title pushed the buttons off screen, in both builds). Commits `a4552b4`, `ece2537`.
-- Verified: `just check` passes. Emulator: both packages installed; encrypted sync over `http://10.0.2.2` both ways with a desktop instance; no plaintext on the server; release mara runs and saves without INTERNET; release mara-sync synced over http on launch. Not verified: real phone hardware.
-- Next step: Next-up item 1 (send both APKs); then plan Folders (Next-up item 2; start from `docs/PROJECT.md` goals).
-- Pointers: `scripts/android-variant.sh` (`prepare`, `sync`), `justfile` (`android-prepare`, `apk-sync`), `docs/dev/ANDROID.md` "Two packages".
-- KB: added `tauri-2-apps.md` "Two Android packages (identifiers) from one Tauri app" and "Drive an Android WebView (debug build) from the host".
-- Gotchas: `TAURI_ANDROID_PROJECT_PATH` is not read by `tauri android init`. Playwright `connectOverCDP` fails on Android WebView (use raw CDP). A hard-killed swap leaves `gen/android-mara-parked`; the script prints the fix.

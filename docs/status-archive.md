@@ -4,6 +4,15 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-28 (Android sync package): Claude Code / claude-opus-5-5
+
+- Did (builds: mara-sync, mara): plan 0009 done. `org.mara.sync` package through `scripts/android-variant.sh` (second generated project swapped in by rename) and `just apk-sync` / `apk-sync-emu`. Release mara drops INTERNET; release mara-sync allows http. Phone header fix `a4552b4` (the title pushed the buttons off screen, in both builds). Commits `a4552b4`, `ece2537`.
+- Verified: `just check` passes. Emulator: both packages installed; encrypted sync over `http://10.0.2.2` both ways with a desktop instance; no plaintext on the server; release mara runs and saves without INTERNET; release mara-sync synced over http on launch. Not verified: real phone hardware.
+- Next step: Next-up item 1 (send both APKs); then plan Folders (Next-up item 2; start from `docs/PROJECT.md` goals).
+- Pointers: `scripts/android-variant.sh` (`prepare`, `sync`), `justfile` (`android-prepare`, `apk-sync`), `docs/dev/ANDROID.md` "Two packages".
+- KB: added `tauri-2-apps.md` "Two Android packages (identifiers) from one Tauri app" and "Drive an Android WebView (debug build) from the host".
+- Gotchas: `TAURI_ANDROID_PROJECT_PATH` is not read by `tauri android init`. Playwright `connectOverCDP` fails on Android WebView (use raw CDP). A hard-killed swap leaves `gen/android-mara-parked`; the script prints the fix.
+
 ### 2026-11-27 (sync phase 3): Claude Code / claude-opus-5-5
 
 - Did (builds: mara-sync, mara-server): plan 0008 done. The previous session's uncommitted steps 1–5 needed only `cargo fmt`, and their tests passed. Added step 6 (app commands + panel) and step 7 (ADR 0013, SELF_HOSTING, ARCHITECTURE). Commits `b2c5715`, `2d1b5f0`.
