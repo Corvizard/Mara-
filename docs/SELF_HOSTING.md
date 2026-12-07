@@ -35,6 +35,28 @@ change the password in the app (**Sync → Change password**), or, if they forgo
 it with their recovery code (**Sync → Forgot password?**). Without the code and the
 password, nobody can reset an encrypted account, including you.
 
+### Accounts made from the app
+
+People can also create their own account in Mara Sync. You decide how (the setting lives
+in the data folder's `config.json`; commands work while the server runs):
+
+```bash
+mara-server signup request --data /srv/mara   # default: anyone may ask, you approve
+mara-server signup invite  --data /srv/mara   # only with an invite code from you
+mara-server signup open    --data /srv/mara   # anyone, at once (think before using it
+                                              # on a server reachable from the internet)
+mara-server accounts --data /srv/mara         # list; pending ones wait for approval
+mara-server approve NAME --data /srv/mara
+mara-server remove-user NAME --data /srv/mara # deletes the account and its notes (or
+                                              # denies a request)
+mara-server invite --data /srv/mara           # prints a single-use code (7 days)
+mara-server invites / revoke-invite ID --data /srv/mara
+```
+
+The app sends only a login key derived from the password, never the password. At most
+100 accounts and 20 waiting requests by default (`max_accounts`, `max_pending` in
+`config.json`), and 3 sign-ups per address per hour (30 in all).
+
 ## 3. Run it
 
 ```bash

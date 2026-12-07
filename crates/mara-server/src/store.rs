@@ -2,7 +2,9 @@
 //!
 //! ```text
 //! <data>/secret                         random; makes fake salts for unknown users
-//! <data>/users/<user>.json              {"salt", "auth_hash", "key"?, "recovery"?} (hex)
+//! <data>/config.json, invites.json      settings and invite codes (`config.rs`)
+//! <data>/users/<user>.json              {"salt", "auth_hash", "key"?, "recovery"?, "pending"?,
+//!                                        "created"?} (hex; Unix seconds)
 //! <data>/users/<user>.key               legacy place of "key" (read; moved on next write)
 //! <data>/notes/<user>/<note>/records    ["MRL1" · first (u64 LE)] · frames: len (u32 LE) · record
 //! <data>/notes/<user>/<note>/deleted    present = note deleted (records freed; until edited again)
@@ -34,6 +36,12 @@ struct UserFile {
     key: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     recovery: Option<Recovery>,
+    /// Signed up and waiting for the admin's approval: can't log in yet (plan 0021).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pending: bool,
+    /// When the account was made (Unix seconds; 0 for accounts older than this field).
+    #[serde(default)]
+    created: u64,
 }
 
 /// An encrypted account's recovery code: `SHA-256(rauth)` and the master key wrapped with
@@ -100,6 +108,38 @@ pub struct NoteSummary {
     /// Number of the oldest record still kept (records before it were compacted).
     pub first: usize,
     pub deleted: bool,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum LoginRefused {
+    /// Wrong username or login key (not told apart).
+    Wrong,
+    /// Right key; the admin hasn't approved the account yet.
+    Pending,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum SignupRefused {
+    Invalid(&'static str),
+    Taken,
+    /// The server has as many accounts (or waiting requests) as it takes.
+    Full,
+    Io(String),
+}
+
+/// An account as the admin sees it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Account {
+    pub user: String,
+    pub pending: bool,
+    pub encrypted: bool,
+    pub created: u64,
+}
+
+fn unix_now() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs())
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -203,9 +243,8 @@ pub struct Store {
     dir: PathBuf,
     secret: [u8; 32],
     logs: Mutex<Cache>,
-    quota: Mutex<Quota>,
-    /// Limit for all accounts together, if set.
-    total_limit: Mutex<Option<u64>>,
+    /// Settings (sign-up mode, limits) and invites, re-read when changed on disk.
+    pub settings: crate::config::Settings,
     usage: Mutex<HashMap<String, Usage>>,
     tokens: Mutex<HashMap<String, Session>>,
     /// Held while an account file is read, changed and written.
@@ -260,12 +299,12 @@ impl Store {
                 s
             }
         };
+        let dir_for_settings = dir.clone();
         Ok(Self {
             dir,
             secret,
             logs: Mutex::default(),
-            quota: Mutex::default(),
-            total_limit: Mutex::default(),
+            settings: crate::config::Settings::open(&dir_for_settings),
             usage: Mutex::default(),
             tokens: Mutex::default(),
             users: Mutex::default(),
@@ -300,9 +339,116 @@ impl Store {
                 auth_hash: keys::to_hex(&keys::auth_hash(&auth)),
                 key: None,
                 recovery: None,
+                pending: false,
+                created: unix_now(),
             },
         )
         .map_err(|e| e.to_string())
+    }
+
+    /// An account made from the app (plan 0021): the device chose the salt and sent the
+    /// login key derived from the password, never the password. `pending` accounts wait
+    /// for the admin. Refuses taken names and a full server.
+    pub fn sign_up(
+        &self,
+        user: &str,
+        salt: &[u8],
+        auth: &[u8],
+        pending: bool,
+    ) -> Result<(), SignupRefused> {
+        if !valid_user(user) {
+            return Err(SignupRefused::Invalid(
+                "usernames are 1-32 of a-z, 0-9, _ and -",
+            ));
+        }
+        if salt.len() != SALT_LEN || auth.len() != 32 {
+            return Err(SignupRefused::Invalid("bad salt or login key"));
+        }
+        let config = self.settings.get();
+        let _lock = self.users.lock().unwrap();
+        if self.user_path(user).exists() {
+            return Err(SignupRefused::Taken);
+        }
+        let accounts = self.accounts();
+        if accounts.len() >= config.max_accounts {
+            return Err(SignupRefused::Full);
+        }
+        if pending && accounts.iter().filter(|a| a.pending).count() >= config.max_pending {
+            return Err(SignupRefused::Full);
+        }
+        let auth: [u8; 32] = auth.try_into().expect("checked");
+        self.write_user(
+            user,
+            &UserFile {
+                salt: keys::to_hex(salt),
+                auth_hash: keys::to_hex(&keys::auth_hash(&AuthKey(auth))),
+                key: None,
+                recovery: None,
+                pending,
+                created: unix_now(),
+            },
+        )
+        .map_err(|e| SignupRefused::Io(e.to_string()))
+    }
+
+    /// Every account, by name.
+    pub fn accounts(&self) -> Vec<Account> {
+        let mut out: Vec<Account> = fs::read_dir(self.dir.join("users"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| {
+                let name = e.file_name().to_string_lossy().into_owned();
+                let user = name.strip_suffix(".json")?.to_owned();
+                let f = self.read_user(&user)?;
+                Some(Account {
+                    encrypted: f.key.is_some(),
+                    pending: f.pending,
+                    created: f.created,
+                    user,
+                })
+            })
+            .collect();
+        out.sort_by(|a, b| a.user.cmp(&b.user));
+        out
+    }
+
+    /// Let a pending account log in. False if there's no such pending account.
+    pub fn approve(&self, user: &str) -> Result<bool, String> {
+        let _lock = self.users.lock().unwrap();
+        let Some(mut f) = self.read_user(user).filter(|f| f.pending) else {
+            return Ok(false);
+        };
+        f.pending = false;
+        self.write_user(user, &f).map_err(|e| e.to_string())?;
+        Ok(true)
+    }
+
+    /// Delete an account and everything it stored (also how a request is denied). Its
+    /// sessions end at once. False if there was no such account.
+    pub fn remove_user(&self, user: &str) -> Result<bool, String> {
+        if !valid_user(user) {
+            return Ok(false);
+        }
+        let _lock = self.users.lock().unwrap();
+        if !self.user_path(user).exists() {
+            return Ok(false);
+        }
+        fs::remove_file(self.user_path(user)).map_err(|e| e.to_string())?;
+        let _ = fs::remove_file(self.legacy_key_path(user));
+        self.tokens.lock().unwrap().retain(|_, s| s.user != user);
+        {
+            let mut cache = self.logs.lock().unwrap();
+            cache.map.retain(|(u, _), _| u != user);
+            for sub in ["notes", "blobs"] {
+                let d = self.dir.join(sub).join(user);
+                if d.exists() {
+                    fs::remove_dir_all(&d).map_err(|e| e.to_string())?;
+                }
+            }
+        }
+        self.usage.lock().unwrap().remove(user);
+        Ok(true)
     }
 
     fn write_user(&self, user: &str, file: &UserFile) -> io::Result<()> {
@@ -338,10 +484,15 @@ impl Store {
         h.finalize()[..SALT_LEN].to_vec()
     }
 
-    /// Check a login key; on success return a new session token.
-    pub fn login(&self, user: &str, auth: &[u8]) -> Option<String> {
-        if !auth_matches(&self.read_user(user)?.auth_hash, auth) {
-            return None;
+    /// Check a login key; on success return a new session token. A pending account is
+    /// told so only after the right key (no one else learns it exists).
+    pub fn login(&self, user: &str, auth: &[u8]) -> Result<String, LoginRefused> {
+        let f = self.read_user(user).ok_or(LoginRefused::Wrong)?;
+        if !auth_matches(&f.auth_hash, auth) {
+            return Err(LoginRefused::Wrong);
+        }
+        if f.pending {
+            return Err(LoginRefused::Pending);
         }
         let token = keys::to_hex(&random::<32>());
         let now = Instant::now();
@@ -374,7 +525,7 @@ impl Store {
                 used: now,
             },
         );
-        Some(token)
+        Ok(token)
     }
 
     /// The user a session token belongs to. Tokens live in memory: after a server restart
@@ -384,6 +535,12 @@ impl Store {
         let mut tokens = self.tokens.lock().unwrap();
         let session = tokens.get_mut(token)?;
         if !session.live(now) {
+            tokens.remove(token);
+            return None;
+        }
+        // A removed account's sessions end, even if it was removed by another process
+        // (`mara-server remove-user` beside the running server).
+        if !self.user_path(&session.user).exists() {
             tokens.remove(token);
             return None;
         }
@@ -470,9 +627,16 @@ impl Store {
             .flatten()
     }
 
+    /// Change the storage limits (saved in config.json).
     pub fn set_quota(&self, quota: Quota, total: Option<u64>) {
-        *self.quota.lock().unwrap() = quota;
-        *self.total_limit.lock().unwrap() = total;
+        self.settings
+            .update(|c| {
+                c.quota_bytes = quota.bytes;
+                c.quota_notes = quota.notes;
+                c.quota_images = quota.blobs;
+                c.total_bytes = total;
+            })
+            .expect("config.json writable");
     }
 
     /// What `user` stores (counted from disk the first time).
@@ -528,7 +692,8 @@ impl Store {
     /// Refuse a change that would take `user` past a limit: `bytes` more stored, `notes`
     /// and `blobs` more counted. Checked before writing.
     fn check_room(&self, user: &str, bytes: u64, notes: usize, blobs: usize) -> io::Result<()> {
-        let q = *self.quota.lock().unwrap();
+        let config = self.settings.get();
+        let q = config.quota();
         let u = self.usage(user);
         if u.bytes + bytes > q.bytes {
             return Err(over_quota("this account's storage is full"));
@@ -539,7 +704,7 @@ impl Store {
         if u.blobs + blobs > q.blobs {
             return Err(over_quota("too many images on this account"));
         }
-        let total = *self.total_limit.lock().unwrap();
+        let total = config.total_bytes;
         if bytes > 0
             && let Some(limit) = total
             && self.total_usage() + bytes > limit
@@ -1022,9 +1187,9 @@ mod tests {
         let bad = keys::derive_auth("wrong password", &salt).unwrap();
         let token = s.login("alice", &good.0).expect("right key logs in");
         assert_eq!(s.user_for(&token).as_deref(), Some("alice"));
-        assert!(s.login("alice", &bad.0).is_none());
-        assert!(s.login("nobody", &good.0).is_none());
-        assert!(s.login("alice", b"short").is_none());
+        assert!(s.login("alice", &bad.0).is_err());
+        assert!(s.login("nobody", &good.0).is_err());
+        assert!(s.login("alice", b"short").is_err());
         // Unknown users get a stable fake salt (doesn't reveal which accounts exist).
         assert_eq!(s.salt("nobody"), s.salt("nobody"));
         assert_eq!(s.salt("nobody").len(), SALT_LEN);
@@ -1345,8 +1510,8 @@ mod tests {
         s.change_password("alice", Proof::Password(&old), &salt, &new, None)
             .unwrap();
         assert!(s.user_for(&token).is_none(), "old sessions end");
-        assert!(s.login("alice", &old).is_none());
-        assert!(s.login("alice", &new).is_some());
+        assert!(s.login("alice", &old).is_err());
+        assert!(s.login("alice", &new).is_ok());
         assert_eq!(s.salt("alice"), salt);
     }
 
@@ -1382,7 +1547,7 @@ mod tests {
             s.set_user("alice", "admin reset").is_err(),
             "the admin can't reset an encrypted account (its notes would be lost)"
         );
-        assert!(s.login("alice", &new).is_some());
+        assert!(s.login("alice", &new).is_ok());
     }
 
     #[test]
@@ -1417,7 +1582,7 @@ mod tests {
             Some(b"rewrapped"),
         )
         .unwrap();
-        assert!(s.login("alice", &new).is_some());
+        assert!(s.login("alice", &new).is_ok());
         assert_eq!(s.get_key("alice").as_deref(), Some(&b"rewrapped"[..]));
         assert!(
             s.recovery_key("alice", &[1; 32]).is_some(),

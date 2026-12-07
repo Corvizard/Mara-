@@ -141,7 +141,7 @@ this list, recorded in the Log.
 - [x] 3a. Hardening of the existing server (Security 1–6), with tests.
 - [x] 3c. Storage lifecycle (Security 7): counts in quotas, unknown-note deletes, image
   collection (server endpoint + mara-sync engine report), purge of deleted notes; tests.
-- [ ] 3. Settings + accounts: `config.json`, account states (pending), invites,
+- [x] 3. Settings + accounts: `config.json`, account states (pending), invites,
   `/v1/signup`, login answers for pending accounts; tests in `crates/mara-server/tests/`.
 - [ ] 3b. Email verification: SMTP settings, codes (expiry, tries, single use), sign-up
   with email when on; tests with a fake mail sender (no network).
@@ -277,3 +277,16 @@ Windows/macOS).
   accounts' images must match their SHA-256; crash leftovers removed by the image
   collection), R7 (`account.json` created 0600; server data folder 0700), R8 (nonce HMAC
   starts with the AAD length; opening unchanged, old records open). R9 stays as documented.
+- 2026-12-06: step 3. `src/config.rs` (config.json: sign-up mode, max_accounts 100,
+  max_pending 20, quotas, total limit, address; invites.json: 12-character codes, SHA-256
+  stored, 7 days, single use; both re-read when changed on disk), account `pending` +
+  `created` in the user file, `GET/POST /v1/signup`, login 403 for pending (only after the
+  right key), sessions end when the account file is gone, CLI commands (accounts, approve,
+  remove-user, signup, invite, invites, revoke-invite), client `signup_mode`/`sign_up`.
+  Limits: 3 sign-ups per address per hour, 30 in all. Tests: `tests/signup.rs` (6),
+  `config.rs` units. Audit: inputs bounded (public 16 KiB, usernames validated); invites
+  hashed, constant-time compare, not used up by a sign-up that fails for a taken name;
+  sign-up necessarily reveals taken names; pending spam bounded (20) and removable.
+  Known: removing an account during one of its uploads can leave an empty folder; an
+  upgraded server starts in "request" mode (pending accounts can't store anything).
+  Per-login rate limit (planned "propose in step 3") was done in 3a.

@@ -3,6 +3,7 @@
 
 pub mod store;
 
+pub mod config;
 pub mod limits;
 pub mod tls;
 pub mod upnp;
@@ -44,6 +45,7 @@ pub fn app(store: Arc<Store>) -> Router {
         )
         .route("/v1/salt/{user}", get(salt))
         .route("/v1/login", post(login))
+        .route("/v1/signup", get(signup_info).post(signup))
         .route("/v1/password", post(change_password))
         .route("/v1/recovery/key", post(recovery_key))
         .layer(DefaultBodyLimit::max(PUBLIC_BODY));
@@ -232,10 +234,121 @@ async fn login(
     }
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
     let token = store.login(&req.user, &auth);
-    guards.login_result(&ip, &req.user, token.is_some());
+    guards.login_result(&ip, &req.user, token != Err(store::LoginRefused::Wrong));
     match token {
-        Some(token) => Json(LoginReply { token }).into_response(),
-        None => status(StatusCode::UNAUTHORIZED, "wrong username or password"),
+        Ok(token) => Json(LoginReply { token }).into_response(),
+        Err(store::LoginRefused::Wrong) => {
+            status(StatusCode::UNAUTHORIZED, "wrong username or password")
+        }
+        Err(store::LoginRefused::Pending) => status(StatusCode::FORBIDDEN, PENDING),
+    }
+}
+
+/// What a pending account is told when it logs in (the client shows it as is).
+pub const PENDING: &str = "your account is waiting for the server owner's approval";
+
+#[derive(Serialize)]
+struct SignupInfo {
+    /// "open", "request" or "invite".
+    mode: config::Signup,
+}
+
+/// How this server takes sign-ups, so the app can show the right form.
+async fn signup_info(State(store): Shared) -> Json<SignupInfo> {
+    Json(SignupInfo {
+        mode: store.settings.get().signup,
+    })
+}
+
+#[derive(Deserialize)]
+struct SignupRequest {
+    user: String,
+    salt: String,
+    auth: String,
+    #[serde(default)]
+    invite: Option<String>,
+}
+
+#[derive(Serialize)]
+struct SignupReply {
+    /// False: the account waits for the admin's approval.
+    active: bool,
+}
+
+/// Create an account from the app (plan 0021 step 3). The device sends a salt it chose and
+/// the login key derived from the password; the password never leaves it.
+async fn signup(
+    State(store): Shared,
+    Extension(guards): Extension<Arc<limits::Guards>>,
+    ClientIp(ip): ClientIp,
+    Json(req): Json<SignupRequest>,
+) -> Response {
+    let mode = store.settings.get().signup;
+    if let Some(wait) = guards.login_ip.blocked(&ip) {
+        return slow_down(wait);
+    }
+    let invited = match (mode, req.invite.as_deref()) {
+        (config::Signup::Invite, None) => {
+            return status(
+                StatusCode::FORBIDDEN,
+                "this server takes new accounts by invite only",
+            );
+        }
+        (config::Signup::Invite, Some(_)) => true,
+        _ => false,
+    };
+    if !proto::valid_user(&req.user) {
+        return status(
+            StatusCode::BAD_REQUEST,
+            "usernames are 1-32 of a-z, 0-9, _ and -",
+        );
+    }
+    if !guards.signup_ip.take(&ip) || !guards.signup_all.take("all") {
+        let mut r = status(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many new accounts; try again later",
+        );
+        r.headers_mut().insert(
+            header::RETRY_AFTER,
+            header::HeaderValue::from_static("3600"),
+        );
+        return r;
+    }
+    let salt = keys::from_hex(&req.salt).unwrap_or_default();
+    let auth = keys::from_hex(&req.auth).unwrap_or_default();
+    if invited {
+        // Checked last, so an invite is used up only by a sign-up that otherwise works.
+        if salt.len() != keys::SALT_LEN || auth.len() != 32 {
+            return status(StatusCode::BAD_REQUEST, "bad salt or login key");
+        }
+        if store.accounts().iter().any(|a| a.user == req.user) {
+            return status(StatusCode::CONFLICT, "that username is taken");
+        }
+        match store
+            .settings
+            .take_invite(req.invite.as_deref().unwrap_or_default())
+        {
+            Ok(true) => {}
+            Ok(false) => {
+                guards.login_ip.failed(&ip);
+                return status(
+                    StatusCode::FORBIDDEN,
+                    "that invite code isn't valid (or was used)",
+                );
+            }
+            Err(e) => return io_reply(&std::io::Error::other(e)),
+        }
+    }
+    let pending = mode == config::Signup::Request;
+    match store.sign_up(&req.user, &salt, &auth, pending) {
+        Ok(()) => Json(SignupReply { active: !pending }).into_response(),
+        Err(store::SignupRefused::Invalid(e)) => status(StatusCode::BAD_REQUEST, e),
+        Err(store::SignupRefused::Taken) => status(StatusCode::CONFLICT, "that username is taken"),
+        Err(store::SignupRefused::Full) => status(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "this server isn't taking new accounts right now",
+        ),
+        Err(store::SignupRefused::Io(e)) => io_reply(&std::io::Error::other(e)),
     }
 }
 

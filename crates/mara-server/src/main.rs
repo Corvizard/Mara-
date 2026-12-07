@@ -13,7 +13,17 @@ const USAGE: &str = "usage:
       If it can't, forward the port by hand and give ADDRESS (your public IP address or
       domain). --staging: Let's Encrypt's test certificates (not trusted; for trying it
       out). See SELF_HOSTING.md.
-  mara-server add-user NAME [--data DIR]           (reads the password from stdin)";
+  mara-server add-user NAME [--data DIR]           (reads the password from stdin)
+
+Accounts and sign-up (also while the server runs; all take --data DIR):
+  mara-server accounts                 list accounts (pending ones wait for approval)
+  mara-server approve NAME             let a pending account log in
+  mara-server remove-user NAME         delete an account and all it stored (or deny a request)
+  mara-server signup MODE              who may create accounts from the app:
+                                       open | request (you approve; default) | invite
+  mara-server invite                   make a single-use invite code (works 7 days)
+  mara-server invites                  list open invites
+  mara-server revoke-invite ID         cancel an invite";
 
 fn main() {
     if let Err(e) = run() {
@@ -88,6 +98,76 @@ fn run() -> Result<(), String> {
             let store = Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?;
             store.set_user(name, password)?;
             eprintln!("mara-server: user {name} saved in {data}");
+            Ok(())
+        }
+        Some(
+            cmd @ ("accounts" | "approve" | "remove-user" | "signup" | "invite" | "invites"
+            | "revoke-invite"),
+        ) => {
+            let store = Store::open(&data).map_err(|e| format!("data dir {data}: {e}"))?;
+            let arg = || args.get(1).filter(|a| !a.starts_with("--")).ok_or(USAGE);
+            match cmd {
+                "accounts" => {
+                    let accounts = store.accounts();
+                    if accounts.is_empty() {
+                        println!("no accounts");
+                    }
+                    for a in accounts {
+                        let state = if a.pending {
+                            "  (waiting for approval)"
+                        } else {
+                            ""
+                        };
+                        let mode = if a.encrypted { "encrypted" } else { "plain" };
+                        println!("{:<32} {mode}{state}", a.user);
+                    }
+                }
+                "approve" => {
+                    let name = arg()?;
+                    if !store.approve(name)? {
+                        return Err(format!("{name} isn't waiting for approval"));
+                    }
+                    println!("{name} can log in now");
+                }
+                "remove-user" => {
+                    let name = arg()?;
+                    if !store.remove_user(name)? {
+                        return Err(format!("no account {name}"));
+                    }
+                    println!("{name} and everything it stored are deleted");
+                }
+                "signup" => {
+                    let mode: mara_server::config::Signup = arg()?.parse()?;
+                    store.settings.update(|c| c.signup = mode)?;
+                    println!("sign-up is now {}", arg()?);
+                }
+                "invite" => {
+                    let code = store.settings.new_invite()?;
+                    println!(
+                        "{code}\n(works once, for {} days)",
+                        mara_server::config::INVITE_DAYS
+                    );
+                }
+                "invites" => {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_secs());
+                    let list = store.settings.invites();
+                    if list.is_empty() {
+                        println!("no open invites");
+                    }
+                    for (id, expires) in list {
+                        println!("{id}  expires in {} h", expires.saturating_sub(now) / 3600);
+                    }
+                }
+                _ => {
+                    let id = arg()?;
+                    if !store.settings.revoke_invite(id)? {
+                        return Err(format!("no open invite {id}"));
+                    }
+                    println!("invite {id} revoked");
+                }
+            }
             Ok(())
         }
         _ => Err(USAGE.into()),

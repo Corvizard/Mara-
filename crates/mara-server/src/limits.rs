@@ -158,6 +158,9 @@ pub struct Guards {
     /// Wrong passwords or recovery codes, per address and per account.
     pub login_ip: Throttle,
     pub login_user: Throttle,
+    /// Sign-ups per address, and in all (an open server can't be flooded with accounts).
+    pub signup_ip: Quota,
+    pub signup_all: Quota,
     /// Request bodies (and blobs read for replies) held in memory at once, in KiB.
     budget: Arc<tokio::sync::Semaphore>,
     /// Bytes each account has in flight, so one account can't take the whole budget.
@@ -179,6 +182,8 @@ impl Default for Guards {
             // attacker can't lock the owner out for long; each guess still costs the attacker
             // a full Argon2id run (keys.rs).
             login_user: Throttle::new(5, Duration::from_secs(2), Duration::from_secs(60)),
+            signup_ip: Quota::new(3, Duration::from_secs(3600)),
+            signup_all: Quota::new(30, Duration::from_secs(3600)),
             budget: Arc::new(tokio::sync::Semaphore::new(MEMORY_BUDGET >> 10)),
             per_user: Mutex::default(),
         }
