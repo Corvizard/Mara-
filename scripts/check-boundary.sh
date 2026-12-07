@@ -29,4 +29,14 @@ if grep -rlE "mara-sync-ui|sync_connect|sync-panel" "$ui_out" >&2; then
   exit 1
 fi
 
-echo "boundary ok: mara build has no sync, network or crypto crates, and no sync UI"
+# And the Mara Sync bundle must contain it (2026-12-07: the flag lived in a git-ignored
+# .env file, so every CI-built Mara Sync shipped without its sync UI).
+sync_out=$(mktemp -d)
+trap 'rm -rf "$ui_out" "$sync_out"' EXIT
+(cd app && npx vite build --mode sync --outDir "$sync_out" --emptyOutDir --logLevel error)
+if ! grep -rqE "sync_connect" "$sync_out"; then
+  echo "broken: the Mara Sync bundle has no sync UI (is VITE_MARA_SYNC set for --mode sync?)" >&2
+  exit 1
+fi
+
+echo "boundary ok: mara build has no sync, network or crypto crates, and no sync UI; Mara Sync has it"
