@@ -38,7 +38,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
-- **Next build: plan 0024 done** (`docs/plans/0024-waiting-request-and-backdrop-limits.md` Log: hue, zoom, export background, backdrop store at 3840 px, waiting sign-up remembered, TLS message). **Next: plan 0025** `docs/plans/0025-sync-appearance.md` step 1 (hidden settings note; approved 2026-12-07 with "work on the outstanding issues and previous notes"; sync everything incl. pictures, the user didn't pick).
+- **Next build ready to release (v0.3.10)**: plans 0024 and 0025 done (`docs/plans/0024-…` and `docs/plans/0025-sync-appearance.md` Logs). Not yet: Android check of the new features, `just version 0.3.10`, tag/push (ask the user).
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 

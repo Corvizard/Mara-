@@ -76,9 +76,19 @@ function loadBackdrop(v: Partial<Backdrop> | null | undefined): Backdrop | null 
 }
 
 function load(): Theme {
+  try {
+    return parse(JSON.parse(localStorage.getItem(KEY) ?? "{}"));
+  } catch {
+    // A damaged entry falls back to the default look.
+    return parse({});
+  }
+}
+
+/** A theme from saved or received data, every field checked. */
+function parse(raw: unknown): Theme {
   const t: Theme = { base: "system", colors: {}, backdrops: [] };
   try {
-    const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Theme>;
+    const v = (raw ?? {}) as Partial<Theme>;
     if (v.base === "light" || v.base === "dark") t.base = v.base;
     for (const [name] of COLORS) {
       const c = v.colors?.[name];
@@ -96,18 +106,52 @@ function load(): Theme {
       t.backdrops.push(b);
     }
   } catch {
-    // A damaged entry falls back to the default look.
+    // Damaged data falls back to the default look.
   }
   return t;
 }
 
 let theme = load();
+/** Told after each change made on this device (Mara Sync shares the look, plan 0025). */
+let changed: (() => void) | null = null;
 
-function save(): boolean {
+/** Be told after each change to the look made on this device. */
+export function onThemeChanged(f: () => void): void {
+  changed = f;
+}
+
+/** The look as data: what `adoptTheme` takes, pictures named by their id in this device's
+ *  picture store. */
+export function themeData(): { base: Base; colors: Theme["colors"]; backdrops: Omit<Backdrop, "image">[] } {
+  return {
+    base: theme.base,
+    colors: { ...theme.colors },
+    backdrops: theme.backdrops.map(({ image: _, ...b }) => ({ ...b, parts: [...b.parts] })),
+  };
+}
+
+/** Use a look made elsewhere (another device), its pictures already in this device's store
+ *  by id. Pictures the old look used and the new one doesn't are deleted. */
+export async function adoptTheme(raw: unknown): Promise<void> {
+  const next = parse(raw);
+  const keep = new Set(next.backdrops.map((b) => b.picture));
+  for (const b of theme.backdrops) {
+    if (!keep.has(b.picture)) void deletePicture(b.picture).catch(() => {});
+    if (b.image) URL.revokeObjectURL(b.image);
+  }
+  theme = next;
+  save(false);
+  applyTheme();
+  await loadPictures();
+}
+
+/** Keep the look on this device; `mine`: a change made here (Mara Sync shares it). */
+function save(mine = true): boolean {
   try {
     // Stored pictures are named by id; their object URLs only live this session.
     const backdrops = theme.backdrops.map((b) => (b.picture ? { ...b, image: "" } : b));
     localStorage.setItem(KEY, JSON.stringify({ ...theme, backdrops }));
+    if (mine) changed?.();
     return true;
   } catch {
     return false;
@@ -138,7 +182,7 @@ export async function loadPictures(): Promise<void> {
   }
   const dropped = keep.length !== theme.backdrops.length;
   theme.backdrops = keep;
-  if (moved || dropped) save();
+  if (moved || dropped) save(false);
   applyBackdrops(theme.backdrops);
   picturesLoaded();
 }

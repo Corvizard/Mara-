@@ -107,6 +107,12 @@ switched later. On an encrypted account, make a recovery code right away (**Sync
 Recovery code**) and keep it safe: without it and the password, nobody can get the notes
 back, including you.
 
+**Same look everywhere** (optional): **⋯ → Appearance… → Same look on all my devices**, on
+each device that should follow it. Colours and backdrop pictures then sync like a note
+(encrypted on an encrypted account). The first time, if the device's look differs from
+the shared one, it asks which to keep. Mara Sync v0.3.9 and older show this as an empty
+"Untitled" note until updated.
+
 ## Sync from outside your home
 
 Devices accept plain `http://` only on your home network (private addresses, `.local`,

@@ -198,3 +198,16 @@
   color: var(--fg);
   font-size: 13px;
 }
+
+/* Appearance → "Same look on all my devices" (plan 0025). */
+#appearance-sync {
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+}
+
+.appearance-sync-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}

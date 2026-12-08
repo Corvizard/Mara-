@@ -7,6 +7,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { dismissable, toast } from "../dom";
+import { initAppearanceSync } from "./appearance";
 import type { AppHooks } from "../main";
 import "./panel.css";
 
@@ -112,6 +113,7 @@ export function initSync(h: AppHooks): void {
   void listen("mara-nearby-status", () => void refreshNearby());
   window.addEventListener("focus", () => void invoke("sync_now"));
   void refresh();
+  initAppearanceSync();
 }
 
 async function refresh(): Promise<void> {
