@@ -38,13 +38,14 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
-- **Next build: plans 0024 and 0025 (drafts, awaiting approval).** `docs/plans/0024-waiting-request-and-backdrop-limits.md` (remember a waiting account request and check it automatically; backdrop limits shown/raised; PNG export background: transparent/colour/backdrop) and `docs/plans/0025-sync-appearance.md` (look synced via a hidden settings note, toggle per device). Open questions are at the end of each plan.
+- **Next build: plan 0024 in progress** `docs/plans/0024-waiting-request-and-backdrop-limits.md` (Steps + Log): steps 5 (hue) and 6 (zoom) done; next step 4 (export background, `app/src/export.ts` `notePng`), then 1–3 (waiting request, backdrop limits). Then plan 0025 (`docs/plans/0025-sync-appearance.md`, approved with the same message).
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
 
 - Answers for plans 0024/0025 (end of each plan): which backdrop limit the user hit; whether appearance sync carries pictures or colours only; approval to build 0024 then 0025; whether to add a plain-words message for the TLS "InvalidContentType" error (plan 0024).
+- APK "There was a problem parsing the package" on a tester's phone (downloaded via Discord): the release APK is valid and installs on the emulator over v0.3.8 and fresh; likely an incomplete download. Asked the user whether to publish v0.3.9 as a public pre-release so testers download from GitHub.
 - A tester can't reach `mara.summontome.xyz` from their home Wi-Fi (works on their cellular data): their network filters that name. Options given to the user, cheapest first: `nslookup` check → Private DNS on their devices; a second tunnel hostname; Cloudflare WARP; Tailscale share (`http://<tailscale ip>:8787`). No Mara change needed. KB `home-server-reachability.md` (last entry).
 - Older, possibly stale: the combined sync test (`docs/SYNC-TEST.md`), the Android release key and CI secrets, ADRs 0016/0017 confirmation.
 

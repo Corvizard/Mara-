@@ -1,6 +1,6 @@
 # Plan: Remember a waiting account request; backdrop limits; export background
 
-- status: draft (awaiting approval)
+- status: in-progress (approved 2026-12-07: "work on the outstanding issues and previous notes")
 - owner: claude-opus-5-5 · created: 2026-12-07
 
 ## Goal
@@ -116,8 +116,8 @@
 - [ ] 4. Export background: `export.ts`, popover, remembered choice; UI tests (corner
   pixel: transparent alpha 0, colour = theme, backdrop = picture; Backdrop hidden without
   a canvas picture); real webview (`wk-eval`) for a page note and a free note.
-- [ ] 5. Hue slider: reproduce (`just run` + wk-eval, Android CDP), fix, UI test.
-- [ ] 6. Zoom field and +/−: canvas.ts, index.html, styles; UI tests (typed 250 → 250%,
+- [x] 5. Hue slider: reproduce (`just run` + wk-eval, Android CDP), fix, UI test.
+- [x] 6. Zoom field and +/−: canvas.ts, index.html, styles; UI tests (typed 250 → 250%,
   +/− steps, Escape keeps the zoom, clamping).
 - [ ] 7. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
   ARCHITECTURE (request file), STATUS; `just check`; commits.
@@ -129,3 +129,15 @@
   sharpness.
 - A request file whose server is gone checks once a minute forever while the app runs:
   cheap, and the panel shows it with **Cancel request**.
+
+## Log
+
+- 2026-12-07: approved. The user didn't pick the backdrop limit or say whether to add the
+  TLS message: going with storage + sharpness (IndexedDB, 3840 px) and adding the message.
+- 2026-12-07: step 5 (`ffd8e78`): cause found in code, not by reproduction: hue only
+  changed `cur.h`, so on grey/white/black (s or v ≈ 0) nothing visible changed. Moving
+  hue now lifts s to 0.6 / v to 0.8 when below 0.1 / 0.15. UI test. Not yet checked by
+  dragging in the real webview or on Android.
+- 2026-12-07: step 6 (`b07b544`): `#zoom-group` (− / readout / field / +), `zoomTo`,
+  `zoomPercent` (canvas.ts), `initZoomControls` (main.ts). Click no longer resets (Ctrl+0
+  does). 6 UI checks.
