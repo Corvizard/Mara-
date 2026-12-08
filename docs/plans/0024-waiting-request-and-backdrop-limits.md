@@ -1,4 +1,4 @@
-# Plan: Remember a waiting account request; backdrop limits shown and raised
+# Plan: Remember a waiting account request; backdrop limits; export with the backdrop
 
 - status: draft (awaiting approval)
 - owner: claude-opus-5-5 · created: 2026-12-07
@@ -10,6 +10,7 @@
    **Check now** and **Cancel request**, and while the app runs it checks by itself and
    starts syncing as soon as the owner approves.
 2. Appearance → Backdrop says what its limits are, and the limits the user hits go up.
+3. A note can be exported as a PNG with the canvas's backdrop picture behind it.
 
 ## Context and constraints
 
@@ -66,6 +67,23 @@
   **3840 px** (sharp on 4K and HiDPI screens), and the storage error goes away for normal
   images. The theme in `localStorage` then holds only picture ids.
 
+**3. Export with the backdrop** (both builds, `app/src/export.ts`, `notemenu.ts`, `index.html`)
+- Today `notePng` (`export.ts`) draws the note on the theme's background colour, from an
+  SVG `foreignObject` copy of the canvas. Backdrops are left out, because they are placed
+  relative to the window and the export area isn't the window.
+- Add **Export as PNG with backdrop…** to the ⋯ menu, shown only while a picture is on the
+  Canvas area, so the menu stays as it is for everyone else. It draws, in a 2D canvas, the
+  background colour, then the picture at its opacity, then the note with a transparent
+  root background.
+- Placement: the picture's Fit applies to the exported image (Fill covers it, Fit fits
+  it, Tile repeats it at its on-screen tile size × the export scale), keeping its Adjust
+  offset and zoom relative to the image. It looks like the screen without depending on
+  the window size or scroll.
+- A note with a page (bounded note): the page colour covers the canvas on screen, so the
+  picture goes under the page there too. The export is the page, so "with backdrop"
+  draws the picture over the page colour, at its opacity. Otherwise the option would do
+  nothing for page notes.
+
 ## Steps
 
 - [ ] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
@@ -76,7 +94,10 @@
   about a minute without touching the app. Android emulator: the same, after an app
   restart.
 - [ ] 3. Backdrop: limits line; raised limit per the answer; UI tests; real webview.
-- [ ] 4. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
+- [ ] 4. Export with backdrop: `export.ts` + menu entry; UI test (the entry shows only with
+  a canvas picture; the PNG differs from the plain export and has the picture's pixels
+  under an empty area); real webview (`wk-eval`) export of a page note and a free note.
+- [ ] 5. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
   ARCHITECTURE (request file), STATUS; `just check`; commits.
 
 ## Risks and open questions
