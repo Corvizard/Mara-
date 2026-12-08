@@ -44,10 +44,9 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 ## Blocked / waiting on the user
 
-- The combined sync test (server, approval, nearby, internet: `docs/SYNC-TEST.md`, rewritten for v0.3.8 on 2026-12-07): ready for the user; section 7 is plan 0021 step 8.
-- The user's test of `v0.3.2` (Windows; phone APKs are debug-signed: switching to the release key later needs one uninstall).
-- The Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
-- Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
+- Answers for plans 0024/0025 (end of each plan): which backdrop limit the user hit; whether appearance sync carries pictures or colours only; approval to build 0024 then 0025; whether to add a plain-words message for the TLS "InvalidContentType" error (plan 0024).
+- A tester can't reach `mara.summontome.xyz` from their home Wi-Fi (works on their cellular data): their network filters that name. Options given to the user, cheapest first: `nslookup` check → Private DNS on their devices; a second tunnel hostname; Cloudflare WARP; Tailscale share (`http://<tailscale ip>:8787`). No Mara change needed. KB `home-server-reachability.md` (last entry).
+- Older, possibly stale: the combined sync test (`docs/SYNC-TEST.md`), the Android release key and CI secrets, ADRs 0016/0017 confirmation.
 
 ## Session log
 
@@ -60,7 +59,8 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Unfinished: plans 0024 and 0025 drafted, awaiting the user's approval and answers.
 - Next: on approval, plan 0024 step 1 (`crates/mara-sync/src/client.rs` `connect` split).
 - Pointers: plans 0024/0025 "Approach"; `app/src/export.ts` `notePng`; `app/src-tauri/src/sync.rs` `run` (worker loop, 15 s).
-- KB: added `~/AI_BASE/knowledge/tauri-2-apps.md` "Android APK stuck at version 0.1.0" (AI_BASE cf40aea); used `tauri-2-apps.md:93-113` (two Android packages).
+- Also: diagnosed a tester's `io: received corrupt message of type InvalidContentType` / `ERR_SSL_PROTOCOL_ERROR`: their home network filters `mara.summontome.xyz` (server fine; DNS is Cloudflare-proxied, all names → 172.64.80.1; cellular works). Workarounds listed under "Blocked / waiting".
+- KB: added `~/AI_BASE/knowledge/tauri-2-apps.md` "Android APK stuck at version 0.1.0" (AI_BASE cf40aea) and `home-server-reachability.md` "One user gets ERR_SSL_PROTOCOL_ERROR…" (AI_BASE 107af77); used `tauri-2-apps.md:93-113` (two Android packages).
 - Gotchas: export never draws the backdrop picture (checked by pixel 2026-12-07), only the theme colour. The v0.3.9 APKs still report 0.1.0 (built before the fix).
 
 ### 2026-12-07 (review fix, Appearance; plan 0022): Claude Code / claude-opus-5-5
