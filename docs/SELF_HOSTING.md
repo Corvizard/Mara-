@@ -220,7 +220,7 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
 
 <http://127.0.0.1:8788>, reachable only from the server's own computer.
 
-- **Accounts:** add accounts by code (see [step 4](#4-add-your-account)); storage used per account; approve or deny requests; reset the password of
+- **Accounts:** add accounts by code (see [step 4](#4-add-your-account)); storage used per account, and **Storage…** to give one account its own limit (empty: the server's again); approve or deny requests; reset the password of
   an unencrypted account (encrypted ones can't be reset: their users change it in the app,
   or use their recovery code); remove an account and everything it stored.
 - **Internet access:** see [above](#sync-from-outside-your-home).
@@ -310,7 +310,7 @@ mid-write may end in a partial record (the server cuts that off when it next rea
 
 ```
 secret                       random; for fake salts and code hashes
-config.json                  sign-up mode, limits, mail account, internet address, ports (owner-only)
+config.json                  sign-up mode, limits (also per account), mail account, internet address, ports (owner-only)
 invites.json                 open account codes (hashed) and their usernames
 admin.json                   admin password: salt and hash
 tls/                         certificates and Let's Encrypt account keys

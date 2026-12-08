@@ -62,6 +62,9 @@ function action(label, f, out, cls) {
   }, label);
 }
 
+/** Bytes as GB for an input field: 2147483648 → "2", 1610612736 → "1.5". */
+const gib = (b) => (b / 2 ** 30).toFixed(1).replace(/\.0$/, '');
+
 function size(bytes) {
   if (bytes == null) return '—';
   const u = ['B', 'KB', 'MB', 'GB', 'TB'];
@@ -141,6 +144,19 @@ function accountsSection(o, net) {
         return false;
       }, out));
     }
+    if (!a.pending && !a.unverified) {
+      buttons.push(action('Storage…', async () => {
+        const now = a.own_storage ? String(gib(a.storage)) : '';
+        const v = prompt(`Storage for ${a.user} in GB. Leave empty for the server's limit (${size(o.quota_bytes)}).`, now);
+        if (v === null) return false;
+        const gb = v.trim() === '' ? null : Number(v.replace(',', '.'));
+        if (gb !== null && !(gb > 0)) {
+          message(out, 'Enter a number of GB, or leave it empty.');
+          return false;
+        }
+        await api(`/api/accounts/${encodeURIComponent(a.user)}/storage`, { bytes: gb === null ? null : Math.round(gb * 2 ** 30) });
+      }, out));
+    }
     buttons.push(action(a.pending ? 'Deny' : 'Remove', async () => {
       const what = a.pending
         ? `Deny ${a.user}'s request?`
@@ -151,7 +167,7 @@ function accountsSection(o, net) {
     return el('tr', {},
       el('td', {}, a.user, a.email ? el('div', { class: 'hint' }, a.email) : null),
       el('td', {}, state),
-      el('td', {}, a.pending || a.unverified ? '—' : `${size(a.bytes)} · ${a.notes} notes · ${a.images} images`),
+      el('td', {}, a.pending || a.unverified ? '—' : `${size(a.bytes)} of ${size(a.storage)}${a.own_storage ? ' (own limit)' : ''} · ${a.notes} notes · ${a.images} images`),
       el('td', {}, date(a.created)),
       el('td', { class: 'actions' }, buttons));
   });
@@ -262,7 +278,6 @@ function mailSection(o) {
 
 function limitsSection(o) {
   const out = el('p', { class: 'msg' });
-  const gib = (b) => (b / 2 ** 30).toFixed(1).replace(/\.0$/, '');
   const f = {
     max_accounts: el('input', { class: 'num', type: 'number', min: 1, value: o.max_accounts }),
     max_pending: el('input', { class: 'num', type: 'number', min: 0, value: o.max_pending }),

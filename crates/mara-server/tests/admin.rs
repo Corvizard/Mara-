@@ -349,6 +349,43 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
     );
     ok(p.post("/api/accounts/ann/approve", Some(&s), "{}"));
     assert!(!p.store.accounts()[0].pending);
+    // Storage per account: its own limit, shown in the overview; null goes back to the
+    // server's; nonsense and unknown accounts are refused.
+    ok(p.post(
+        "/api/accounts/ann/storage",
+        Some(&s),
+        r#"{"bytes":5368709120}"#,
+    ));
+    let o = p.get("/api/overview", Some(&s)).body;
+    assert!(
+        o.contains(r#""storage":5368709120"#) && o.contains(r#""own_storage":true"#),
+        "{o}"
+    );
+    assert_eq!(
+        p.post("/api/accounts/ann/storage", Some(&s), r#"{"bytes":10}"#)
+            .code,
+        400
+    );
+    assert_eq!(
+        p.post(
+            "/api/accounts/nobody/storage",
+            Some(&s),
+            r#"{"bytes":5368709120}"#
+        )
+        .code,
+        404
+    );
+    ok(p.post("/api/accounts/ann/storage", Some(&s), r#"{"bytes":null}"#));
+    assert!(
+        p.get("/api/overview", Some(&s))
+            .body
+            .contains(r#""own_storage":false"#)
+    );
+    ok(p.post(
+        "/api/accounts/ann/storage",
+        Some(&s),
+        r#"{"bytes":5368709120}"#,
+    ));
     // Names that aren't accounts, including path tricks, find nothing.
     assert_eq!(
         p.post("/api/accounts/..%2Fconfig/remove", Some(&s), "{}")
@@ -357,6 +394,10 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
     );
     ok(p.post("/api/accounts/ann/remove", Some(&s), "{}"));
     assert!(p.store.accounts().is_empty());
+    assert!(
+        p.store.settings.get().account_storage.is_empty(),
+        "a removed account's own limit goes with it"
+    );
     // Limits that would lock everyone out are refused.
     let none = r#"{"max_accounts":0,"max_pending":0,"quota_bytes":0,"quota_notes":0,"quota_images":0,"total_bytes":null}"#;
     assert_eq!(p.post("/api/limits", Some(&s), none).code, 400);

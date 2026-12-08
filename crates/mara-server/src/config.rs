@@ -8,6 +8,7 @@
 //! Both are re-read when they change on disk, so `mara-server` commands run beside a live
 //! server (and later the admin page) take effect without a restart.
 
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -56,6 +57,8 @@ pub struct Config {
     pub quota_bytes: u64,
     pub quota_notes: usize,
     pub quota_images: usize,
+    /// Accounts with their own storage limit in bytes, instead of `quota_bytes` (admin page).
+    pub account_storage: BTreeMap<String, u64>,
     /// All accounts together, in bytes (none: no limit beyond the disk).
     pub total_bytes: Option<u64>,
     /// The public address (domain or IP) for HTTPS, once set up.
@@ -114,6 +117,7 @@ impl Default for Config {
             quota_bytes: q.bytes,
             quota_notes: q.notes,
             quota_images: q.blobs,
+            account_storage: BTreeMap::new(),
             total_bytes: None,
             address: None,
             email_verification: false,
@@ -124,6 +128,14 @@ impl Default for Config {
 }
 
 impl Config {
+    /// How much `user` may store: its own limit, or the server's.
+    pub fn storage_for(&self, user: &str) -> u64 {
+        self.account_storage
+            .get(user)
+            .copied()
+            .unwrap_or(self.quota_bytes)
+    }
+
     pub fn quota(&self) -> Quota {
         Quota {
             bytes: self.quota_bytes,

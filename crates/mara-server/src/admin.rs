@@ -242,6 +242,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/accounts/{user}/approve", post(approve))
         .route("/api/accounts/{user}/remove", post(remove))
         .route("/api/accounts/{user}/password", post(reset_password))
+        .route("/api/accounts/{user}/storage", post(set_storage))
         .route("/api/invites", post(new_invite))
         .route("/api/invites/{id}/revoke", post(revoke_invite))
         .route("/api/mail", post(set_mail))
@@ -380,6 +381,12 @@ struct PasswordReq {
     password: String,
 }
 
+#[derive(Deserialize)]
+struct StorageReq {
+    /// None: back to the server's limit.
+    bytes: Option<u64>,
+}
+
 async fn login(State(a): St, Json(req): Json<PasswordReq>) -> Response {
     if let Some(wait) = a.throttle.blocked("login") {
         return say(
@@ -466,6 +473,9 @@ struct AccountView {
     bytes: u64,
     notes: usize,
     images: usize,
+    /// How much it may store, and whether that's its own limit rather than the server's.
+    storage: u64,
+    own_storage: bool,
 }
 
 #[derive(Serialize)]
@@ -522,6 +532,8 @@ async fn overview(State(a): St) -> Json<Overview> {
                 bytes: u.bytes,
                 notes: u.notes,
                 images: u.blobs,
+                storage: c.storage_for(&acc.user),
+                own_storage: c.account_storage.contains_key(&acc.user),
                 user: acc.user,
             }
         })
@@ -619,6 +631,33 @@ async fn remove(State(a): St, Path(user): Path<String>) -> Response {
         Ok(false) => say(StatusCode::NOT_FOUND, "no such account"),
         Err(e) => say(StatusCode::INTERNAL_SERVER_ERROR, &e),
     }
+}
+
+/// Give one account its own storage limit, or (null) the server's again.
+async fn set_storage(
+    State(a): St,
+    Path(user): Path<String>,
+    Json(req): Json<StorageReq>,
+) -> Response {
+    if req.bytes.is_some_and(|b| b < (1 << 20)) {
+        return say(StatusCode::BAD_REQUEST, "use at least 1 MB");
+    }
+    if !a.store.accounts().iter().any(|acc| acc.user == user) {
+        return say(StatusCode::NOT_FOUND, "no such account");
+    }
+    saved(
+        a.store
+            .settings
+            .update(|c| match req.bytes {
+                Some(b) => {
+                    c.account_storage.insert(user, b);
+                }
+                None => {
+                    c.account_storage.remove(&user);
+                }
+            })
+            .map(|_| ()),
+    )
 }
 
 /// Reset an unencrypted account's password (encrypted ones are refused by the store: a

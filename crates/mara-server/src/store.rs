@@ -640,6 +640,11 @@ impl Store {
             }
         }
         self.usage.lock().unwrap().remove(user);
+        if self.settings.get().account_storage.contains_key(user) {
+            self.settings.update(|c| {
+                c.account_storage.remove(user);
+            })?;
+        }
         Ok(true)
     }
 
@@ -890,7 +895,7 @@ impl Store {
         let config = self.settings.get();
         let q = config.quota();
         let u = self.usage(user);
-        if u.bytes + bytes > q.bytes {
+        if u.bytes + bytes > config.storage_for(user) {
             return Err(over_quota("this account's storage is full"));
         }
         if u.notes + notes > q.notes {
@@ -1506,6 +1511,27 @@ mod tests {
                 tombstones: 0
             }
         );
+    }
+
+    #[test]
+    fn an_account_can_have_its_own_storage_limit() {
+        let s = temp_store("own-quota");
+        s.set_quota(
+            Quota {
+                bytes: 100,
+                ..Quota::default()
+            },
+            None,
+        );
+        s.settings
+            .update(|c| {
+                c.account_storage.insert("bob".into(), 200);
+            })
+            .unwrap();
+        // alice keeps the server's 100; bob may store 200.
+        assert!(s.push("alice", "n1", &[vec![0; 150]]).is_err());
+        s.push("bob", "n1", &[vec![0; 150]]).unwrap();
+        assert!(s.push("bob", "n2", &[vec![0; 60]]).is_err());
     }
 
     #[test]

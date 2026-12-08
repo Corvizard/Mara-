@@ -59,6 +59,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Verified: `just check` (14 new UI tests); real WebKitGTK webview (preset, emblem, popover placement). Not checked: Android.
 - Review findings left for the user: open sign-up with default limits allows ~200 GB (100 accounts × 2 GB; total limit off); email verification is built but untried (lettre + SMTP code).
 - Then: the sidebar image became a shared backdrop, then up to four pictures, one per area (`app/src/backdrop.ts`, `theme.ts`; desktop webview checked, Android checked for the single-picture version).
+- Then: storage per account on the admin page (Storage…; `config.json` `account_storage`).
 - Next: user's call on those two; v0.3.9 when they want testers to get the new sign-up and Appearance.
 - KB: nothing transferable.
 

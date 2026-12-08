@@ -391,3 +391,9 @@ Windows/macOS).
 - 2026-12-07: user: tested the server over the internet the night before (phone on mobile
   data, https): works. Step 8 done. The code-less sign-up modes (step 6) were the
   user's "fix the other two invitation modes".
+- 2026-12-07: user: storage per account. `config.json` `account_storage` (user → bytes)
+  overrides `quota_bytes` in `Store::check_room`; dropped when the account is removed.
+  Admin page: "used of limit (own limit)" and **Storage…** (GB, empty = server's);
+  `POST /api/accounts/{user}/storage {bytes|null}` (≥ 1 MB, known accounts only). Note and
+  image counts stay global. Tests: store unit test, `tests/admin.rs`; page driven in
+  headless Chromium.
