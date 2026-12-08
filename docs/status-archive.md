@@ -4,6 +4,33 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-11-29 (text styling): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): plan 0012 done (the user said "continue unattended", goal version 1.0; taken as plan approval). Style keys on text items (defaults never stored), toolbar text mode, installed-font picker, four bundled OFL fonts, ADR 0015.
+- Verified: `just check` passes (new UI tests: each control, multi-box, undo, copies, empty-box styling, picker, missing font). Real WebKitGTK via `wk-eval.mjs`: fonts load from the app, `list_fonts` 340 families / 183 ms, screenshot checked. Size: +74 KB binary (fontdb) + 365 KB fonts. Android emulator later: bundled fonts render; installed fonts turned off there (WebView cannot use them by name; ADR 0015). Not verified: Windows.
+- Next step: roadmap item 4 (release packaging): plan in `docs/plans/`; or inline rich text if the user prefers.
+- Pointers: `app/src/canvas.ts` "text styling (plan 0012)" section and `render()`; `app/src/textbar.ts` `refresh`, `openPicker`; `app/tests/ui.test.mjs` "Text styling" block.
+- KB: no match before; added `fonts-listing.md` (fontdb has no Android branch; Android WebView cannot use system fonts by name).
+- Gotchas: Enter in the font search must `preventDefault`, or it types a newline into the box that gets focus back. Toolbar buttons keep focus off themselves (`pointerdown` preventDefault); a blur into `#text-tools`/`#font-panel` doesn't drop an empty new box.
+
+### 2026-11-28 (canvas editing): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): plan 0011 done. Selection of items and strokes, group moves, nudge, clipboard (`app/src/clipboard.ts`), zoom keys and readout, Ctrl+N, Ctrl+\ and Ctrl+F, empty hint. Commits `0e05bf4`, `18acd30` (caret-copy fix after the user's test).
+- Verified: `just check` passes. Real WebKitGTK: copy reaches the system clipboard (`wl-paste`), duplicate and zoom work. **The user tested pasting: all pastes work.**
+- Next step: roadmap item 3 (text styling, whole box): write `docs/plans/0012-text-styling.md` from `TEMPLATE.md`; start at `app/src/text.ts` and `app/src/canvas.ts` `makeEl`.
+- Pointers: `app/src/canvas.ts` "selection" and "clipboard support" sections, `app/src/clipboard.ts`, `app/src/ink.ts` "selection" section.
+- KB: nothing new (clipboard via `execCommand` in the key handler is noted in the plan Log; WebKit-specific confirmation only).
+- Gotchas: strokes move by delete+insert in the Y.Array, so two devices moving the *same* stroke at once can leave two copies. Observers for items and strokes can run in either order after one transaction.
+
+### 2026-11-28 (note list + folders): Claude Code / claude-opus-5-5
+
+- Did (builds: mara, mara-sync): polish pass with the user produced the desktop roadmap (STATUS Next up). Plan 0010 done: `index.tsv` cache, last-edited sort, folders in note meta (ADR 0014), search, window title. Phone header fix earlier (`a4552b4`). Commits `129f519`, `5c231df`, `f4e67df`.
+- Verified: `just check` passes (new core, two-device and UI tests); real webview via `wk-eval.mjs` (folder create/move/rename/delete, set_title, cache on disk). Not verified: Windows, Android (deferred by the user until desktop is final).
+- Next step: Next-up roadmap item 2 (canvas editing + shortcuts): write its plan in `docs/plans/0011-…` from `TEMPLATE.md`; start from `app/src/canvas.ts` (`select`, `canvasKey`) and `app/src/main.ts` (keydown handler).
+- Pointers: `app/src/sidebar.ts` (`render`, `moveNote`, `toggleFolder`), `crates/mara-core/src/store.rs` (`list`, `mark_edited`, `set_folder`), `app/src-tauri/src/notes.rs` (folder commands).
+- KB: added `web-ui-gotchas.md` (flex input min-width; redraw kills dblclick).
+- Gotchas: moving the *open* note must go through `NoteDoc.folder` then `await flushed()` before reloading the list. `getCurrentWindow()` throws synchronously outside Tauri, so guard it.
+
 ### 2026-11-28 (Android sync package): Claude Code / claude-opus-5-5
 
 - Did (builds: mara-sync, mara): plan 0009 done. `org.mara.sync` package through `scripts/android-variant.sh` (second generated project swapped in by rename) and `just apk-sync` / `apk-sync-emu`. Release mara drops INTERNET; release mara-sync allows http. Phone header fix `a4552b4` (the title pushed the buttons off screen, in both builds). Commits `a4552b4`, `ece2537`.

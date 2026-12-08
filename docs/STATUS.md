@@ -60,7 +60,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Unfinished: plans 0024 and 0025 drafted, awaiting the user's approval and answers.
 - Next: on approval, plan 0024 step 1 (`crates/mara-sync/src/client.rs` `connect` split).
 - Pointers: plans 0024/0025 "Approach"; `app/src/export.ts` `notePng`; `app/src-tauri/src/sync.rs` `run` (worker loop, 15 s).
-- KB: nothing transferable.
+- KB: added `~/AI_BASE/knowledge/tauri-2-apps.md` "Android APK stuck at version 0.1.0" (AI_BASE cf40aea); used `tauri-2-apps.md:93-113` (two Android packages).
 - Gotchas: export never draws the backdrop picture (checked by pixel 2026-12-07), only the theme colour. The v0.3.9 APKs still report 0.1.0 (built before the fix).
 
 ### 2026-12-07 (review fix, Appearance; plan 0022): Claude Code / claude-opus-5-5
@@ -196,30 +196,3 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Pointers: `.github/workflows/release.yml`; `docs/dev/WORKFLOW.md` "Release builds"; `app/src-tauri/tauri.conf.json` `bundle`.
 - KB: no match for packaging; nothing added yet (add after the workflow first runs).
 - Gotchas: the second `tauri build` clears `bundle/appimage/`; AppImage ~102 MB vs `.deb` 2.85 MB.
-
-### 2026-11-29 (text styling): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync): plan 0012 done (the user said "continue unattended", goal version 1.0; taken as plan approval). Style keys on text items (defaults never stored), toolbar text mode, installed-font picker, four bundled OFL fonts, ADR 0015.
-- Verified: `just check` passes (new UI tests: each control, multi-box, undo, copies, empty-box styling, picker, missing font). Real WebKitGTK via `wk-eval.mjs`: fonts load from the app, `list_fonts` 340 families / 183 ms, screenshot checked. Size: +74 KB binary (fontdb) + 365 KB fonts. Android emulator later: bundled fonts render; installed fonts turned off there (WebView cannot use them by name; ADR 0015). Not verified: Windows.
-- Next step: roadmap item 4 (release packaging): plan in `docs/plans/`; or inline rich text if the user prefers.
-- Pointers: `app/src/canvas.ts` "text styling (plan 0012)" section and `render()`; `app/src/textbar.ts` `refresh`, `openPicker`; `app/tests/ui.test.mjs` "Text styling" block.
-- KB: no match before; added `fonts-listing.md` (fontdb has no Android branch; Android WebView cannot use system fonts by name).
-- Gotchas: Enter in the font search must `preventDefault`, or it types a newline into the box that gets focus back. Toolbar buttons keep focus off themselves (`pointerdown` preventDefault); a blur into `#text-tools`/`#font-panel` doesn't drop an empty new box.
-
-### 2026-11-28 (canvas editing): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync): plan 0011 done. Selection of items and strokes, group moves, nudge, clipboard (`app/src/clipboard.ts`), zoom keys and readout, Ctrl+N, Ctrl+\ and Ctrl+F, empty hint. Commits `0e05bf4`, `18acd30` (caret-copy fix after the user's test).
-- Verified: `just check` passes. Real WebKitGTK: copy reaches the system clipboard (`wl-paste`), duplicate and zoom work. **The user tested pasting: all pastes work.**
-- Next step: roadmap item 3 (text styling, whole box): write `docs/plans/0012-text-styling.md` from `TEMPLATE.md`; start at `app/src/text.ts` and `app/src/canvas.ts` `makeEl`.
-- Pointers: `app/src/canvas.ts` "selection" and "clipboard support" sections, `app/src/clipboard.ts`, `app/src/ink.ts` "selection" section.
-- KB: nothing new (clipboard via `execCommand` in the key handler is noted in the plan Log; WebKit-specific confirmation only).
-- Gotchas: strokes move by delete+insert in the Y.Array, so two devices moving the *same* stroke at once can leave two copies. Observers for items and strokes can run in either order after one transaction.
-
-### 2026-11-28 (note list + folders): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync): polish pass with the user produced the desktop roadmap (STATUS Next up). Plan 0010 done: `index.tsv` cache, last-edited sort, folders in note meta (ADR 0014), search, window title. Phone header fix earlier (`a4552b4`). Commits `129f519`, `5c231df`, `f4e67df`.
-- Verified: `just check` passes (new core, two-device and UI tests); real webview via `wk-eval.mjs` (folder create/move/rename/delete, set_title, cache on disk). Not verified: Windows, Android (deferred by the user until desktop is final).
-- Next step: Next-up roadmap item 2 (canvas editing + shortcuts): write its plan in `docs/plans/0011-…` from `TEMPLATE.md`; start from `app/src/canvas.ts` (`select`, `canvasKey`) and `app/src/main.ts` (keydown handler).
-- Pointers: `app/src/sidebar.ts` (`render`, `moveNote`, `toggleFolder`), `crates/mara-core/src/store.rs` (`list`, `mark_edited`, `set_folder`), `app/src-tauri/src/notes.rs` (folder commands).
-- KB: added `web-ui-gotchas.md` (flex input min-width; redraw kills dblclick).
-- Gotchas: moving the *open* note must go through `NoteDoc.folder` then `await flushed()` before reloading the list. `getCurrentWindow()` throws synchronously outside Tauri, so guard it.
