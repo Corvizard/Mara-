@@ -1736,7 +1736,9 @@ await settle();
     await page.setInputFiles("#backdrop-input", { name: "blue.png", mimeType: "image/png", buffer: png });
     await page.waitForSelector("#backdrop-controls:not([hidden])");
     const before = (sel) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel), "::before").backgroundImage, sel);
-    check("appearance: a new backdrop shows on the sidebar, re-encoded", /data:image\/(webp|png);base64,/.test(await before("#sidebar")) && (await page.$("#sidebar[data-backdrop]")) !== null, (await before("#sidebar")).slice(0, 40));
+    check("appearance: a new backdrop shows on the sidebar, from the picture store", /^url\("blob:/.test(await before("#sidebar")) && (await page.$("#sidebar[data-backdrop]")) !== null, (await before("#sidebar")).slice(0, 40));
+    check("appearance: the limits are shown", (await page.textContent("#appearance-panel details:has(#backdrop-list) .hint")).includes("3840 px"));
+    check("appearance: the theme names the picture by id, not its bytes", !(await page.evaluate(() => localStorage.getItem("mara.theme"))).includes("data:image"));
     check("appearance: …and not on unticked parts", !(await page.$("#tools[data-backdrop]")) && (await before("#tools")) === "none");
     await page.click("#backdrop-parts button:has-text('Toolbar')");
     check("appearance: ticking Toolbar shows it there", (await page.$("#tools[data-backdrop]")) !== null);
@@ -1805,6 +1807,44 @@ await settle();
     const picCorner = withPic && (await pngPixel(withPic.data));
     check("export PNG: Backdrop draws the canvas picture behind the note", !!picCorner && picCorner[2] > 150 && picCorner[2] > picCorner[0] + 60, String(picCorner));
     await exportWith("colour");
+    // A large picture is kept at 3840 px on its long side; pictures saved as data URLs by
+    // v0.3.9 move into the store at start.
+    const stored = await page.evaluate(async () => {
+      const big = new OffscreenCanvas(6000, 3000);
+      big.getContext("2d").fillRect(0, 0, 10, 10);
+      const file = new File([await big.convertToBlob({ type: "image/png" })], "big.png", { type: "image/png" });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      const input = document.getElementById("backdrop-input");
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change"));
+      for (let i = 0; i < 100 && document.querySelectorAll(".backdrop-thumb").length < 2; i++) await new Promise((r) => setTimeout(r, 50));
+      const id = JSON.parse(localStorage.getItem("mara.theme")).backdrops.at(-1).picture;
+      const db = await new Promise((r) => (indexedDB.open("mara-pictures").onsuccess = (e) => r(e.target.result)));
+      const blob = await new Promise((r) => (db.transaction("pictures").objectStore("pictures").get(id).onsuccess = (e) => r(e.target.result)));
+      const bmp = await createImageBitmap(blob);
+      return [bmp.width, bmp.height];
+    });
+    check("appearance: a large picture is kept at 3840 px", stored[0] === 3840 && stored[1] === 1920, String(stored));
+    await page.evaluate(async () => {
+      const c = new OffscreenCanvas(4, 4);
+      const g = c.getContext("2d");
+      g.fillStyle = "#00ff00";
+      g.fillRect(0, 0, 4, 4);
+      const url = await new Promise((r) => {
+        const f = new FileReader();
+        f.onload = () => r(f.result);
+        c.convertToBlob({ type: "image/png" }).then((b) => f.readAsDataURL(b));
+      });
+      const t = JSON.parse(localStorage.getItem("mara.theme"));
+      t.backdrops = [{ image: url, parts: ["sidebar"], fit: "cover", opacity: 0.5, x: 0, y: 0, scale: 1 }];
+      localStorage.setItem("mara.theme", JSON.stringify(t));
+    });
+    await page.reload();
+    await page.waitForSelector("#notes li");
+    await page.waitForFunction(() => getComputedStyle(document.getElementById("sidebar"), "::before").backgroundImage.includes("blob:"));
+    const migrated = JSON.parse(await page.evaluate(() => localStorage.getItem("mara.theme"))).backdrops;
+    check("appearance: an old data-URL picture moves into the store", migrated.length === 1 && /^[0-9a-f-]{36}$/.test(migrated[0].picture) && !migrated[0].image, JSON.stringify(migrated).slice(0, 120));
     await page.click("#more-button");
     await page.click("#appearance-button");
     await page.click("#appearance-panel summary:has-text('Colours')");

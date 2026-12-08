@@ -10,7 +10,7 @@ import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
-import { applyTheme, initAppearance } from "./theme";
+import { applyTheme, initAppearance, loadPictures } from "./theme";
 import { caretOnly } from "./textbox";
 import { initTools, setTool } from "./tools";
 
@@ -223,6 +223,7 @@ function initEditButtons(): void {
 
 async function start(): Promise<void> {
   applyTheme();
+  void loadPictures();
   if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
   initTextBar();

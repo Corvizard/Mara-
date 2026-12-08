@@ -1416,6 +1416,7 @@ header {
   padding: 12px 14px;
 }
 
+#appearance-panel .hint,
 #export-panel .hint {
   margin: 0 0 6px;
   font-size: 13px;

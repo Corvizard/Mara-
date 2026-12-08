@@ -9,7 +9,9 @@ export type Part = "sidebar" | "header" | "canvas" | "tools";
 export type Fit = "cover" | "contain" | "tile";
 
 export interface Backdrop {
-  /** A data URL made by `imageFrom` (theme.ts). */
+  /** The picture's id in this device's picture store (pictures.ts). */
+  picture: string;
+  /** What CSS draws: an object URL of the stored picture, "" until it has loaded. */
   image: string;
   parts: Part[];
   fit: Fit;
@@ -79,7 +81,8 @@ function place(): void {
 
 /** Show the pictures, each on its parts (a part shows at most one: the first that names it).
  *  Cheap when only opacity, parts or placement changed. */
-export function applyBackdrops(list: Backdrop[]): void {
+export function applyBackdrops(all: Backdrop[]): void {
+  const list = all.filter((b) => b.image);
   shown = list;
   for (const [p] of PARTS) {
     const el = element(p);

@@ -4,6 +4,7 @@
 import { adjustBackdrop, applyBackdrops, type Backdrop, FITS, PARTS } from "./backdrop";
 import { openColorPanel } from "./colorpanel";
 import { $, dismissable, toast } from "./dom";
+import { deletePicture, getPicture, putPicture } from "./pictures";
 
 const KEY = "mara.theme";
 const COLORS = [
@@ -48,15 +49,23 @@ const PRESETS: { name: string; base: Base; colors: Theme["colors"] }[] = [
 ];
 
 const HEX = /^#[0-9a-f]{6}$/i;
-const IMAGE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+/** Pictures were data URLs in localStorage before plan 0024; moved to the store at start. */
+const DATA_URL = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+const PICTURE_ID = /^[0-9a-f-]{36}$/;
+/** The long side pictures are kept at: sharp on 4K and HiDPI screens. */
+const MAX_PX = 3840;
 
 const num = (v: unknown, lo: number, hi: number, d: number): number =>
   typeof v === "number" && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d;
 
 function loadBackdrop(v: Partial<Backdrop> | null | undefined): Backdrop | null {
-  if (!v || typeof v.image !== "string" || !IMAGE.test(v.image)) return null;
+  if (!v) return null;
+  const picture = typeof v.picture === "string" && PICTURE_ID.test(v.picture) ? v.picture : "";
+  const old = !picture && typeof v.image === "string" && DATA_URL.test(v.image) ? v.image : "";
+  if (!picture && !old) return null;
   return {
-    image: v.image,
+    picture,
+    image: old,
     parts: PARTS.map(([p]) => p).filter((p) => Array.isArray(v.parts) && v.parts.includes(p)),
     fit: FITS.some(([f]) => f === v.fit) ? v.fit! : "cover",
     opacity: num(v.opacity, 0.05, 1, 0.35),
@@ -96,11 +105,42 @@ let theme = load();
 
 function save(): boolean {
   try {
-    localStorage.setItem(KEY, JSON.stringify(theme));
+    // Stored pictures are named by id; their object URLs only live this session.
+    const backdrops = theme.backdrops.map((b) => (b.picture ? { ...b, image: "" } : b));
+    localStorage.setItem(KEY, JSON.stringify({ ...theme, backdrops }));
     return true;
   } catch {
     return false;
   }
+}
+
+/** Called when the pictures have loaded (the open panel redraws its thumbnails). */
+let picturesLoaded = (): void => {};
+
+/** Load the stored pictures (and move pre-plan-0024 data URLs into the store), then show
+ *  them. Pictures missing from the store are dropped. Called once at start. */
+export async function loadPictures(): Promise<void> {
+  const keep: Backdrop[] = [];
+  let moved = false;
+  for (const b of theme.backdrops) {
+    try {
+      if (!b.picture) {
+        b.picture = await putPicture(await (await fetch(b.image)).blob());
+        moved = true;
+      }
+      const blob = await getPicture(b.picture);
+      if (!blob) continue;
+      b.image = URL.createObjectURL(blob);
+      keep.push(b);
+    } catch {
+      // An unreadable picture is left out; the rest still show.
+    }
+  }
+  const dropped = keep.length !== theme.backdrops.length;
+  theme.backdrops = keep;
+  if (moved || dropped) save();
+  applyBackdrops(theme.backdrops);
+  picturesLoaded();
 }
 
 /** Put the theme on the page. Called at start, before the first paint. */
@@ -125,21 +165,23 @@ function same(a: Theme["colors"], b: Theme["colors"]): boolean {
   return COLORS.every(([n]) => (a[n] ?? "") === (b[n] ?? ""));
 }
 
-/** Shrink a chosen picture to at most 1920 px on its long side (enough to fill a window), as
- *  a data URL. Drawing it keeps only pixels (no metadata, no scripts in odd formats). */
-async function imageFrom(file: File): Promise<string> {
+/** Shrink a chosen picture to at most MAX_PX on its long side. Drawing it keeps only
+ *  pixels (no metadata, no scripts in odd formats). */
+async function imageFrom(file: File): Promise<Blob> {
   const url = URL.createObjectURL(file);
   try {
     const img = new Image();
     img.src = url;
     await img.decode();
-    const k = Math.min(1, 1920 / Math.max(img.naturalWidth, img.naturalHeight));
+    const k = Math.min(1, MAX_PX / Math.max(img.naturalWidth, img.naturalHeight));
     const c = document.createElement("canvas");
     c.width = Math.max(1, Math.round(img.naturalWidth * k));
     c.height = Math.max(1, Math.round(img.naturalHeight * k));
     c.getContext("2d")!.drawImage(img, 0, 0, c.width, c.height);
     // WebP where the webview can write it (keeps transparency, small); PNG otherwise.
-    return c.toDataURL("image/webp", 0.85);
+    const blob = await new Promise<Blob | null>((resolve) => c.toBlob(resolve, "image/webp", 0.85));
+    if (!blob) throw new Error("the picture couldn't be made");
+    return blob;
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -279,40 +321,54 @@ export function initAppearance(): void {
     panel.hidden = !panel.hidden;
     if (!panel.hidden) render();
   });
+  picturesLoaded = () => {
+    if (!panel.hidden) render();
+  };
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
+    let blob: Blob;
     try {
-      const before = theme.backdrops.map((b) => ({ ...b, parts: [...b.parts] }));
-      const image = await imageFrom(file);
-      const bd = picked();
-      if (replacing && bd) {
-        bd.image = image; // the new picture keeps this one's settings
-      } else {
-        // A new picture starts on the first part no other picture shows (the first one on
-        // the sidebar), or on none.
-        const free = PARTS.map(([p]) => p).find((p) => !theme.backdrops.some((b) => b.parts.includes(p)));
-        theme.backdrops.push({ image, parts: free ? [free] : [], fit: "cover", opacity: 0.35, x: 0, y: 0, scale: 1 });
-        sel = theme.backdrops.length - 1;
-      }
-      if (!save()) {
-        theme.backdrops = before;
-        toast("That image is too large to keep");
-        return;
-      }
-      applyTheme();
-      render();
+      blob = await imageFrom(file);
     } catch {
       toast("Couldn't open that image");
+      return;
     }
+    let picture: string;
+    try {
+      picture = await putPicture(blob);
+    } catch {
+      toast("Not enough room on this device to keep that image");
+      return;
+    }
+    const image = URL.createObjectURL(blob);
+    const bd = picked();
+    if (replacing && bd) {
+      // The new picture keeps this one's settings.
+      void deletePicture(bd.picture).catch(() => {});
+      URL.revokeObjectURL(bd.image);
+      bd.picture = picture;
+      bd.image = image;
+    } else {
+      // A new picture starts on the first part no other picture shows (the first one on
+      // the sidebar), or on none.
+      const free = PARTS.map(([p]) => p).find((p) => !theme.backdrops.some((b) => b.parts.includes(p)));
+      theme.backdrops.push({ picture, image, parts: free ? [free] : [], fit: "cover", opacity: 0.35, x: 0, y: 0, scale: 1 });
+      sel = theme.backdrops.length - 1;
+    }
+    update();
   });
   $("backdrop-change").addEventListener("click", () => {
     replacing = true;
     input.click();
   });
   $("backdrop-remove").addEventListener("click", () => {
-    theme.backdrops.splice(sel, 1);
+    const [gone] = theme.backdrops.splice(sel, 1);
+    if (gone) {
+      void deletePicture(gone.picture).catch(() => {});
+      URL.revokeObjectURL(gone.image);
+    }
     update();
   });
   opacity.addEventListener("input", () => {
