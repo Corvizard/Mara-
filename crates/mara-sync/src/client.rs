@@ -50,8 +50,21 @@ fn http_err(e: ureq::Error) -> Error {
                 .into(),
         ),
         ureq::Error::StatusCode(code) => Error::Protocol(format!("HTTP {code}")),
-        other => Error::Network(other.to_string()),
+        other => Error::Network(explain_network(other.to_string())),
     }
+}
+
+/// Plain words for network failures whose library text means nothing to a user.
+fn explain_network(text: String) -> String {
+    // rustls got bytes that aren't TLS: something other than the server answered, typically
+    // a router or ISP security filter blocking the name, a proxy or a captive portal.
+    if text.contains("InvalidContentType") || text.contains("corrupt message") {
+        return "something on your network answered instead of the server (a router or ISP \
+                security filter, a proxy or a Wi-Fi login page). Try another network, or \
+                allow this address in your router's security settings"
+            .into();
+    }
+    text
 }
 
 #[derive(Deserialize, Debug, Clone, PartialEq, Eq)]
@@ -177,20 +190,32 @@ pub fn sign_up(
     invite: Option<&str>,
     email: Option<&str>,
 ) -> Result<Signed, Error> {
+    sign_up_keeping_keys(base, user, password, invite, email).map(|(signed, _)| signed)
+}
+
+/// [`sign_up`], also returning the keys derived from the password, so a device can finish
+/// connecting later ([`connect_with`]) without keeping the password (plan 0024).
+pub fn sign_up_keeping_keys(
+    base: &str,
+    user: &str,
+    password: &str,
+    invite: Option<&str>,
+    email: Option<&str>,
+) -> Result<(Signed, keys::Derived), Error> {
     check_password(password)?;
     let salt = keys::new_salt().map_err(Error::Protocol)?;
-    let auth = keys::derive_auth(password, &salt).map_err(Error::Protocol)?;
+    let derived = keys::derive(password, &salt).map_err(Error::Protocol)?;
     let body = serde_json::json!({
         "user": user,
         "salt": keys::to_hex(&salt),
-        "auth": keys::to_hex(&auth.0),
+        "auth": keys::to_hex(&derived.auth.0),
         "invite": invite,
         "email": email,
     });
     let reply = post_explained(base, "/v1/signup", &body)?.unwrap_or_default();
     let r: SignupReply =
         serde_json::from_slice(&reply).map_err(|e| Error::Protocol(e.to_string()))?;
-    Ok(r.signed())
+    Ok((r.signed(), derived))
 }
 
 /// Finish a sign-up with the emailed code. Returns [`Signed::Active`] or, on servers that
@@ -334,7 +359,22 @@ pub fn connect(
     password: &str,
     want_encryption: bool,
 ) -> Result<Session, Error> {
-    let derived = derive_keys(base, user, password)?;
+    connect_with(
+        base,
+        user,
+        derive_keys(base, user, password)?,
+        want_encryption,
+    )
+}
+
+/// [`connect`] with keys already derived from the password (a sign-up waiting for
+/// approval keeps them, plan 0024).
+pub fn connect_with(
+    base: &str,
+    user: &str,
+    derived: keys::Derived,
+    want_encryption: bool,
+) -> Result<Session, Error> {
     let mut client = Client::new(base, user, derived.auth);
     client.login()?;
     let unwrap = |w: &[u8]| MasterKey::unwrap(&derived.kek, w).map_err(Error::Refused);
@@ -633,5 +673,18 @@ impl Client {
                 .call()
         })?;
         bytes(resp)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::explain_network;
+
+    #[test]
+    fn a_filtered_network_is_explained_in_plain_words() {
+        let tls = "io: received corrupt message of type InvalidContentType".to_string();
+        assert!(explain_network(tls).contains("router or ISP security filter"));
+        let other = "Connection refused".to_string();
+        assert_eq!(explain_network(other.clone()), other);
     }
 }

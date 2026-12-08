@@ -71,6 +71,46 @@ fn request_mode_waits_for_approval_then_works_encrypted() {
     assert!(!file.contains(PASSWORD));
 }
 
+/// A device that signed up keeps only the keys, not the password, and finishes later
+/// (plan 0024): refused while waiting, connected once approved, and told when declined.
+#[test]
+fn a_waiting_sign_up_finishes_from_kept_keys() {
+    let (store, base) = server("kept", Signup::Request);
+    let (signed, keys) = client::sign_up_keeping_keys(&base, "ann", PASSWORD, None, None).unwrap();
+    assert_eq!(signed, Signed::Pending);
+    let again = || mara_sync::keys::Derived {
+        auth: keys.auth.clone(),
+        kek: keys.kek,
+    };
+    assert_eq!(
+        refused(client::connect_with(&base, "ann", again(), true)),
+        client::PENDING
+    );
+    assert!(store.approve("ann").unwrap());
+    let first = client::connect_with(&base, "ann", again(), true).unwrap();
+    let master = first.master.expect("the first device chose encryption");
+    // Another device with the password opens the same key.
+    let second = client::connect(&base, "ann", PASSWORD, true).unwrap();
+    assert!(second.master.unwrap() == master);
+
+    // A declined request (the owner removes it): the kept keys no longer log in.
+    let (_, bob) = client::sign_up_keeping_keys(&base, "bob", PASSWORD, None, None).unwrap();
+    let bob_again = mara_sync::keys::Derived {
+        auth: bob.auth.clone(),
+        kek: bob.kek,
+    };
+    assert_eq!(
+        refused(client::connect_with(&base, "bob", bob_again, true)),
+        client::PENDING,
+        "bob's keys log in while the request waits"
+    );
+    assert!(store.remove_user("bob").unwrap());
+    assert!(matches!(
+        client::connect_with(&base, "bob", bob, true),
+        Err(Error::Unauthorized)
+    ));
+}
+
 #[test]
 fn open_mode_works_at_once_and_names_are_unique() {
     let (_store, base) = server("open", Signup::Open);
