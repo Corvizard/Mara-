@@ -9,6 +9,7 @@ import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
+import { applyTheme, initAppearance } from "./theme";
 import { caretOnly } from "./textbox";
 import { initTools, setTool } from "./tools";
 
@@ -220,6 +221,7 @@ function initEditButtons(): void {
 }
 
 async function start(): Promise<void> {
+  applyTheme();
   if (narrow()) document.body.classList.add("no-sidebar");
   initTools();
   initTextBar();
@@ -229,6 +231,7 @@ async function start(): Promise<void> {
   $("zoom").addEventListener("click", zoomReset);
   initPage(() => current);
   initNoteMenu();
+  initAppearance();
   initSidebarDismiss();
   initSidebar({ open: (id) => void openNote(id), afterDelete: (id) => void afterDelete(id), current: () => current });
   let notes = await refreshSidebar();

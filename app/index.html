@@ -15,6 +15,7 @@
       </div>
       <input id="search" type="search" placeholder="Search notes" spellcheck="false" />
       <ul id="notes"></ul>
+      <img id="emblem" alt="" hidden draggable="false" />
     </aside>
     <div id="main">
       <header>
@@ -83,6 +84,19 @@
         <hr />
         <button id="export-png" type="button" role="menuitem">Export as PNG…</button>
         <button id="export-md" type="button" role="menuitem">Export as Markdown…</button>
+        <hr />
+        <button id="appearance-button" type="button" role="menuitem">Appearance…</button>
+      </div>
+      <div id="appearance-panel" class="panel" hidden>
+        <h3>Appearance</h3>
+        <div id="theme-presets" class="presets"></div>
+        <div id="theme-colors"></div>
+        <h4>Sidebar image</h4>
+        <div class="row">
+          <button id="emblem-choose" type="button">Choose image…</button>
+          <button id="emblem-remove" type="button" hidden>Remove</button>
+        </div>
+        <input id="emblem-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden />
       </div>
       <div id="page-panel" class="panel" hidden>
         <h3>Page size</h3>

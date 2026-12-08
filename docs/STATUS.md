@@ -18,6 +18,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Works (text on an arc, plan 0014; ADR 0017): a bend handle (diamond on a selected text box's top edge) arcs the text up to a full circle either way; straight while typing.
 - Works (note list, plan 0010; ADR 0014): folders (one level; stored in each note's `meta.folder`, so they sync encrypted with no index note), search by title/folder, last-edited order, window title. List served from the `index.tsv` cache (0.36 ms vs 44 ms for 200 notes).
 - Works (Android, plan 0009): two packages side by side, `org.mara.app` (`just apk-test`; release has **no INTERNET permission**) and `org.mara.sync` (`just apk-sync`; release allows `http://` for home servers). Emulator: encrypted sync with a desktop instance both ways. Test APKs `target/mara-test-arm64.apk` and `target/mara-sync-test-arm64.apk` (2026-11-28; include the phone header fix).
+- Works (Appearance, plan 0022; both builds; branch `feat/nearby-sync`): ⋯ → Appearance…: theme presets (System, Light, Dark, Sepia, Midnight, Forest), each of the six interface colours changeable through the colour popover, a decorative sidebar image; per device.
 - Works (plan 0019, ADR 0021; in `main`): **pinch** scales and turns an item or a selected group at once (text: size + width; media keep proportions; drawings scale points and width); **Snap to grid** (per device, 20 units, guide lines while dragging, no dots; Alt places freely, `G`); **export as PNG** (webview draws an SVG `foreignObject` copy; verified on WebKitGTK) **or Markdown** (rows by vertical overlap, left to right; media as placeholders); saved through the system dialog + `tauri-plugin-fs`. The header's "⋯" menu holds Page size, Snap to grid, both exports (replaces the Page button). All popovers share `.panel` + `dom.dismissable`.
 - Works (mara-sync, plan 0020, ADR 0022; branch `feat/nearby-sync`, not merged): **nearby sync**: devices pair with a 4-character code and sync directly on the same network, no server, next to server sync (Sync panel: "Nearby devices" + "Server"). mDNS discovery, TLS with device keys, one group spread by every meeting. **Keep syncing** in the tray (desktop) or in the background (Android foreground service), both off by default. Verified: 11 Rust tests, two desktop instances, Android 17 emulator ↔ desktop (background sync works; without it the app freezes). Android 17 local-network permission asked on first LAN use (server sync too). Not yet tried by the user.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
@@ -51,6 +52,14 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-07 (review fix, Appearance; plan 0022): Claude Code / claude-opus-5-5
+
+- Done: user dropped invitation links and the Manage server link, paused email work, confirmed the internet test (plan 0021 complete). Review fix: a full server no longer spends an account code (test). Appearance (plan 0022): `app/src/theme.ts`, ⋯ → Appearance…, colour popover usable from any anchor (`colorpanel.ts` `openColorPanel`).
+- Verified: `just check` (14 new UI tests); real WebKitGTK webview (preset, emblem, popover placement). Not checked: Android.
+- Review findings left for the user: open sign-up with default limits allows ~200 GB (100 accounts × 2 GB; total limit off); email verification is built but untried (lettre + SMTP code).
+- Next: user's call on those two; v0.3.9 when they want testers to get the new sign-up and Appearance.
+- KB: nothing transferable.
 
 ### 2026-12-07 (Mara Sync sign-up without a code; plan 0021 step 6): Claude Code / claude-opus-5-5
 

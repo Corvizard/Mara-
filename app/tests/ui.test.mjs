@@ -1640,6 +1640,45 @@ await settle();
     await settle();
   }
 
+  // Appearance (plan 0022): presets, one colour, the sidebar emblem; kept over a reload.
+  {
+    const cssVar = (n) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), n);
+    const bg0 = await cssVar("--bg");
+    await page.click("#more-button");
+    await page.click("#appearance-button");
+    check("appearance: the menu opens the panel", await page.isVisible("#appearance-panel"));
+    check("appearance: System is the default", (await page.textContent("#theme-presets button[aria-pressed=true]")) === "System");
+    await page.click("#theme-presets button:has-text('Sepia')");
+    check("appearance: a preset sets the colours", (await cssVar("--bg")) === "#f5efe3", await cssVar("--bg"));
+    await page.click("#theme-presets button:has-text('Dark')");
+    check("appearance: Dark picks the dark set whatever the system says", (await cssVar("--bg")) === "#1c1c1b" && (await page.getAttribute("html", "data-theme")) === "dark");
+    // One colour through the colour popover: it opens from the swatch, and Use applies it.
+    await page.click(".theme-row:has-text('Accent') .theme-swatch");
+    check("appearance: a swatch opens the colour popover", await page.isVisible("#color-panel"));
+    await page.fill("#cp-hex", "#ff8800");
+    await page.click("#cp-use");
+    check("appearance: the chosen colour is used", (await cssVar("--accent")) === "#ff8800");
+    check("appearance: …and the panel stays open", await page.isVisible("#appearance-panel"));
+    check("appearance: no preset matches a changed theme", !(await page.$("#theme-presets button[aria-pressed=true]")));
+    await page.setInputFiles("#emblem-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+    await page.waitForSelector("#emblem:not([hidden])");
+    const src = await page.getAttribute("#emblem", "src");
+    check("appearance: the emblem shows in the sidebar, re-encoded", /^data:image\/(webp|png);base64,/.test(src ?? ""), (src ?? "").slice(0, 30));
+    await page.reload();
+    await page.waitForSelector("#notes li");
+    check("appearance: theme and emblem survive a reload", (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.isVisible("#emblem")));
+    await page.click("#more-button");
+    await page.click("#appearance-button");
+    await page.click(".theme-row:has-text('Accent') .theme-reset");
+    check("appearance: Reset gives the colour back to the base", (await cssVar("--accent")) === "#7b93f0");
+    await page.click("#emblem-remove");
+    check("appearance: Remove hides the emblem", !(await page.isVisible("#emblem")));
+    await page.click("#theme-presets button:has-text('System')");
+    check("appearance: System restores the start", (await cssVar("--bg")) === bg0 && !(await page.getAttribute("html", "data-theme")));
+    await page.keyboard.press("Escape");
+    check("appearance: Escape closes the panel", !(await page.isVisible("#appearance-panel")));
+  }
+
   // Leave one note for the phone section.
   for (let i = 0; i < 2; i++) {
     const li = page.locator("#notes li.note:has-text('Untitled') >> nth=0");

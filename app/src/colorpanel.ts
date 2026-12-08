@@ -15,6 +15,10 @@ const preview = $("cp-preview");
 
 let cur: Hsv = { h: 30, s: 1, v: 1 };
 let onPick: (c: string) => void = () => {};
+/** What the popover is opened from, and who gets the colour: the toolbar swatch, or a
+ *  caller of `openColorPanel` (Appearance, plan 0022). */
+let anchor: HTMLElement = button;
+let once: ((c: string) => void) | null = null;
 
 function toHex({ h, s, v }: Hsv): string {
   const f = (n: number): string => {
@@ -51,10 +55,17 @@ function show(from?: "hex"): void {
 }
 
 function place(): void {
-  const b = button.getBoundingClientRect();
+  const b = anchor.getBoundingClientRect();
   const w = panel.offsetWidth;
   panel.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, b.left + b.width / 2 - w / 2))}px`;
-  panel.style.bottom = `${innerHeight - b.top + 10}px`;
+  // Above the anchor (the toolbar is at the bottom), or below it when there's no room.
+  if (b.top > panel.offsetHeight + 20) {
+    panel.style.top = "";
+    panel.style.bottom = `${innerHeight - b.top + 10}px`;
+  } else {
+    panel.style.bottom = "";
+    panel.style.top = `${b.bottom + 10}px`;
+  }
 }
 
 function open(): void {
@@ -71,13 +82,27 @@ function use(): void {
   const c = fromHex(hex.value);
   if (c) cur = c;
   closeColorPanel();
-  onPick(toHex(cur));
+  (once ?? onPick)(toHex(cur));
+}
+
+/** Open the popover at `at`, starting from `color`; `pick` gets the chosen `#rrggbb`. */
+export function openColorPanel(at: HTMLElement, color: string, pick: (c: string) => void): void {
+  anchor = at;
+  once = pick;
+  const c = fromHex(color);
+  if (c) cur = c;
+  open();
 }
 
 /** `pick` receives the chosen colour as `#rrggbb`. */
 export function initColorPanel(pick: (c: string) => void): void {
   onPick = pick;
-  button.addEventListener("click", () => (panel.hidden ? open() : closeColorPanel()));
+  button.addEventListener("click", () => {
+    if (!panel.hidden) return closeColorPanel();
+    anchor = button;
+    once = null;
+    open();
+  });
   // Presses inside keep the focus where it is (a text box being typed in), except the
   // hex field, which needs it.
   panel.addEventListener("pointerdown", (e) => {

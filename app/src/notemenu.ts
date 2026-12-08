@@ -27,6 +27,8 @@ export function initNoteMenu(): void {
   });
   // Page size… opens its own panel (page.ts listens to the same button).
   $("page-button").addEventListener("click", close);
+  // Appearance… opens its own panel (theme.ts).
+  $("appearance-button").addEventListener("click", close);
   gridItem.addEventListener("click", () => {
     toggleGrid();
     close();
