@@ -284,6 +284,33 @@ await page.keyboard.down(" ");
 await page.keyboard.up(" ");
 check("space does not click the focused toolbar button", (await page.getAttribute("#surface", "data-tool")) === "select");
 
+/** The RGBA of pixel (x, y) of a PNG (decoded by the page). */
+const pngPixel = (buf, x = 3, y = 3) =>
+  page.evaluate(
+    async ([b64, x, y]) => {
+      const img = new Image();
+      img.src = "data:image/png;base64," + b64;
+      await img.decode();
+      const c = document.createElement("canvas");
+      c.width = img.width;
+      c.height = img.height;
+      const g = c.getContext("2d");
+      g.drawImage(img, 0, 0);
+      return [...g.getImageData(x, y, 1, 1).data];
+    },
+    [buf.toString("base64"), x, y],
+  );
+/** Export as PNG… with background `bg`; resolves to the saved file. */
+const exportWith = async (bg) => {
+  await page.click("#more-button");
+  await page.click("#export-png");
+  await page.click(`#export-panel [data-bg=${bg}]`);
+  const n = exported.length;
+  await page.click("#export-go");
+  for (let i = 0; i < 50 && exported.length === n; i++) await page.waitForTimeout(100);
+  return exported.length > n ? exported.at(-1) : null;
+};
+
 // Images: add a 200x100 PNG through the toolbar's file input.
 const png = Buffer.from(
   await page.evaluate(async () => {
@@ -1609,10 +1636,10 @@ await settle();
     );
 
     await page.click("#more-button");
-    const before = exported.length;
     await page.click("#export-png");
-    for (let i = 0; i < 50 && exported.length === before; i++) await page.waitForTimeout(100);
-    const png = exported.at(-1);
+    check("export PNG: Backdrop isn't offered without a canvas picture", !(await page.isVisible("#export-panel [data-bg=backdrop]")));
+    await page.keyboard.press("Escape");
+    const png = await exportWith("colour");
     const pw = png?.data.readUInt32BE(16);
     const ph = png?.data.readUInt32BE(20);
     const expect = await page.evaluate(() => {
@@ -1624,6 +1651,19 @@ await settle();
       png?.name === "Export me.png" && png.data.subarray(1, 4).toString() === "PNG" && Math.abs(pw - 2 * (expect[0] + 80)) <= 2 && Math.abs(ph - 2 * (expect[1] + 80)) <= 2,
       `${png?.name} ${pw}×${ph} vs ${expect}`,
     );
+
+    const bgRgb = await page.evaluate(() => {
+      const c = document.createElement("canvas").getContext("2d");
+      c.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim();
+      c.fillRect(0, 0, 1, 1);
+      return [...c.getImageData(0, 0, 1, 1).data];
+    });
+    const corner = await pngPixel(png.data);
+    check("export PNG: Colour puts the theme's background behind the note", corner.every((v, i) => Math.abs(v - bgRgb[i]) <= 2), `${corner} vs ${bgRgb}`);
+    const clear = await exportWith("none");
+    const clearCorner = await pngPixel(clear.data);
+    check("export PNG: Transparent leaves the background empty", clearCorner[3] === 0, String(clearCorner));
+    await exportWith("colour"); // leave the remembered choice as it was
 
     // Grid snapping: off by default; the menu turns it on. No standing grid is drawn.
     check("grid: off by default", (await page.getAttribute("#grid-toggle", "aria-checked")) === "false");
@@ -1751,6 +1791,20 @@ await settle();
       (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.$("#tools[data-backdrop]")) !== null && Math.abs(parseFloat(await sideVar("--bd-x")) - x1) < 1,
       `${await cssVar("--accent")} ${await cssVar("--bg")} ${x1} → ${await sideVar("--bd-x")}`,
     );
+    // Export with the backdrop: the canvas picture (blue) shows behind the note.
+    await page.click("#more-button");
+    await page.click("#appearance-button");
+    await page.click("#appearance-panel summary:has-text('Backdrop')");
+    await page.click("#backdrop-parts button:has-text('Canvas')");
+    await page.fill("#backdrop-opacity", "1");
+    await page.dispatchEvent("#backdrop-opacity", "input");
+    await page.waitForFunction(() => getComputedStyle(document.getElementById("surface")).getPropertyValue("--bd-w").trim() !== "");
+    await page.click("#appearance-panel summary:has-text('Backdrop')"); // as the next steps expect it
+    await page.keyboard.press("Escape");
+    const withPic = await exportWith("backdrop");
+    const picCorner = withPic && (await pngPixel(withPic.data));
+    check("export PNG: Backdrop draws the canvas picture behind the note", !!picCorner && picCorner[2] > 150 && picCorner[2] > picCorner[0] + 60, String(picCorner));
+    await exportWith("colour");
     await page.click("#more-button");
     await page.click("#appearance-button");
     await page.click("#appearance-panel summary:has-text('Colours')");

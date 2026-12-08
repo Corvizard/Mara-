@@ -4,6 +4,7 @@ import { attachCanvas, canvasKey, deleteSelected, finishEditing, fitView, select
 import { copySelection, cutSelection, duplicateSelection, initClipboard } from "./clipboard";
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
+import { initExportPanel } from "./export";
 import { initImages } from "./images";
 import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
@@ -231,6 +232,7 @@ async function start(): Promise<void> {
   initZoomControls();
   initPage(() => current);
   initNoteMenu();
+  initExportPanel();
   initAppearance();
   initSidebarDismiss();
   initSidebar({ open: (id) => void openNote(id), afterDelete: (id) => void afterDelete(id), current: () => current });

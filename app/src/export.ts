@@ -1,9 +1,10 @@
 // Export the open note as a PNG or a Markdown file (plan 0019, ADR 0021). The page makes
 // the bytes; Rust asks where to save them (export.rs).
 import { invoke } from "@tauri-apps/api/core";
+import { canvasPicture } from "./backdrop";
 import { exportLayout, type Box } from "./canvas";
 import type { Item } from "./doc";
-import { $, toast } from "./dom";
+import { $, dismissable, toast } from "./dom";
 
 /* ------------------------------------------------------------- markdown --- */
 
@@ -174,10 +175,14 @@ async function snapshot(): Promise<{ items: HTMLElement; ink: SVGElement }> {
   return { items, ink };
 }
 
+/** What goes behind the note in a PNG (plan 0024): nothing, the theme's background
+ *  colour, or that colour with the canvas's backdrop picture over it. */
+export type ExportBackground = "none" | "colour" | "backdrop";
+
 /** The open note as a PNG: the page, or everything on it plus a margin, at up to twice
- *  its size, on the theme's background. Drawn by the webview itself from an SVG
- *  `foreignObject` copy of the canvas (spike, plan 0019 Log). */
-export async function notePng(a: Box): Promise<Blob | null> {
+ *  its size, on `bg`. The note is drawn by the webview itself from an SVG `foreignObject`
+ *  copy of the canvas (spike, plan 0019 Log), on nothing; the background goes under it. */
+export async function notePng(a: Box, bg: ExportBackground = "colour"): Promise<Blob | null> {
   const k = Math.min(2, MAX_SIDE / a.w, MAX_SIDE / a.h, Math.sqrt(MAX_PIXELS / (a.w * a.h)));
   const W = Math.max(1, Math.round(a.w * k));
   const H = Math.max(1, Math.round(a.h * k));
@@ -190,7 +195,7 @@ export async function notePng(a: Box): Promise<Blob | null> {
   const vars = new Set(css.match(/--[\w-]+(?=\s*:)/g) ?? []);
   const live = getComputedStyle(document.documentElement);
   const body = getComputedStyle(document.body);
-  let rootStyle = `width:${W}px;height:${H}px;overflow:hidden;position:relative;font-family:${body.fontFamily};font-size:${body.fontSize};color:var(--fg);background:var(--bg);`;
+  let rootStyle = `width:${W}px;height:${H}px;overflow:hidden;position:relative;font-family:${body.fontFamily};font-size:${body.fontSize};color:var(--fg);background:none;`;
   for (const v of vars) rootStyle += `${v}:${live.getPropertyValue(v)};`;
   root.setAttribute("style", rootStyle);
   const style = document.createElement("style");
@@ -214,7 +219,44 @@ export async function notePng(a: Box): Promise<Blob | null> {
   canvas.width = W;
   canvas.height = H;
   await drawSettled(canvas, img);
-  return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (bg === "none") return new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+
+  const out = document.createElement("canvas");
+  out.width = W;
+  out.height = H;
+  const g = out.getContext("2d")!;
+  g.fillStyle = live.getPropertyValue("--bg").trim() || "#fff";
+  g.fillRect(0, 0, W, H);
+  const pic = bg === "backdrop" ? canvasPicture() : null;
+  if (pic) await drawPicture(g, W, H, k, pic);
+  g.drawImage(canvas, 0, 0);
+  return new Promise((resolve) => out.toBlob(resolve, "image/png"));
+}
+
+/** The canvas's backdrop over a W × H export made at scale `k`: its Fit applies to the
+ *  export (Tile keeps its on-screen tile size, times `k`), with its offset, zoom and
+ *  opacity, so it looks as on screen without depending on the window. */
+async function drawPicture(
+  g: CanvasRenderingContext2D,
+  W: number,
+  H: number,
+  k: number,
+  { b, w: sw, h: sh }: NonNullable<ReturnType<typeof canvasPicture>>,
+): Promise<void> {
+  const img = new Image();
+  img.src = b.image;
+  await img.decode();
+  const fit = b.fit === "cover" ? Math.max(W / sw, H / sh) : b.fit === "contain" ? Math.min(W / sw, H / sh) : k;
+  const [w, h] = [sw * fit * b.scale, sh * fit * b.scale];
+  const [x, y] = [W / 2 + b.x * W - w / 2, H / 2 + b.y * H - h / 2];
+  g.globalAlpha = b.opacity;
+  if (b.fit === "tile") {
+    const pattern = g.createPattern(img, "repeat")!;
+    pattern.setTransform(new DOMMatrix().translate(x, y).scale(w / sw, h / sh));
+    g.fillStyle = pattern;
+    g.fillRect(0, 0, W, H);
+  } else g.drawImage(img, x, y, w, h);
+  g.globalAlpha = 1;
 }
 
 /** How long a drawing must stay unchanged to count as finished, and the most to wait. */
@@ -272,15 +314,48 @@ export async function exportMarkdown(): Promise<void> {
   }
 }
 
-export async function exportPng(): Promise<void> {
+export async function exportPng(bg: ExportBackground): Promise<void> {
   const layout = exportLayout();
   if (!layout) return;
   if (!layout.area) return toast("Nothing to export: the note is empty");
   try {
-    const png = await notePng(layout.area);
+    const png = await notePng(layout.area, bg);
     if (!png) throw new Error("the picture couldn't be made");
     await save(`${fileTitle(layout.note.title)}.png`, new Uint8Array(await png.arrayBuffer()));
   } catch (e) {
     toast(`Couldn't export: ${e}`);
   }
+}
+
+/* ---------------------------------------------------------------- panel --- */
+
+const BG_KEY = "mara.exportBackground";
+
+/** Export as PNG…: a small panel to pick the background (remembered on this device; Backdrop
+ *  only while the canvas shows a picture), then Export. */
+export function initExportPanel(): void {
+  const panel = $("export-panel");
+  const choices = [...panel.querySelectorAll<HTMLButtonElement>("[data-bg]")];
+  const backdrop = choices.find((c) => c.dataset.bg === "backdrop")!;
+  let bg = (localStorage.getItem(BG_KEY) as ExportBackground | null) ?? "colour";
+  const show = (): void => {
+    backdrop.hidden = !canvasPicture();
+    if (!["none", "colour", "backdrop"].includes(bg) || (bg === "backdrop" && backdrop.hidden)) bg = "colour";
+    for (const c of choices) c.setAttribute("aria-pressed", String(c.dataset.bg === bg));
+  };
+  $("export-png").addEventListener("click", () => {
+    panel.hidden = false;
+    show();
+  });
+  for (const c of choices)
+    c.addEventListener("click", () => {
+      bg = c.dataset.bg as ExportBackground;
+      localStorage.setItem(BG_KEY, bg);
+      show();
+    });
+  $("export-go").addEventListener("click", () => {
+    panel.hidden = true;
+    void exportPng(bg);
+  });
+  dismissable(panel, "#export-panel, #export-png", () => (panel.hidden = true));
 }

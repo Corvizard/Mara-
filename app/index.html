@@ -130,6 +130,16 @@
           <button type="submit">Apply</button>
         </form>
       </div>
+      <div id="export-panel" class="panel" hidden role="dialog" aria-label="Export as PNG">
+        <h3>Export as PNG</h3>
+        <p class="hint">Background</p>
+        <div class="presets">
+          <button type="button" data-bg="none">Transparent</button>
+          <button type="button" data-bg="colour">Colour</button>
+          <button type="button" data-bg="backdrop">Backdrop</button>
+        </div>
+        <button id="export-go" type="button">Export…</button>
+      </div>
       <div id="record-panel" class="panel" hidden role="dialog" aria-label="Record an audio note">
         <span class="rec-dot" aria-hidden="true"></span>
         <span id="rec-time">0:00</span>

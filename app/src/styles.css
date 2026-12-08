@@ -1318,7 +1318,8 @@ header {
   border: 1px solid var(--line);
 }
 
-#appearance-panel button[aria-pressed="true"] {
+#appearance-panel button[aria-pressed="true"],
+#export-panel button[aria-pressed="true"] {
   border-color: var(--accent);
   color: var(--accent);
 }
@@ -1406,7 +1407,8 @@ header {
   color: var(--muted);
 }
 
-#page-panel {
+#page-panel,
+#export-panel {
   position: absolute;
   top: 48px;
   right: 10px;
@@ -1414,12 +1416,20 @@ header {
   padding: 12px 14px;
 }
 
-#page-panel h3 {
+#export-panel .hint {
+  margin: 0 0 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+#page-panel h3,
+#export-panel h3 {
   margin: 0 0 8px;
   font-size: 15px;
 }
 
-#page-panel .presets {
+#page-panel .presets,
+#export-panel .presets {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;

@@ -1,7 +1,7 @@
 // The "⋯" menu in the header (plan 0019): the note's less frequent settings and actions,
 // so the header keeps one button for them: page size, grid snapping, export.
 import { $, dismissable, toast } from "./dom";
-import { exportMarkdown, exportPng } from "./export";
+import { exportMarkdown } from "./export";
 import { gridOn, setGrid } from "./grid";
 
 const menu = $("more-panel");
@@ -33,10 +33,8 @@ export function initNoteMenu(): void {
     toggleGrid();
     close();
   });
-  $("export-png").addEventListener("click", () => {
-    close();
-    void exportPng();
-  });
+  // Export as PNG… opens its own panel (export.ts).
+  $("export-png").addEventListener("click", close);
   $("export-md").addEventListener("click", () => {
     close();
     void exportMarkdown();

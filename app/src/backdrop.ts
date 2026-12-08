@@ -61,6 +61,13 @@ function paint(el: HTMLElement, b: Backdrop): void {
   st.setProperty("--bd-y", `${H / 2 + b.y * H - h / 2 - r.top}px`);
 }
 
+/** The picture shown on the canvas and its natural size, once decoded (for export). */
+export function canvasPicture(): { b: Backdrop; w: number; h: number } | null {
+  const b = shown.find((s) => s.parts.includes("canvas"));
+  const size = b && natural.get(b.image);
+  return b && size ? { b, ...size } : null;
+}
+
 /** Size and place every shown picture for the current window. */
 function place(): void {
   for (const [p] of PARTS) {
