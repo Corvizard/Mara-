@@ -19,6 +19,8 @@ mod store;
 pub use container::BlobId;
 pub use file::NoteFile;
 pub use store::{NoteId, NoteInfo, NoteStore, folder_name};
+/// The CRDT library notes are made of, for code that edits a note outside the UI.
+pub use yrs;
 
 /// A single note: one self-contained Yjs document.
 #[derive(Default)]

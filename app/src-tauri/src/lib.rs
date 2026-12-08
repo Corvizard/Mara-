@@ -3,6 +3,8 @@
 //! The UI holds the live Yjs doc and streams each update here; Rust keeps a `yrs` copy of
 //! the open note and saves it after a short pause in editing (ADR 0008).
 
+#[cfg(feature = "sync")]
+mod appearance;
 mod export;
 mod files;
 mod fonts;
@@ -88,6 +90,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         sync::sync_verify_email,
         sync::sync_new_email_code,
         sync::sync_check_request,
+        appearance::appearance_get,
+        appearance::appearance_picture,
+        appearance::appearance_add_picture,
+        appearance::appearance_put,
         sync::sync_cancel_request,
         sync::sync_now,
         sync::sync_disconnect,
@@ -147,6 +153,8 @@ pub fn run() {
             app.manage(state);
             #[cfg(feature = "sync")]
             sync::start(app.handle(), base.join("sync"), base.join("notes"));
+            #[cfg(feature = "sync")]
+            appearance::init(base.join("notes"));
             #[cfg(feature = "sync")]
             nearby::start(
                 app.handle(),

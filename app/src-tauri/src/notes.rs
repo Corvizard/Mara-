@@ -130,11 +130,19 @@ pub struct NoteSummary {
     edited: u64,
 }
 
+/// The note holding the look shared between devices (Mara Sync, plan 0025). Note IDs are
+/// made of hex digits, so no real note can be called this.
+pub const APPEARANCE: &str = "appearance";
+/// Notes that sync like others but are never listed (every build shares the notes folder,
+/// so the local build hides them too).
+pub(crate) const HIDDEN: [&str; 1] = [APPEARANCE];
+
 /// All notes, last edited first.
 #[tauri::command]
 pub fn list_notes(state: tauri::State<'_, State>) -> Result<Vec<NoteSummary>, String> {
     let inner = state.lock();
     let mut list = inner.store.list().map_err(err)?;
+    list.retain(|n| !HIDDEN.contains(&n.id.as_str()));
     // The open note's title and folder may not be saved yet; show the live ones.
     if let Some(open) = &inner.open {
         for n in list.iter_mut().filter(|n| n.id == open.id) {
@@ -245,7 +253,7 @@ pub fn open_note(state: tauri::State<'_, State>, id: String) -> Result<Response,
 
 /// A command's byte payload. Desktop IPC delivers `Uint8Array`s raw; Android always uses
 /// Tauri's `postMessage` path, which turns them into a JSON array of numbers. Accept both.
-fn body_bytes(body: &InvokeBody) -> Result<Vec<u8>, String> {
+pub(crate) fn body_bytes(body: &InvokeBody) -> Result<Vec<u8>, String> {
     match body {
         InvokeBody::Raw(bytes) => Ok(bytes.clone()),
         InvokeBody::Json(value) => {
@@ -269,6 +277,12 @@ fn open_note_mut<'a>(inner: &'a mut Inner, request: &Request<'_>) -> Result<&'a 
 }
 
 /// Image types the canvas accepts, recognised by their leading bytes (not by file name).
+/// Whether `data` is an image the app shows.
+#[cfg(feature = "sync")]
+pub fn is_picture(data: &[u8]) -> bool {
+    image_mime(data).is_some()
+}
+
 pub fn image_mime(data: &[u8]) -> Option<&'static str> {
     match data {
         [0x89, b'P', b'N', b'G', ..] => Some("image/png"),
