@@ -87,6 +87,22 @@
 - Drawn in a 2D canvas (background layers first, then the existing SVG copy with a
   transparent root), so nothing changes in how the note itself is drawn.
 
+**4. Hue slider** (both builds, `app/src/colorpanel.ts`, `styles.css` `#cp-hue`)
+- Reported 2026-12-07: "the hue sliders don't work". Not reproduced yet. Two leads:
+  (a) on a grey, white or black colour (saturation or brightness 0, which covers most
+  theme colours) moving hue changes nothing visible, so it looks dead; the fix is for
+  hue to also lift saturation/brightness off zero when they are zero; (b) the thumb
+  doesn't move or doesn't fire `input` in the real webview (WebKitGTK / Android:
+  `appearance: none` range, or a pointer handler of the popover swallowing the drag).
+  Reproduce in the real webview and on Android first, then fix the actual cause.
+
+**5. Zoom: typed value and +/−** (both builds, `index.html` `#zoom`, `app/src/canvas.ts`)
+- Today `#zoom` shows the percentage and a click resets to 100%. New: **−** and **+**
+  buttons either side (the same steps as Ctrl+−/Ctrl+=). Clicking the percentage turns it
+  into a small number field: Enter applies (clamped to the zoom range, around the
+  view's centre), Escape cancels. Reset to 100% stays on Ctrl+0 and in the field's
+  tooltip. On a phone the buttons are large enough to tap.
+
 ## Steps
 
 - [ ] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
@@ -100,7 +116,10 @@
 - [ ] 4. Export background: `export.ts`, popover, remembered choice; UI tests (corner
   pixel: transparent alpha 0, colour = theme, backdrop = picture; Backdrop hidden without
   a canvas picture); real webview (`wk-eval`) for a page note and a free note.
-- [ ] 5. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
+- [ ] 5. Hue slider: reproduce (`just run` + wk-eval, Android CDP), fix, UI test.
+- [ ] 6. Zoom field and +/−: canvas.ts, index.html, styles; UI tests (typed 250 → 250%,
+  +/− steps, Escape keeps the zoom, clamping).
+- [ ] 7. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
   ARCHITECTURE (request file), STATUS; `just check`; commits.
 
 ## Risks and open questions
