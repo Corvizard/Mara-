@@ -452,8 +452,16 @@ async fn signup(
         if salt.len() != keys::SALT_LEN || auth.len() != 32 {
             return status(StatusCode::BAD_REQUEST, "bad salt or login key");
         }
-        if store.accounts().iter().any(|a| a.user == req.user) {
+        let accounts = store.accounts();
+        if accounts.iter().any(|a| a.user == req.user) {
             return status(StatusCode::CONFLICT, "that username is taken");
+        }
+        // A full server would refuse after the code is spent: keep it for later.
+        if accounts.len() >= config.max_accounts {
+            return status(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "this server isn't taking new accounts right now",
+            );
         }
         match store
             .settings

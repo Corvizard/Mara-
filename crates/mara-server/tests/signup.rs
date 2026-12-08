@@ -148,6 +148,23 @@ fn signups_are_limited_per_address_and_by_account_count() {
     assert!(
         refused(client::sign_up(&base2, "more", PASSWORD, None, None)).contains("isn't taking")
     );
+    // A code isn't used up by a sign-up the full server refuses: it works once there's room.
+    let code = store2.new_account_code("later").unwrap();
+    assert!(
+        refused(client::sign_up(
+            &base2,
+            "later",
+            PASSWORD,
+            Some(&code),
+            None
+        ))
+        .contains("isn't taking")
+    );
+    store2.settings.update(|c| c.max_accounts = 2).unwrap();
+    assert_eq!(
+        client::sign_up(&base2, "later", PASSWORD, Some(&code), None).unwrap(),
+        Signed::Active
+    );
     drop(store);
 }
 
