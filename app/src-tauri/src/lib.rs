@@ -87,6 +87,8 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         sync::sync_sign_up,
         sync::sync_verify_email,
         sync::sync_new_email_code,
+        sync::sync_check_request,
+        sync::sync_cancel_request,
         sync::sync_now,
         sync::sync_disconnect,
         sync::sync_change_password,

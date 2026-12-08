@@ -21,6 +21,8 @@ use tauri::{AppHandle, Emitter, Manager};
 use crate::notes;
 
 const INTERVAL: Duration = Duration::from_secs(15);
+/// How often a sign-up waiting for approval is checked while the app runs (plan 0024).
+const REQUEST_INTERVAL: Duration = Duration::from_secs(60);
 /// After a local edit, wait this long for more before syncing.
 const EDIT_DELAY: Duration = Duration::from_secs(2);
 
@@ -58,6 +60,8 @@ pub struct Status {
     last_sync: Option<u64>,
     last_error: Option<String>,
     syncing: bool,
+    /// Not connected, but a sign-up to `url` as `user` waits for the owner's approval.
+    waiting: bool,
 }
 
 struct Shared {
@@ -68,6 +72,8 @@ struct Shared {
     cv: Condvar,
     /// Ask for the local-network permission on the next pass (at start and on "Sync now").
     ask_network: AtomicBool,
+    /// Check a waiting sign-up on the next pass, whenever it was last checked.
+    check_request: AtomicBool,
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
@@ -104,24 +110,57 @@ fn load_account(dir: &Path) -> Option<Account> {
 
 /// Write the account file readable by the user only (it can log in as them).
 fn save_account(dir: &Path, account: &Account) -> Result<(), String> {
+    save_private(dir, &account_path(dir), account)
+}
+
+/// Write `value` as JSON to `path` (in `dir`), readable by the user only.
+fn save_private(dir: &Path, path: &Path, value: &impl Serialize) -> Result<(), String> {
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let path = account_path(dir);
-    let json = serde_json::to_vec_pretty(account).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(value).map_err(|e| e.to_string())?;
     // Created owner-only, so the keys are never readable by others, not even briefly
     // (plan 0021 review R7); then made owner-only in case the file was older.
     let mut f = std::fs::OpenOptions::new();
     f.write(true).create(true).truncate(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut f, 0o600);
-    std::io::Write::write_all(&mut f.open(&path).map_err(|e| e.to_string())?, &json)
+    std::io::Write::write_all(&mut f.open(path).map_err(|e| e.to_string())?, &json)
         .map_err(|e| e.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
             .map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// A sign-up waiting for the server owner's approval (plan 0024): the keys derived from the
+/// password at sign-up, never the password. The same kind of secret as `account.json`
+/// (which keeps `auth` and the master key), kept the same way.
+#[derive(Serialize, Deserialize)]
+struct Request {
+    url: String,
+    user: String,
+    auth: String,
+    kek: String,
+    encrypt: bool,
+}
+
+impl Request {
+    fn keys(&self) -> Option<keys::Derived> {
+        Some(keys::Derived {
+            auth: AuthKey(keys::from_hex(&self.auth)?.try_into().ok()?),
+            kek: keys::from_hex(&self.kek)?.try_into().ok()?,
+        })
+    }
+}
+
+fn request_path(dir: &Path) -> PathBuf {
+    dir.join("request.json")
+}
+
+fn load_request(dir: &Path) -> Option<Request> {
+    serde_json::from_slice(&std::fs::read(request_path(dir)).ok()?).ok()
 }
 
 /// Per-account engine state, so switching servers never mixes up what was synced.
@@ -139,12 +178,21 @@ fn sha2_digest(data: &[u8]) -> [u8; 32] {
 /// Start the sync thread (once, at app start).
 pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
     let account = load_account(&sync_dir);
-    let status = Status {
-        configured: account.is_some(),
-        url: account.as_ref().map(|a| a.url.clone()).unwrap_or_default(),
-        user: account.as_ref().map(|a| a.user.clone()).unwrap_or_default(),
-        encrypted: account.as_ref().is_some_and(|a| a.master.is_some()),
-        ..Default::default()
+    let request = account.is_none().then(|| load_request(&sync_dir)).flatten();
+    let status = match (&account, &request) {
+        (None, Some(r)) => Status {
+            url: r.url.clone(),
+            user: r.user.clone(),
+            waiting: true,
+            ..Default::default()
+        },
+        _ => Status {
+            configured: account.is_some(),
+            url: account.as_ref().map(|a| a.url.clone()).unwrap_or_default(),
+            user: account.as_ref().map(|a| a.user.clone()).unwrap_or_default(),
+            encrypted: account.as_ref().is_some_and(|a| a.master.is_some()),
+            ..Default::default()
+        },
     };
     let shared = Arc::new(Shared {
         dir: sync_dir,
@@ -152,6 +200,7 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
         wake: Mutex::new((true, None)),
         cv: Condvar::new(),
         ask_network: AtomicBool::new(true),
+        check_request: AtomicBool::new(true),
     });
     let _ = SHARED.set(shared.clone());
     let app = app.clone();
@@ -160,6 +209,7 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
 
 fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
     let mut engine: Option<(String, Engine<AppLocal>)> = None;
+    let mut request_checked: Option<Instant> = None;
     loop {
         // Wait for a nudge or the interval, then honour any "not before" delay.
         {
@@ -178,6 +228,11 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
         }
         let Some(account) = load_account(&shared.dir) else {
             engine = None;
+            let due = request_checked.is_none_or(|t| t.elapsed() >= REQUEST_INTERVAL);
+            if shared.check_request.swap(false, Ordering::Relaxed) || due {
+                request_checked = Some(Instant::now());
+                check_request(&app, &shared);
+            }
             continue;
         };
         let key = format!(
@@ -283,6 +338,71 @@ fn allow_network(app: &AppHandle, url: &str) -> Result<(), String> {
         return Err(LOCAL_DENIED.into());
     }
     Ok(())
+}
+
+/// Save a sign-up that waits for approval and show it as waiting (plan 0024).
+fn remember_request(
+    s: &Shared,
+    url: String,
+    user: String,
+    derived: &keys::Derived,
+    encrypt: bool,
+) -> Result<(), String> {
+    let request = Request {
+        url: url.clone(),
+        user: user.clone(),
+        auth: keys::to_hex(&derived.auth.0),
+        kek: keys::to_hex(&derived.kek),
+        encrypt,
+    };
+    save_private(&s.dir, &request_path(&s.dir), &request)?;
+    *s.status.lock().unwrap() = Status {
+        url,
+        user,
+        waiting: true,
+        ..Default::default()
+    };
+    Ok(())
+}
+
+/// Try a waiting sign-up once (plan 0024): connect if the owner approved it, drop it if they
+/// declined (the account is gone), keep waiting otherwise.
+fn check_request(app: &AppHandle, shared: &Shared) {
+    let Some(request) = load_request(&shared.dir) else {
+        return;
+    };
+    // A home-network server on Android 17 needs the permission; don't ask from here.
+    if is_local_server(&request.url) && !tauri_plugin_mara_nearby::local_network(app, false) {
+        return;
+    }
+    let Some(derived) = request.keys() else {
+        let _ = std::fs::remove_file(request_path(&shared.dir));
+        *shared.status.lock().unwrap() = Status::default();
+        let _ = app.emit("mara-sync-status", ());
+        return;
+    };
+    match client::connect_with(&request.url, &request.user, derived, request.encrypt) {
+        Ok(session) => {
+            if let Err(e) = use_session(shared, request.url, request.user, &session) {
+                set_error(shared, &e);
+            }
+        }
+        Err(client::Error::Unauthorized) => {
+            let _ = std::fs::remove_file(request_path(&shared.dir));
+            *shared.status.lock().unwrap() = Status {
+                last_error: Some(format!(
+                    "The server's owner declined the account {} (or removed it).",
+                    request.user
+                )),
+                ..Default::default()
+            };
+        }
+        Err(client::Error::Refused(m)) if m == client::PENDING => {
+            shared.status.lock().unwrap().last_error = None;
+        }
+        Err(e) => set_error(shared, &format!("Couldn't check: {e}")),
+    }
+    let _ = app.emit("mara-sync-status", ());
 }
 
 fn set_error(shared: &Shared, msg: &str) {
@@ -433,8 +553,20 @@ pub fn sync_connect(
     let user = user.trim().to_lowercase();
     // Logs in and settles the account's mode: an encrypted account stays encrypted; only
     // the first device on an empty account chooses (plan 0006).
-    let session = client::connect(&url, &user, &password, encrypt).map_err(|e| e.to_string())?;
-    use_session(s, url, user, &session)
+    let derived = client::derive_keys(&url, &user, &password).map_err(|e| e.to_string())?;
+    let kept = keys::Derived {
+        auth: derived.auth.clone(),
+        kek: derived.kek,
+    };
+    match client::connect_with(&url, &user, derived, encrypt) {
+        Ok(session) => use_session(s, url, user, &session),
+        // An account that still waits for approval: remember it like a sign-up (plan 0024).
+        Err(client::Error::Refused(m)) if m == client::PENDING => {
+            remember_request(s, url, user, &kept, encrypt)?;
+            Err(m)
+        }
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// How a server takes new accounts, for the sign-up form (plan 0021). None when the
@@ -462,9 +594,22 @@ fn after_sign_up(
     user: String,
     password: &str,
     encrypt: bool,
+    derived: Option<keys::Derived>,
 ) -> Result<SignUpResult, String> {
     let state = match signed {
-        client::Signed::Pending => "pending",
+        client::Signed::Pending => {
+            // Remember the request (keys, not the password), so the app finishes it once
+            // the owner approves, even after a restart (plan 0024).
+            let derived = match derived {
+                Some(d) => d,
+                None => client::derive_keys(&url, &user, password).map_err(|e| e.to_string())?,
+            };
+            remember_request(s, url, user, &derived, encrypt)?;
+            return Ok(SignUpResult {
+                state: "pending",
+                status: Some(s.status.lock().unwrap().clone()),
+            });
+        }
         client::Signed::Verify => "verify",
         client::Signed::Active => {
             let session =
@@ -501,8 +646,9 @@ pub fn sync_sign_up(
     let user = user.trim().to_lowercase();
     let code = code.as_deref().map(str::trim).filter(|c| !c.is_empty());
     let email = email.as_deref().map(str::trim).filter(|e| !e.is_empty());
-    let signed = client::sign_up(&url, &user, &password, code, email).map_err(|e| e.to_string())?;
-    after_sign_up(s, signed, url, user, &password, encrypt)
+    let (signed, derived) = client::sign_up_keeping_keys(&url, &user, &password, code, email)
+        .map_err(|e| e.to_string())?;
+    after_sign_up(s, signed, url, user, &password, encrypt, Some(derived))
 }
 
 /// Finish a sign-up with the emailed code, then connect if the account is active.
@@ -521,7 +667,7 @@ pub fn sync_verify_email(
     let user = user.trim().to_lowercase();
     let signed =
         client::verify_email(&url, &user, &password, code.trim()).map_err(|e| e.to_string())?;
-    after_sign_up(s, signed, url, user, &password, encrypt)
+    after_sign_up(s, signed, url, user, &password, encrypt, None)
 }
 
 /// Email a new sign-up code.
@@ -609,6 +755,8 @@ fn use_session(
     session: &client::Session,
 ) -> Result<Status, String> {
     let encrypted = session.master.is_some();
+    // Connected: any waiting sign-up on this device is settled or replaced.
+    let _ = std::fs::remove_file(request_path(&s.dir));
     save_account(
         &s.dir,
         &Account {
@@ -713,6 +861,25 @@ pub fn sync_now(ask: Option<bool>) {
     }
 }
 
+/// Check a waiting sign-up now ("Check now"); the result arrives as a status change.
+#[tauri::command]
+pub fn sync_check_request() -> Result<(), String> {
+    let s = shared()?;
+    s.check_request.store(true, Ordering::Relaxed);
+    sync_now(None);
+    Ok(())
+}
+
+/// Stop waiting for a sign-up on this device. The request stays on the server for its
+/// owner to decline; the password still works there if they approve it.
+#[tauri::command]
+pub fn sync_cancel_request() -> Result<Status, String> {
+    let s = shared()?;
+    let _ = std::fs::remove_file(request_path(&s.dir));
+    *s.status.lock().unwrap() = Status::default();
+    sync_status()
+}
+
 /// Forget the account on this device. Notes stay; they just stop syncing.
 #[tauri::command]
 pub fn sync_disconnect() -> Result<Status, String> {
@@ -724,7 +891,29 @@ pub fn sync_disconnect() -> Result<Status, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{check_url, is_local_server};
+    use super::{Request, check_url, is_local_server};
+
+    #[test]
+    fn a_saved_request_gives_back_its_keys_and_holds_no_password() {
+        let derived = mara_sync::keys::derive("a long password here", &[3; 16]).unwrap();
+        let r = Request {
+            url: "https://example.com".into(),
+            user: "ann".into(),
+            auth: mara_sync::keys::to_hex(&derived.auth.0),
+            kek: mara_sync::keys::to_hex(&derived.kek),
+            encrypt: true,
+        };
+        let json = serde_json::to_string(&r).unwrap();
+        assert!(!json.contains("a long password here"));
+        let back: Request = serde_json::from_str(&json).unwrap();
+        let keys = back.keys().unwrap();
+        assert!(keys.auth == derived.auth && keys.kek == derived.kek);
+        let damaged = Request {
+            auth: "zz".into(),
+            ..back
+        };
+        assert!(damaged.keys().is_none());
+    }
 
     #[test]
     fn plain_http_only_off_the_open_internet() {

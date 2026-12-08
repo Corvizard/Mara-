@@ -6,7 +6,7 @@
 // sync now, disconnect). Edits from other devices arrive as events and are applied live.
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { dismissable } from "../dom";
+import { dismissable, toast } from "../dom";
 import type { AppHooks } from "../main";
 import "./panel.css";
 
@@ -18,6 +18,8 @@ interface Status {
   last_sync: number | null;
   last_error: string | null;
   syncing: boolean;
+  /** Not connected; a sign-up to `url` as `user` waits for the owner's approval. */
+  waiting: boolean;
 }
 
 interface SignupMode {
@@ -73,6 +75,9 @@ let ticker = 0;
 /** Set while a form or a recovery code is shown: status updates then leave the panel
  *  alone, so they never wipe what the user is typing or reading. */
 let subview = false;
+/** A waiting sign-up was approved in the background: offer the next steps (the recovery
+ *  code of an encrypted account) when the panel is next open. */
+let approvedUnseen = false;
 const button = document.createElement("button");
 const panel = document.createElement("div");
 
@@ -82,6 +87,10 @@ export function initSync(h: AppHooks): void {
   button.id = "sync-button";
   button.addEventListener("click", () => {
     panel.hidden = !panel.hidden;
+    if (!panel.hidden && approvedUnseen) {
+      approvedUnseen = false;
+      return ready();
+    }
     render();
   });
   panel.id = "sync-panel";
@@ -106,7 +115,16 @@ export function initSync(h: AppHooks): void {
 }
 
 async function refresh(): Promise<void> {
+  const wasWaiting = status?.waiting;
   status = await invoke<Status>("sync_status");
+  if (wasWaiting && status.configured) {
+    approvedUnseen = true;
+    toast(`Your account ${status.user} was approved: syncing now`);
+    if (!panel.hidden && !subview) {
+      approvedUnseen = false;
+      return ready();
+    }
+  }
   if (!nearby) {
     nearby = await invoke<Nearby>("nearby_status").catch(() => null);
     tray = await invoke<boolean | null>("sync_background", { on: null }).catch(() => null);
@@ -162,7 +180,7 @@ function render(): void {
   const state = !s?.configured ? (paired ? "ok" : "off") : s.last_error ? "error" : s.syncing ? "busy" : "ok";
   button.className = `sync-${state}`;
   button.textContent = state === "off" ? "Sync" : state === "error" ? "Sync ⚠" : "Synced";
-  button.title = s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync");
+  button.title = s?.waiting ? "Waiting for your account to be approved" : (s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync"));
   if (panel.hidden || !s || subview) return;
   panel.replaceChildren(...nearbySection(), ...serverSection(s), ...trayOption());
 }
@@ -314,6 +332,7 @@ function confirmRemove(d: Device): void {
 /* ------------------------------------------------------------- server --- */
 
 function serverSection(s: Status): HTMLElement[] {
+  if (!s.configured && s.waiting) return waitingSection(s);
   if (!s.configured) {
     const connect = el("button", { type: "button", textContent: "Connect to a server" });
     connect.addEventListener("click", showConnect);
@@ -324,6 +343,7 @@ function serverSection(s: Status): HTMLElement[] {
     return [
       el("h3", { className: "sync-server", textContent: "Server" }),
       el("p", { className: "sync-hint", textContent: "Or sync from anywhere through a Mara server." }),
+      ...(s.last_error ? [el("p", { className: "sync-msg", textContent: s.last_error })] : []),
       el("div", { className: "sync-actions" }, connect, create, code),
     ];
   }
@@ -397,7 +417,8 @@ function showConnect(): void {
       back();
     } catch (err) {
       const acct = { url: url.value, user: user.value, password: pass.value, encrypt: encrypt.checked };
-      if (String(err) === PENDING) return showPending(acct);
+      // The app now remembers the request and checks it (plan 0024).
+      if (String(err) === PENDING) return void refresh().then(back);
       if (String(err) === UNVERIFIED) return showVerifyEmail(acct);
       msg.textContent = String(err);
       connect.disabled = false;
@@ -568,7 +589,10 @@ function showCreateForm(urlValue: string, mode: SignupMode): void {
 /** Show the next step after a sign-up step. */
 function signedUp(r: SignUpResult, acct: NewAccount): void {
   if (r.state === "verify") return showVerifyEmail(acct);
-  if (r.state === "pending") return showPending(acct);
+  if (r.state === "pending") {
+    status = r.status;
+    return back();
+  }
   status = r.status;
   ready();
 }
@@ -618,28 +642,33 @@ function showVerifyEmail(acct: NewAccount): void {
   panel.replaceChildren(el("h3", { textContent: "Check your email" }), form, el("div", { className: "sync-actions" }, backButton()));
 }
 
-function showPending(acct: NewAccount): void {
-  subview = true;
-  const msg = el("p", { className: "sync-msg" });
-  const check = el("button", { type: "button", textContent: "Check again" });
-  check.addEventListener("click", async () => {
+/** Not connected, a sign-up waiting for approval (plan 0024): saved by the app, which
+ *  checks it every minute while open and connects once it's approved. */
+function waitingSection(s: Status): HTMLElement[] {
+  const check = el("button", { type: "button", textContent: "Check now" });
+  check.addEventListener("click", () => {
     check.disabled = true;
-    msg.textContent = "Checking…";
-    try {
-      status = await invoke<Status>("sync_connect", { ...acct });
-      ready();
-    } catch (err) {
-      msg.textContent = String(err) === PENDING ? "Not approved yet." : String(err);
-      check.disabled = false;
-    }
+    check.textContent = "Checking…";
+    void invoke("sync_check_request");
   });
-  panel.replaceChildren(
-    el("h3", { textContent: "Waiting for approval" }),
-    el("p", { textContent: `Your account ${acct.user} is created and waits for the server's owner to approve it.` }),
-    el("p", { className: "sync-hint", textContent: "Check again later here, or once they tell you, use Connect to a server with your username and password." }),
-    el("div", { className: "sync-actions" }, check, backButton("Close")),
-    msg,
-  );
+  const cancel = el("button", { type: "button", textContent: "Cancel request" });
+  cancel.addEventListener("click", async () => {
+    status = await invoke<Status>("sync_cancel_request");
+    render();
+  });
+  let host = s.url;
+  try {
+    host = new URL(s.url).host;
+  } catch {
+    // shown as typed
+  }
+  return [
+    el("h3", { className: "sync-server", textContent: "Waiting for approval" }),
+    el("p", { textContent: `Your account ${s.user} on ${host} waits for the server's owner to approve it.` }),
+    el("p", { className: "sync-hint", textContent: "Mara checks every minute while it's open and starts syncing once it's approved." }),
+    ...(s.last_error ? [el("p", { className: "sync-msg", textContent: s.last_error })] : []),
+    el("div", { className: "sync-actions" }, check, cancel),
+  ];
 }
 
 function accountButtons(s: Status): HTMLButtonElement[] {
