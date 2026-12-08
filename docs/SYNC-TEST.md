@@ -80,6 +80,7 @@ Tick these off; note anything odd (what you did, what you expected, what happene
 
 ## 5. An account without a code (approval)
 
+Needs Mara Sync **v0.3.9 or newer** on the phone (`v0.3.8` has no **Create an account**).
 The admin page's **Who can create accounts** is *Anyone may ask; I approve each account* by default.
 
 1. On the phone: **Sync → Disconnect**, then **Create an account** → the server address →
@@ -136,7 +137,7 @@ it by hand.
    address, `test` and your password.
 
 - [ ] The phone syncs on mobile data; edits reach Windows (still on the home address).
-- [ ] On mobile data, **Create an account** with a new name: it waits; approve it on the
+- [ ] On mobile data (v0.3.9+), **Create an account** with a new name: it waits; approve it on the
       admin page; **Check again** connects.
 - [ ] Stop the server and start it again: internet access comes back on by itself.
 - [ ] **Turn off** on the admin page: the `https://` address stops answering.
