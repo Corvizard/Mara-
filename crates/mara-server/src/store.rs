@@ -847,7 +847,7 @@ impl Store {
     }
 
     /// All accounts together (counts every account not counted yet).
-    fn total_usage(&self) -> u64 {
+    pub fn total_usage(&self) -> u64 {
         let users: Vec<String> = fs::read_dir(self.dir.join("users"))
             .into_iter()
             .flatten()

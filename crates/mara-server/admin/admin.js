@@ -332,6 +332,28 @@ function portsSection(o) {
     out);
 }
 
+function dataSection(o) {
+  const out = el('p', { class: 'msg' });
+  const d = o.data_folder;
+  const path = el('input', { type: 'text', spellcheck: 'false', placeholder: 'full path of an empty or new folder', value: d.move_to || '' });
+  return el('section', {},
+    el('h2', {}, 'Data folder'),
+    el('p', {}, 'Notes, images, accounts and settings are in ', el('code', {}, d.path), ` (notes and images: ${size(d.stored)}).`),
+    d.move_error ? el('p', { class: 'msg err' }, `The last move failed, nothing was lost: ${d.move_error}`) : null,
+    d.move_to
+      ? el('p', { class: 'hint' }, 'Moves to ', el('code', {}, d.move_to), ' at the next start: restart the server. Its console shows the progress.')
+      : null,
+    el('label', {}, el('span', {}, 'Move to'), path),
+    el('div', { class: 'row' },
+      action('Move at next start', async () => {
+        await api('/api/data-folder', { path: path.value });
+      }, out, 'primary'),
+      d.move_to ? action('Cancel move', async () => { await api('/api/data-folder', { path: null }); }, out) : null),
+    el('p', { class: 'hint' },
+      'At the next start the server copies everything there, checks it, then deletes the old copy (it needs room for one copy while moving). The old folder keeps a pointer, so the launcher, services and commands that name it still work. If anything fails, it keeps the old folder.'),
+    out);
+}
+
 function passwordSection() {
   const out = el('p', { class: 'msg' });
   const old = el('input', { type: 'password', autocomplete: 'current-password' });
@@ -443,7 +465,7 @@ async function show() {
   if (!s.logged_in) return loginView();
   const [o, net] = await Promise.all([api('/api/overview'), api('/api/internet')]);
   document.getElementById('version').textContent = 'version ' + o.version;
-  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), portsSection(o), passwordSection());
+  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), portsSection(o), dataSection(o), passwordSection());
 }
 
 document.getElementById('logout').addEventListener('click', async () => {

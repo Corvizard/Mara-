@@ -305,12 +305,24 @@ The server is built to be safe on the open internet:
 
 ## Backups and what's on disk
 
+The server prints the folder in use as its first line, and the admin page shows it under
+**Data folder**.
+
+**Moving it** (another disk, more room): admin page → **Data folder** → type the full
+path of an empty or new folder → **Move at next start**, then restart the server. It
+copies everything there, checks it, and deletes the old copy (it needs room for one copy
+while moving; the console shows progress). The old folder keeps a file `moved-to.txt`
+naming the new place, so the Windows launcher, a service or `--data OLD` keep working
+unchanged. If anything fails, nothing is lost: it keeps using the old folder and the
+page says why. If the new place is on a drive that isn't connected at a later start, the
+server stops with a message instead of starting empty.
+
 Back up the whole data folder. Stop the server first, or accept that a copy taken
 mid-write may end in a partial record (the server cuts that off when it next reads it).
 
 ```
 secret                       random; for fake salts and code hashes
-config.json                  sign-up mode, limits (also per account), mail account, internet address, ports (owner-only)
+config.json                  sign-up mode, limits (also per account), mail account, internet address, ports, a waiting move (owner-only)
 invites.json                 open account codes (hashed) and their usernames
 admin.json                   admin password: salt and hash
 tls/                         certificates and Let's Encrypt account keys

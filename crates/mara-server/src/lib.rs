@@ -5,6 +5,7 @@ pub mod store;
 
 pub mod admin;
 pub mod config;
+pub mod datadir;
 pub mod email;
 pub mod internet;
 pub mod limits;

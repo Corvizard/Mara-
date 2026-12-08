@@ -70,6 +70,10 @@ pub struct Config {
     /// The ports `serve` listens on, unless a flag says otherwise. Changes apply at the next
     /// start.
     pub ports: Ports,
+    /// A move of the data folder to do at the next start (plan 0023), and why the last
+    /// one failed.
+    pub move_to: Option<String>,
+    pub move_error: Option<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -123,6 +127,8 @@ impl Default for Config {
             email_verification: false,
             smtp: None,
             ports: Ports::default(),
+            move_to: None,
+            move_error: None,
         }
     }
 }

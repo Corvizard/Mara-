@@ -459,3 +459,44 @@ fn internet_controls_are_absent_for_command_line_https() {
     );
     assert_eq!(p.post("/api/internet/start", Some(&s), "{}").code, 409);
 }
+
+#[test]
+fn data_folder_moves_are_checked_saved_and_cancelled() {
+    let p = page("move");
+    let s = p.set_up();
+    let body = |path: &str| serde_json::json!({ "path": path }).to_string();
+    let o = p.get("/api/overview", Some(&s)).body;
+    assert!(o.contains(r#""data_folder":{"path":"#), "{o}");
+    // Not relative, not inside the current folder, not a folder with things in it.
+    assert_eq!(
+        p.post("/api/data-folder", Some(&s), &body("relative")).code,
+        400
+    );
+    let inside = p.store.dir().join("sub");
+    assert_eq!(
+        p.post(
+            "/api/data-folder",
+            Some(&s),
+            &body(&inside.to_string_lossy())
+        )
+        .code,
+        400
+    );
+    let target = std::env::temp_dir().join(format!("mara-admin-move-to-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&target);
+    let r = p.post(
+        "/api/data-folder",
+        Some(&s),
+        &body(&target.to_string_lossy()),
+    );
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(
+        p.store.settings.get().move_to.is_some(),
+        "saved for the next start"
+    );
+    assert!(target.is_dir(), "checked by creating it");
+    let r = p.post("/api/data-folder", Some(&s), r#"{"path":null}"#);
+    assert_eq!(r.code, 200, "{}", r.body);
+    assert!(p.store.settings.get().move_to.is_none(), "cancelled");
+    let _ = std::fs::remove_dir_all(&target);
+}

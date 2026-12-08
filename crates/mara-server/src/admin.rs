@@ -239,6 +239,7 @@ pub fn router(admin: Arc<Admin>) -> Router {
         .route("/api/signup", post(set_signup))
         .route("/api/limits", post(set_limits))
         .route("/api/ports", post(set_ports))
+        .route("/api/data-folder", post(set_data_folder))
         .route("/api/accounts/{user}/approve", post(approve))
         .route("/api/accounts/{user}/remove", post(remove))
         .route("/api/accounts/{user}/password", post(reset_password))
@@ -506,6 +507,23 @@ struct Overview {
     /// Saved ports, and the ones in use now (they differ until a restart; None: unknown).
     ports: crate::config::Ports,
     ports_now: PortsNow,
+    data_folder: DataFolderView,
+}
+
+/// Where the data lives, and a move waiting for the next start (plan 0023).
+#[derive(Serialize)]
+struct DataFolderView {
+    path: String,
+    /// Notes and images of all accounts, in bytes.
+    stored: u64,
+    move_to: Option<String>,
+    move_error: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MoveReq {
+    /// None: cancel a waiting move.
+    path: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -563,7 +581,35 @@ async fn overview(State(a): St) -> Json<Overview> {
             admin: a.port,
             https: a.internet.as_ref().map(|i| i.port()),
         },
+        data_folder: DataFolderView {
+            path: a
+                .store
+                .dir()
+                .canonicalize()
+                .unwrap_or_else(|_| a.store.dir().to_path_buf())
+                .to_string_lossy()
+                .into_owned(),
+            stored: a.store.total_usage(),
+            move_to: c.move_to.clone(),
+            move_error: c.move_error.clone(),
+        },
     })
+}
+
+/// Ask for the data folder to move at the next start, after checking the target can take
+/// it (plan 0023); `path: null` cancels.
+async fn set_data_folder(State(a): St, Json(r): Json<MoveReq>) -> Response {
+    let to = match r.path {
+        None => None,
+        Some(p) => match crate::datadir::check_target(a.store.dir(), &p) {
+            Ok(to) => Some(to.to_string_lossy().into_owned()),
+            Err(e) => return say(StatusCode::BAD_REQUEST, &e),
+        },
+    };
+    saved(a.store.settings.update(|c| {
+        c.move_to = to;
+        c.move_error = None;
+    }))
 }
 
 /// Save the ports for the next start (a running listener can't move).

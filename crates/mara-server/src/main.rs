@@ -45,6 +45,44 @@ fn main() {
     }
 }
 
+/// Do the data-folder move the admin page asked for (plan 0023), before anything opens the
+/// folder. A failure keeps the old folder in use and is shown on the page.
+fn move_if_asked(data: &std::path::Path) {
+    let settings = mara_server::config::Settings::open(data);
+    let Some(to) = settings.get().move_to else {
+        return;
+    };
+    let to = std::path::PathBuf::from(to);
+    if data.canonicalize().ok() == to.canonicalize().ok() {
+        // Moved already (stopped before this was cleared).
+        let _ = settings.update(|c| c.move_to = None);
+        return;
+    }
+    eprintln!("mara-server: moving the data folder to {} …", to.display());
+    match mara_server::datadir::move_data(data, &to, |n| {
+        eprintln!("mara-server:   {n} files copied")
+    }) {
+        Ok(()) => {
+            let moved = mara_server::config::Settings::open(&to);
+            let _ = moved.update(|c| {
+                c.move_to = None;
+                c.move_error = None;
+            });
+            eprintln!("mara-server: moved. The old folder only points here now.");
+        }
+        Err(e) => {
+            eprintln!(
+                "mara-server: couldn't move the data folder: {e}. Still using {}",
+                data.display()
+            );
+            let _ = settings.update(|c| {
+                c.move_to = None;
+                c.move_error = Some(e);
+            });
+        }
+    }
+}
+
 /// First start in a console: ask which ports to use (Enter keeps the default). Each is
 /// tried at once, so a busy one is caught here rather than at start.
 fn ask_ports(mut p: mara_server::config::Ports) -> Result<mara_server::config::Ports, String> {
@@ -110,7 +148,14 @@ fn run() -> Result<(), String> {
             .cloned()
             .unwrap_or_else(|| default.to_owned())
     };
-    let data = opt("--data", "mara-data");
+    // The folder given, or where it was moved to (plan 0023).
+    let data = mara_server::datadir::resolve(std::path::Path::new(&opt("--data", "mara-data")))?;
+    if args.first().map(String::as_str) == Some("serve") {
+        move_if_asked(&data);
+    }
+    let data = mara_server::datadir::resolve(&data)?
+        .to_string_lossy()
+        .into_owned();
     // The admin page's listener: loopback only (its Host checks assume it, and nothing
     // else on the network should reach it). A busy port isn't fatal.
     let admin = |port: u16| -> Result<Option<mara_server::AdminPage>, String> {
