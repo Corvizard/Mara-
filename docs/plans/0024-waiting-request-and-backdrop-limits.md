@@ -105,15 +105,15 @@
 
 ## Steps
 
-- [ ] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
+- [x] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
   log in once the account is approved).
 - [ ] 2. `sync.rs` request file, worker check, commands, status; `panel.ts` waiting view;
   UI test (stand-in) for the view; real run: local server in request mode, sign up from
   `just run-sync`, restart the app, approve on the admin page, check that it syncs within
   about a minute without touching the app. Android emulator: the same, after an app
   restart.
-- [ ] 3. Backdrop: limits line; raised limit per the answer; UI tests; real webview.
-- [ ] 4. Export background: `export.ts`, popover, remembered choice; UI tests (corner
+- [x] 3. Backdrop: limits line; raised limit per the answer; UI tests; real webview.
+- [x] 4. Export background: `export.ts`, popover, remembered choice; UI tests (corner
   pixel: transparent alpha 0, colour = theme, backdrop = picture; Backdrop hidden without
   a canvas picture); real webview (`wk-eval`) for a page note and a free note.
 - [x] 5. Hue slider: reproduce (`just run` + wk-eval, Android CDP), fix, UI test.
@@ -141,3 +141,6 @@
 - 2026-12-07: step 6 (`b07b544`): `#zoom-group` (− / readout / field / +), `zoomTo`,
   `zoomPercent` (canvas.ts), `initZoomControls` (main.ts). Click no longer resets (Ctrl+0
   does). 6 UI checks.
+- 2026-12-07: step 4 (`a8eeb11`): `#export-panel` (Transparent/Colour/Backdrop, `mara.exportBackground`), `notePng(area, bg)` draws the note on nothing, then composes colour + `drawPicture` (backdrop.ts `canvasPicture`). UI tests check corner pixels.
+- 2026-12-07: step 3 (`cceedd6`): `app/src/pictures.ts` (IndexedDB `mara-pictures`), `Backdrop.picture` id + runtime object URL, `theme.ts` `loadPictures` (moves v0.3.9 data URLs in), 3840 px, limits line. Real WebKitGTK: a 3840 px WebP in IndexedDB survives an app restart.
+- 2026-12-07: step 1 (`15fd481`): `client::sign_up_keeping_keys`, `connect_with`; `explain_network` (TLS InvalidContentType → plain words). Test `tests/signup.rs` `a_waiting_sign_up_finishes_from_kept_keys`.
