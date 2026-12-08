@@ -397,3 +397,9 @@ Windows/macOS).
   `POST /api/accounts/{user}/storage {bytes|null}` (≥ 1 MB, known accounts only). Note and
   image counts stay global. Tests: store unit test, `tests/admin.rs`; page driven in
   headless Chromium.
+- 2026-12-07: review follow-ups (user: proceed). Open sign-up requires a total storage
+  limit (`config::OPEN_NEEDS_TOTAL`: admin API refuses open without one and dropping it
+  while open; CLI `signup open` refuses; the page asks for the total when choosing open,
+  and warns on servers already open without one). The email section is hidden on the
+  page unless verification is already on. Tests in `tests/admin.rs`; page in headless
+  Chromium.

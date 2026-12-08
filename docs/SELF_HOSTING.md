@@ -224,16 +224,17 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
   an unencrypted account (encrypted ones can't be reset: their users change it in the app,
   or use their recovery code); remove an account and everything it stored.
 - **Internet access:** see [above](#sync-from-outside-your-home).
-- **Who can create accounts** and **Email verification** are for people making accounts
-  without a code: in Mara Sync, **Sync → Create an account** → the server address, then a
-  username, password (and email address, when verification is on).
+- **Who can create accounts** is for people making accounts without a code: in Mara
+  Sync, **Sync → Create an account** → the server address, then a username and password.
   - Modes: *Anyone may ask; I approve each account* (default), *Only people I give a
-    code*, or *Anyone, at once*. A request shows under Accounts as waiting; once you approve it, the person
-    presses **Check again** in the app (or later connects with **Connect to a server**).
-  - Email verification makes new accounts confirm an address with a mailed 6-digit code.
-    The server sends it through a mail account you own (for Gmail, create an "app
-    password"; port 465). Save the account, send a test mail, then switch verification on.
-    *Not yet tried with a real mail account; prefer approval or codes for now.*
+    code*, or *Anyone, at once*. A request shows under Accounts as waiting; once you
+    approve it, the person presses **Check again** in the app (or later connects with
+    **Connect to a server**).
+  - *Anyone, at once* needs a total storage limit for all accounts together (the page
+    asks for one), so strangers can't fill the disk.
+  - Email verification (new accounts confirm an address with a mailed code) is paused: it
+    isn't on the page, as it hasn't been tried with a real mail account. Prefer approval
+    or codes.
 - **Limits:** number of accounts and waiting requests; storage, notes and images per
   account (default 2 GB, 10 000, 20 000); optionally a total for all accounts.
 
@@ -344,8 +345,8 @@ All commands take `--data DIR` (default: `./mara-data`) and work while the serve
 | `accounts`, `approve NAME`, `remove-user NAME` | List accounts; approve a request; delete an account and its data (or deny a request). |
 | `invite NAME` | A one-time code that creates the account NAME; its owner sets the password in Mara Sync. |
 | `invites`, `revoke-invite ID` | List and cancel open codes. |
-| `signup open\|request\|invite` | Who may create accounts without a code (`invite`: nobody). |
-| `mail HOST PORT USER FROM`, `test-email ADDRESS`, `verify-email on\|off` | Mail account (password from stdin), test mail, email verification. |
+| `signup open\|request\|invite` | Who may create accounts without a code (`invite`: nobody; `open` needs a total limit, set on the admin page). |
+| `mail HOST PORT USER FROM`, `test-email ADDRESS`, `verify-email on\|off` | Mail account (password from stdin), test mail, email verification (paused: untried with real mail). |
 
 ## Building from source
 

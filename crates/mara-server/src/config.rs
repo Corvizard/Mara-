@@ -133,6 +133,11 @@ impl Default for Config {
     }
 }
 
+/// Open sign-up lets strangers fill the disk (100 accounts × 2 GB by default): it needs a
+/// limit for all accounts together.
+pub const OPEN_NEEDS_TOTAL: &str =
+    "open sign-up needs a total storage limit for all accounts: set one under Limits first";
+
 impl Config {
     /// How much `user` may store: its own limit, or the server's.
     pub fn storage_for(&self, user: &str) -> u64 {

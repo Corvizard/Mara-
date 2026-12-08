@@ -225,11 +225,25 @@ function signupSection(o) {
     el('h2', {}, 'Who can create accounts'),
     el('div', { class: 'row' }, select,
       action('Save', async () => {
-        if (select.value === 'open' && !confirm('Anyone who finds this server can then create an account and store notes on it. Continue?')) return false;
+        if (select.value === 'open') {
+          if (!o.total_bytes) {
+            // Open sign-up needs a limit for all accounts together (the server insists).
+            const gb = prompt(`Anyone who finds this server can then create an account and store notes on it: up to ${o.max_accounts} accounts × ${size(o.quota_bytes)}. Set a total for all accounts together, in GB:`, '20');
+            if (gb === null) return false;
+            const total = Number(gb.replace(',', '.'));
+            if (!(total > 0)) throw new Error('enter a number of GB');
+            await api('/api/limits', {
+              max_accounts: o.max_accounts, max_pending: o.max_pending, quota_bytes: o.quota_bytes,
+              quota_notes: o.quota_notes, quota_images: o.quota_images, total_bytes: Math.round(total * 2 ** 30),
+            });
+          } else if (!confirm(`Anyone who finds this server can then create an account and store notes on it (${size(o.total_bytes)} for all accounts together). Continue?`)) {
+            return false;
+          }
+        }
         await api('/api/signup', { mode: select.value });
       }, out, 'primary')),
-    o.signup === 'open' && !o.email_verification
-      ? el('p', { class: 'hint' }, 'Tip: on a server reachable from the internet, require email verification below.')
+    o.signup === 'open' && !o.total_bytes
+      ? el('p', { class: 'msg err' }, 'Open sign-up without a total storage limit: strangers could fill the disk. Set one under Limits.')
       : null,
     out);
 }
@@ -465,7 +479,10 @@ async function show() {
   if (!s.logged_in) return loginView();
   const [o, net] = await Promise.all([api('/api/overview'), api('/api/internet')]);
   document.getElementById('version').textContent = 'version ' + o.version;
-  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), mailSection(o), limitsSection(o), portsSection(o), dataSection(o), passwordSection());
+  // Email verification is paused (untried with real mail, user 2026-12-07): its section
+  // shows only where it's already on, so it can be turned off.
+  const mail = o.email_verification ? [mailSection(o)] : [];
+  main.replaceChildren(accountsSection(o, net), internetSection(net), signupSection(o), ...mail, limitsSection(o), portsSection(o), dataSection(o), passwordSection());
 }
 
 document.getElementById('logout').addEventListener('click', async () => {

@@ -267,6 +267,20 @@ fn manages_accounts_and_settings_without_leaking_secrets() {
     let s = p.set_up();
     let ok = |r: Reply| assert_eq!(r.code, 200, "{}", r.body);
     ok(p.post("/api/signup", Some(&s), r#"{"mode":"invite"}"#));
+    // Open sign-up only with a total storage limit, which then can't be dropped.
+    assert_eq!(
+        p.post("/api/signup", Some(&s), r#"{"mode":"open"}"#).code,
+        400
+    );
+    let limits = |total: &str| {
+        format!(
+            r#"{{"max_accounts":100,"max_pending":20,"quota_bytes":2147483648,"quota_notes":10000,"quota_images":20000,"total_bytes":{total}}}"#
+        )
+    };
+    ok(p.post("/api/limits", Some(&s), &limits("21474836480")));
+    ok(p.post("/api/signup", Some(&s), r#"{"mode":"open"}"#));
+    assert_eq!(p.post("/api/limits", Some(&s), &limits("null")).code, 400);
+    ok(p.post("/api/signup", Some(&s), r#"{"mode":"invite"}"#));
     assert_eq!(
         p.store.settings.get().signup,
         mara_server::config::Signup::Invite

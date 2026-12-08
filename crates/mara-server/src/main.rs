@@ -297,6 +297,14 @@ fn run() -> Result<(), String> {
                 }
                 "signup" => {
                     let mode: mara_server::config::Signup = arg()?.parse()?;
+                    if mode == mara_server::config::Signup::Open
+                        && store.settings.get().total_bytes.is_none()
+                    {
+                        return Err(format!(
+                            "{} (admin page)",
+                            mara_server::config::OPEN_NEEDS_TOTAL
+                        ));
+                    }
                     store.settings.update(|c| c.signup = mode)?;
                     println!("sign-up is now {}", arg()?);
                 }

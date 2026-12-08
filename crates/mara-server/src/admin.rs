@@ -633,6 +633,9 @@ struct SignupReq {
 }
 
 async fn set_signup(State(a): St, Json(req): Json<SignupReq>) -> Response {
+    if req.mode == crate::config::Signup::Open && a.store.settings.get().total_bytes.is_none() {
+        return say(StatusCode::BAD_REQUEST, crate::config::OPEN_NEEDS_TOTAL);
+    }
     saved(a.store.settings.update(|c| c.signup = req.mode))
 }
 
@@ -652,6 +655,9 @@ async fn set_limits(State(a): St, Json(r): Json<LimitsReq>) -> Response {
             StatusCode::BAD_REQUEST,
             "those limits leave no room for anyone",
         );
+    }
+    if r.total_bytes.is_none() && a.store.settings.get().signup == crate::config::Signup::Open {
+        return say(StatusCode::BAD_REQUEST, crate::config::OPEN_NEEDS_TOTAL);
     }
     saved(a.store.settings.update(|c| {
         c.max_accounts = r.max_accounts;
