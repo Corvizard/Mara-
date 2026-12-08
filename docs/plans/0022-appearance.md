@@ -98,3 +98,9 @@ theme swatch, emblem from a file.
   Checked: 24 appearance UI tests; real WebKitGTK webview (stars continuous across
   sidebar, top bar and toolbar; adjust mode); Android emulator (sidebar + toolbar, real
   pinch via CDP touch tripled the size).
+- 2026-12-07: user: keep the shared backdrop but allow other pictures per area ("all areas
+  one image, two sharing one, each its own"). Now up to four pictures (thumbnails, "+ Add"),
+  each with its own parts, fit, opacity and placement; one picture per part (ticking a part
+  moves it). Settings per part element instead of `<html>`; the single-picture form loads
+  as picture 1. Checked: UI tests (second picture, part moves, remove frees parts);
+  desktop webview (stars on sidebar + toolbar, a gradient on the top bar).

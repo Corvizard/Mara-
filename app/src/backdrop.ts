@@ -1,7 +1,8 @@
-// Backdrop (plan 0022): one picture laid over the window, seen through the parts the user
-// ticks (sidebar, top bar, canvas, toolbar). Each ticked part draws it in its own ::before
-// layer, shifted by the part's place in the window, so the parts look like windows into one
-// picture. (Not `background-attachment: fixed`: Android WebViews don't do it reliably.)
+// Backdrops (plan 0022): up to four pictures, each laid over the window and seen through
+// the parts the user ticks for it (sidebar, top bar, canvas, toolbar; one picture per part).
+// Each part draws its picture in its own ::before layer, shifted by the part's place in the
+// window, so parts sharing a picture look like windows into one image. (Not
+// `background-attachment: fixed`: Android WebViews don't do it reliably.)
 import { $ } from "./dom";
 
 export type Part = "sidebar" | "header" | "canvas" | "tools";
@@ -34,64 +35,68 @@ export const FITS: [Fit, string][] = [
 const element = (p: Part): HTMLElement =>
   p === "header" ? document.querySelector("#main > header")! : $(p === "canvas" ? "surface" : p);
 
-let shown: Backdrop | null = null;
-let natural = { w: 0, h: 0 };
-let loaded = "";
+const VARS = ["img", "w", "h", "x", "y", "repeat", "opacity"];
+let shown: Backdrop[] = [];
+/** The picture being adjusted by hand: drawn over the whole window. */
+let adjusting: Backdrop | null = null;
+const natural = new Map<string, { w: number; h: number }>();
 const observer = new ResizeObserver(() => place());
 addEventListener("resize", () => place());
 
-/** Size and place the picture for the current window, and each part's offset. */
-function place(): void {
-  if (!shown || !natural.w) return;
-  const root = document.documentElement.style;
+/** Draw picture `b` in `el`'s layer: its rectangle in the window, shifted by `el`'s place. */
+function paint(el: HTMLElement, b: Backdrop): void {
+  const size = natural.get(b.image);
+  const st = el.style;
+  st.setProperty("--bd-img", `url("${b.image}")`);
+  st.setProperty("--bd-repeat", b.fit === "tile" ? "repeat" : "no-repeat");
+  st.setProperty("--bd-opacity", String(b.opacity));
+  if (!size) return;
   const [W, H] = [innerWidth, innerHeight];
-  const fit = shown.fit === "cover" ? Math.max(W / natural.w, H / natural.h) : shown.fit === "contain" ? Math.min(W / natural.w, H / natural.h) : 1;
-  const k = fit * shown.scale;
-  const [w, h] = [natural.w * k, natural.h * k];
-  root.setProperty("--bd-w", `${w}px`);
-  root.setProperty("--bd-h", `${h}px`);
-  root.setProperty("--bd-x", `${W / 2 + shown.x * W - w / 2}px`);
-  root.setProperty("--bd-y", `${H / 2 + shown.y * H - h / 2}px`);
-  for (const [p] of PARTS) {
-    const el = element(p);
-    if (!el.hasAttribute("data-backdrop")) continue;
-    const r = el.getBoundingClientRect();
-    el.style.setProperty("--left", `${r.left}px`);
-    el.style.setProperty("--top", `${r.top}px`);
-  }
+  const fit = b.fit === "cover" ? Math.max(W / size.w, H / size.h) : b.fit === "contain" ? Math.min(W / size.w, H / size.h) : 1;
+  const [w, h] = [size.w * fit * b.scale, size.h * fit * b.scale];
+  const r = el.getBoundingClientRect();
+  st.setProperty("--bd-w", `${w}px`);
+  st.setProperty("--bd-h", `${h}px`);
+  st.setProperty("--bd-x", `${W / 2 + b.x * W - w / 2 - r.left}px`);
+  st.setProperty("--bd-y", `${H / 2 + b.y * H - h / 2 - r.top}px`);
 }
 
-/** Show `b` (or no backdrop). Cheap when only opacity, parts or placement changed. */
-export function applyBackdrop(b: Backdrop | null): void {
-  shown = b;
-  const root = document.documentElement.style;
+/** Size and place every shown picture for the current window. */
+function place(): void {
+  for (const [p] of PARTS) {
+    const b = shown.find((s) => s.parts.includes(p));
+    if (b) paint(element(p), b);
+  }
+  if (adjusting) paint($("backdrop-adjust"), adjusting);
+}
+
+/** Show the pictures, each on its parts (a part shows at most one: the first that names it).
+ *  Cheap when only opacity, parts or placement changed. */
+export function applyBackdrops(list: Backdrop[]): void {
+  shown = list;
   for (const [p] of PARTS) {
     const el = element(p);
-    const on = !!b?.parts.includes(p);
+    const on = list.some((b) => b.parts.includes(p));
     el.toggleAttribute("data-backdrop", on);
     if (on) observer.observe(el);
-    else observer.unobserve(el);
+    else {
+      observer.unobserve(el);
+      for (const v of VARS) el.style.removeProperty(`--bd-${v}`);
+    }
   }
-  if (!b) {
-    for (const v of ["img", "w", "h", "x", "y", "repeat", "opacity"]) root.removeProperty(`--bd-${v}`);
-    loaded = "";
-    return;
+  for (const b of list) {
+    if (natural.has(b.image)) continue;
+    const img = new Image();
+    img.src = b.image;
+    void img.decode().then(
+      () => {
+        natural.set(b.image, { w: img.naturalWidth, h: img.naturalHeight });
+        place();
+      },
+      () => {},
+    );
   }
-  root.setProperty("--bd-repeat", b.fit === "tile" ? "repeat" : "no-repeat");
-  root.setProperty("--bd-opacity", String(b.opacity));
-  if (loaded === b.image) return place();
-  loaded = b.image;
-  root.setProperty("--bd-img", `url("${b.image}")`);
-  const img = new Image();
-  img.src = b.image;
-  void img.decode().then(
-    () => {
-      if (loaded !== b.image) return;
-      natural = { w: img.naturalWidth, h: img.naturalHeight };
-      place();
-    },
-    () => {},
-  );
+  place();
 }
 
 /** Move and resize the picture by hand over the whole window; `done` when finished. */
@@ -100,6 +105,7 @@ export function adjustBackdrop(b: Backdrop, done: () => void): void {
   const pointers = new Map<number, { x: number; y: number }>();
   const clampScale = (s: number): number => Math.min(10, Math.max(0.1, s));
   overlay.hidden = false;
+  adjusting = b;
   place();
 
   const down = (e: PointerEvent): void => {
@@ -149,6 +155,7 @@ export function adjustBackdrop(b: Backdrop, done: () => void): void {
   const doneButton = $("backdrop-done");
   const finish = (): void => {
     overlay.hidden = true;
+    adjusting = null;
     overlay.removeEventListener("pointerdown", down);
     overlay.removeEventListener("pointermove", move);
     overlay.removeEventListener("pointerup", up);

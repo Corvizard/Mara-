@@ -137,9 +137,9 @@ body.no-sidebar #sidebar {
   display: none;
 }
 
-/* Backdrop (plan 0022): one picture seen through each ticked part. backdrop.ts sets the
-   picture's size and place in the window (--bd-*) and each part's own offset (--left,
-   --top); the layer sits above the part's background and below its content. */
+/* Backdrops (plan 0022): backdrop.ts sets each ticked part's picture, its size and its
+   place relative to the part (--bd-*); the layer sits above the part's background and
+   below its content. */
 [data-backdrop] {
   isolation: isolate;
 }
@@ -158,7 +158,7 @@ header[data-backdrop] {
   background-image: var(--bd-img, none);
   background-repeat: var(--bd-repeat, no-repeat);
   background-size: var(--bd-w, 0) var(--bd-h, 0);
-  background-position: calc(var(--bd-x, 0px) - var(--left, 0px)) calc(var(--bd-y, 0px) - var(--top, 0px));
+  background-position: var(--bd-x, 0) var(--bd-y, 0);
   opacity: var(--bd-opacity, 0);
 }
 
@@ -1347,6 +1347,19 @@ header {
 
 #appearance-panel details[open] summary {
   margin-bottom: 6px;
+}
+
+#appearance-panel .backdrop-thumb {
+  width: 44px;
+  height: 32px;
+  padding: 0;
+  background-size: cover;
+  background-position: center;
+}
+
+#appearance-panel .backdrop-thumb[aria-pressed="true"] {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 #backdrop-controls {

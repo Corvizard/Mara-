@@ -95,10 +95,7 @@
         </details>
         <details>
           <summary>Backdrop</summary>
-          <div class="row">
-            <button id="backdrop-choose" type="button">Choose image…</button>
-            <button id="backdrop-remove" type="button" hidden>Remove</button>
-          </div>
+          <div id="backdrop-list" class="row wrap"></div>
           <div id="backdrop-controls" hidden>
             <span class="label">Show on</span>
             <div id="backdrop-parts" class="row wrap"></div>
@@ -106,6 +103,10 @@
             <div id="backdrop-fit" class="row"></div>
             <label class="label">Opacity <input id="backdrop-opacity" type="range" min="0.05" max="1" step="0.05" /></label>
             <button id="backdrop-adjust-button" type="button">Adjust position…</button>
+            <div class="row">
+              <button id="backdrop-change" type="button">Change image…</button>
+              <button id="backdrop-remove" type="button">Remove</button>
+            </div>
           </div>
           <input id="backdrop-input" type="file" accept="image/png,image/jpeg,image/gif,image/webp,image/avif" hidden />
         </details>

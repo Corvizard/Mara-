@@ -1643,6 +1643,7 @@ await settle();
   // Appearance (plan 0022): presets, one colour, the backdrop; kept over a reload.
   {
     const cssVar = (n) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), n);
+    const sideVar = (n) => page.evaluate((n) => getComputedStyle(document.getElementById("sidebar")).getPropertyValue(n).trim(), n);
     const bg0 = await cssVar("--bg");
     await page.click("#more-button");
     await page.click("#appearance-button");
@@ -1673,32 +1674,55 @@ await settle();
     await page.click("#backdrop-parts button:has-text('Toolbar')");
     check("appearance: ticking Toolbar shows it there", (await page.$("#tools[data-backdrop]")) !== null);
     await page.fill("#backdrop-opacity", "0.6");
-    check("appearance: opacity sets the layer's opacity", (await cssVar("--bd-opacity")) === "0.6");
+    check("appearance: opacity sets the layer's opacity", (await sideVar("--bd-opacity")) === "0.6");
     await page.click("#backdrop-fit button:has-text('Tile')");
-    check("appearance: Tile repeats the picture", (await cssVar("--bd-repeat")) === "repeat");
+    check("appearance: Tile repeats the picture", (await sideVar("--bd-repeat")) === "repeat");
     await page.click("#backdrop-fit button:has-text('Fill')");
+    // A second picture: it starts on the first part no picture shows (the top bar), and
+    // ticking Toolbar for it takes the toolbar from picture 1.
+    await page.evaluate(async () => {
+      const c = document.createElement("canvas");
+      c.width = c.height = 40;
+      const g = c.getContext("2d");
+      g.fillStyle = "#c03";
+      g.fillRect(0, 0, 40, 40);
+      const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+      const dt = new DataTransfer();
+      dt.items.add(new File([blob], "red.png", { type: "image/png" }));
+      const input = document.getElementById("backdrop-input");
+      input.files = dt.files;
+      input.dispatchEvent(new Event("change"));
+    });
+    await page.waitForFunction(() => document.querySelectorAll(".backdrop-thumb").length === 2);
+    check("appearance: a second picture starts on a free part", (await page.$("#main > header[data-backdrop]")) !== null && (await before("#main > header")) !== (await before("#sidebar")));
+    check("appearance: …and is the one being edited", (await page.getAttribute(".backdrop-thumb >> nth=1", "aria-pressed")) === "true");
+    await page.click("#backdrop-parts button:has-text('Toolbar')");
+    check("appearance: ticking a part takes it from the other picture", (await before("#tools")) === (await before("#main > header")) && (await before("#sidebar")) !== (await before("#tools")));
+    await page.click("#backdrop-remove");
+    check("appearance: removing a picture frees its parts", (await page.$$eval(".backdrop-thumb", (t) => t.length)) === 1 && !(await page.$("#main > header[data-backdrop]")) && !(await page.$("#tools[data-backdrop]")));
+    await page.click("#backdrop-parts button:has-text('Toolbar')");
     // Adjust by hand: a drag moves it, the wheel resizes it, Escape finishes.
     await page.click("#backdrop-adjust-button");
     check("appearance: Adjust shows the picture over the window", await page.isVisible("#backdrop-adjust"));
-    const [x0, w0] = [parseFloat(await cssVar("--bd-x")), parseFloat(await cssVar("--bd-w"))];
+    const [x0, w0] = [parseFloat(await sideVar("--bd-x")), parseFloat(await sideVar("--bd-w"))];
     await page.mouse.move(500, 400);
     await page.mouse.down();
     await page.mouse.move(560, 420, { steps: 3 });
     await page.mouse.up();
-    check("appearance: dragging moves the picture", Math.abs(parseFloat(await cssVar("--bd-x")) - x0 - 60) < 1, `${x0} → ${await cssVar("--bd-x")}`);
+    check("appearance: dragging moves the picture", Math.abs(parseFloat(await sideVar("--bd-x")) - x0 - 60) < 1, `${x0} → ${await sideVar("--bd-x")}`);
     await page.mouse.wheel(0, -200);
-    check("appearance: the wheel makes it bigger", parseFloat(await cssVar("--bd-w")) > w0, `${w0} → ${await cssVar("--bd-w")}`);
+    check("appearance: the wheel makes it bigger", parseFloat(await sideVar("--bd-w")) > w0, `${w0} → ${await sideVar("--bd-w")}`);
     await page.keyboard.press("Escape");
     check("appearance: Escape finishes adjusting", !(await page.isVisible("#backdrop-adjust")));
-    const x1 = parseFloat(await cssVar("--bd-x"));
+    const x1 = parseFloat(await sideVar("--bd-x"));
     await page.reload();
     await page.waitForSelector("#notes li");
     // The picture is placed once it has decoded, just after start.
-    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--bd-w").trim() !== "");
+    await page.waitForFunction(() => getComputedStyle(document.getElementById("sidebar")).getPropertyValue("--bd-w").trim() !== "");
     check(
       "appearance: theme and backdrop survive a reload",
-      (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.$("#tools[data-backdrop]")) !== null && Math.abs(parseFloat(await cssVar("--bd-x")) - x1) < 1,
-      `${await cssVar("--accent")} ${await cssVar("--bg")} ${x1} → ${await cssVar("--bd-x")}`,
+      (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.$("#tools[data-backdrop]")) !== null && Math.abs(parseFloat(await sideVar("--bd-x")) - x1) < 1,
+      `${await cssVar("--accent")} ${await cssVar("--bg")} ${x1} → ${await sideVar("--bd-x")}`,
     );
     await page.click("#more-button");
     await page.click("#appearance-button");

@@ -1,7 +1,7 @@
-// Appearance (plan 0022): a colour theme and an optional backdrop picture, per device. A
+// Appearance (plan 0022): a colour theme and optional backdrop pictures, per device. A
 // theme is a base (system, light or dark sets in styles.css) plus any of the six interface
 // colours overridden as inline custom properties on <html>. Note content isn't themed.
-import { adjustBackdrop, applyBackdrop, type Backdrop, FITS, PARTS } from "./backdrop";
+import { adjustBackdrop, applyBackdrops, type Backdrop, FITS, PARTS } from "./backdrop";
 import { openColorPanel } from "./colorpanel";
 import { $, dismissable, toast } from "./dom";
 
@@ -20,8 +20,11 @@ type Base = "system" | "light" | "dark";
 interface Theme {
   base: Base;
   colors: Partial<Record<ColorName, string>>;
-  backdrop: Backdrop | null;
+  /** Each part named by at most one picture (`load` keeps the first). */
+  backdrops: Backdrop[];
 }
+
+const MAX_PICTURES = PARTS.length;
 
 const PRESETS: { name: string; base: Base; colors: Theme["colors"] }[] = [
   { name: "System", base: "system", colors: {} },
@@ -64,7 +67,7 @@ function loadBackdrop(v: Partial<Backdrop> | null | undefined): Backdrop | null 
 }
 
 function load(): Theme {
-  const t: Theme = { base: "system", colors: {}, backdrop: null };
+  const t: Theme = { base: "system", colors: {}, backdrops: [] };
   try {
     const v = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Theme>;
     if (v.base === "light" || v.base === "dark") t.base = v.base;
@@ -72,7 +75,17 @@ function load(): Theme {
       const c = v.colors?.[name];
       if (typeof c === "string" && HEX.test(c)) t.colors[name] = c;
     }
-    t.backdrop = loadBackdrop(v.backdrop);
+    // `backdrop` (one picture) was the first form, on 2026-12-07 builds only.
+    const old = v as { backdrop?: Partial<Backdrop> };
+    const list = Array.isArray(v.backdrops) ? v.backdrops : old.backdrop ? [old.backdrop] : [];
+    const used = new Set<string>();
+    for (const raw of list.slice(0, MAX_PICTURES)) {
+      const b = loadBackdrop(raw);
+      if (!b) continue;
+      b.parts = b.parts.filter((p) => !used.has(p));
+      b.parts.forEach((p) => used.add(p));
+      t.backdrops.push(b);
+    }
   } catch {
     // A damaged entry falls back to the default look.
   }
@@ -100,7 +113,7 @@ export function applyTheme(): void {
     if (c) root.style.setProperty(`--${name}`, c);
     else root.style.removeProperty(`--${name}`);
   }
-  applyBackdrop(theme.backdrop);
+  applyBackdrops(theme.backdrops);
 }
 
 /** The colour in use now, as `#rrggbb` (the base's, unless overridden). */
@@ -137,8 +150,13 @@ export function initAppearance(): void {
   const presets = $("theme-presets");
   const rows = $("theme-colors");
   const input = $<HTMLInputElement>("backdrop-input");
-  const remove = $<HTMLButtonElement>("backdrop-remove");
+  const list = $("backdrop-list");
   const controls = $("backdrop-controls");
+  /** The picture being edited (index into theme.backdrops), and whether the file input
+   *  replaces it instead of adding one. */
+  let sel = 0;
+  let replacing = false;
+  const picked = (): Backdrop | undefined => theme.backdrops[sel];
   const partsRow = $("backdrop-parts");
   const fitRow = $("backdrop-fit");
   const opacity = $<HTMLInputElement>("backdrop-opacity");
@@ -199,15 +217,49 @@ export function initAppearance(): void {
         return row;
       }),
     );
-    const bd = theme.backdrop;
-    remove.hidden = controls.hidden = !bd;
+    sel = Math.min(sel, Math.max(0, theme.backdrops.length - 1));
+    const thumbs = theme.backdrops.map((b, i) => {
+      const t = document.createElement("button");
+      t.type = "button";
+      t.className = "backdrop-thumb";
+      t.style.backgroundImage = `url("${b.image}")`;
+      t.title = `Picture ${i + 1}`;
+      t.setAttribute("aria-label", `Picture ${i + 1}`);
+      t.setAttribute("aria-pressed", String(i === sel));
+      t.addEventListener("click", () => {
+        sel = i;
+        render();
+      });
+      return t;
+    });
+    const add = document.createElement("button");
+    add.type = "button";
+    add.id = "backdrop-add";
+    add.textContent = theme.backdrops.length ? "+ Add" : "Choose image…";
+    add.hidden = theme.backdrops.length >= MAX_PICTURES;
+    add.addEventListener("click", () => {
+      replacing = false;
+      input.click();
+    });
+    list.replaceChildren(...thumbs, add);
+    const bd = picked();
+    controls.hidden = !bd;
     if (!bd) return;
     partsRow.replaceChildren(
       ...chips(PARTS, (p) => bd.parts.includes(p), (p) => {
-        bd.parts = bd.parts.includes(p) ? bd.parts.filter((q) => q !== p) : [...bd.parts, p];
+        if (bd.parts.includes(p)) bd.parts = bd.parts.filter((q) => q !== p);
+        else {
+          // One picture per part: ticking it here takes it from the picture that had it.
+          for (const other of theme.backdrops) other.parts = other.parts.filter((q) => q !== p);
+          bd.parts.push(p);
+        }
         update();
       }),
     );
+    PARTS.forEach(([p], i) => {
+      const owner = theme.backdrops.findIndex((o) => o !== bd && o.parts.includes(p));
+      if (owner >= 0) partsRow.children[i].setAttribute("title", `Shows picture ${owner + 1}; tick to show this one instead`);
+    });
     fitRow.replaceChildren(
       ...chips(FITS, (f) => bd.fit === f, (f) => {
         bd.fit = f;
@@ -227,18 +279,25 @@ export function initAppearance(): void {
     panel.hidden = !panel.hidden;
     if (!panel.hidden) render();
   });
-  $("backdrop-choose").addEventListener("click", () => input.click());
   input.addEventListener("change", async () => {
     const file = input.files?.[0];
     input.value = "";
     if (!file) return;
     try {
-      const before = theme.backdrop;
+      const before = theme.backdrops.map((b) => ({ ...b, parts: [...b.parts] }));
       const image = await imageFrom(file);
-      // A new picture keeps the earlier settings; the first one starts on the sidebar.
-      theme.backdrop = before ? { ...before, image } : { image, parts: ["sidebar"], fit: "cover", opacity: 0.35, x: 0, y: 0, scale: 1 };
+      const bd = picked();
+      if (replacing && bd) {
+        bd.image = image; // the new picture keeps this one's settings
+      } else {
+        // A new picture starts on the first part no other picture shows (the first one on
+        // the sidebar), or on none.
+        const free = PARTS.map(([p]) => p).find((p) => !theme.backdrops.some((b) => b.parts.includes(p)));
+        theme.backdrops.push({ image, parts: free ? [free] : [], fit: "cover", opacity: 0.35, x: 0, y: 0, scale: 1 });
+        sel = theme.backdrops.length - 1;
+      }
       if (!save()) {
-        theme.backdrop = before;
+        theme.backdrops = before;
         toast("That image is too large to keep");
         return;
       }
@@ -248,20 +307,26 @@ export function initAppearance(): void {
       toast("Couldn't open that image");
     }
   });
-  remove.addEventListener("click", () => {
-    theme.backdrop = null;
+  $("backdrop-change").addEventListener("click", () => {
+    replacing = true;
+    input.click();
+  });
+  $("backdrop-remove").addEventListener("click", () => {
+    theme.backdrops.splice(sel, 1);
     update();
   });
   opacity.addEventListener("input", () => {
-    if (!theme.backdrop) return;
-    theme.backdrop.opacity = Number(opacity.value);
-    applyBackdrop(theme.backdrop);
+    const bd = picked();
+    if (!bd) return;
+    bd.opacity = Number(opacity.value);
+    applyBackdrops(theme.backdrops);
   });
   opacity.addEventListener("change", () => save());
   $("backdrop-adjust-button").addEventListener("click", () => {
-    if (!theme.backdrop) return;
+    const bd = picked();
+    if (!bd) return;
     panel.hidden = true;
-    adjustBackdrop(theme.backdrop, () => save());
+    adjustBackdrop(bd, () => save());
   });
   // The colour popover opens from here: pressing in it keeps this panel open.
   dismissable(panel, "#appearance-panel, #appearance-button, #color-panel", () => (panel.hidden = true));
