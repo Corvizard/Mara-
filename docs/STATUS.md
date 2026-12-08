@@ -54,6 +54,15 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
 
+### 2026-12-08 (plans 0024 and 0025 built): Claude Code / claude-opus-5-5
+
+- Done: plan 0024 (hue on grey colours `ffd8e78`, zoom field and −/+ `b07b544`, export background `a8eeb11`, backdrop pictures in IndexedDB at 3840 px `cceedd6`, waiting sign-up remembered and auto-connected `15fd481` `4500498`, plain words for filtered-network TLS errors) and plan 0025 (same look on all devices, hidden note `appearance`, ADR 0025; `b1aa3b8` `ab17a26`). APK "problem parsing the package": the release file is valid (installs on the emulator over v0.3.8 and fresh); likely a damaged download via Discord.
+- Unfinished: no Android run of the new features; not released (v0.3.10 needs `just version 0.3.10`, tag and push, which require asking).
+- Next: ask the user about releasing v0.3.10; then an Android check (emulator: waiting request after an app restart, appearance sync with the desktop).
+- Pointers: `docs/plans/0024-waiting-request-and-backdrop-limits.md` and `docs/plans/0025-sync-appearance.md` (Log); `app/src-tauri/src/appearance.rs`; `app/src/sync/appearance.ts`; `app/src-tauri/src/sync.rs` `check_request`.
+- KB: added `tauri-2-apps.md` "Two instances of one Tauri app share webview storage" (AI_BASE 6604dc8); used none.
+- Gotchas: `pkill -f` with a pattern that's also in the shell's own command line kills that shell (exit 144): run it as its own command. Stand-in UI tests don't cover the sync UI.
+
 ### 2026-12-07 (data folder move, review follow-ups, v0.3.9, next plans): Claude Code / claude-opus-5-5
 
 - Done: plan 0023 (move the data folder from the admin page, `crates/mara-server/src/datadir.rs`); open sign-up needs a total storage limit; email section hidden; `v0.3.9` tagged and pushed, draft release with 11 CI files + 2 local APKs; Android version fix `ad0d19b` (APKs said 0.1.0: `tauri.conf.json` now reads `package.json`).
