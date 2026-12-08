@@ -38,7 +38,8 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
-- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: steps 1–8 done (the user tested over the internet on 2026-12-06/07). Proposed next: invitation links (asked the user).
+- **Next build: plans 0024 and 0025 (drafts, awaiting approval).** `docs/plans/0024-waiting-request-and-backdrop-limits.md` (remember a waiting account request and check it automatically; backdrop limits shown/raised; PNG export background: transparent/colour/backdrop) and `docs/plans/0025-sync-appearance.md` (look synced via a hidden settings note, toggle per device). Open questions are at the end of each plan.
+- **Plan 0021** steps 1–8 done; invitation links dropped by the user.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
@@ -52,6 +53,15 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-07 (data folder move, review follow-ups, v0.3.9, next plans): Claude Code / claude-opus-5-5
+
+- Done: plan 0023 (move the data folder from the admin page, `crates/mara-server/src/datadir.rs`); open sign-up needs a total storage limit; email section hidden; `v0.3.9` tagged and pushed, draft release with 11 CI files + 2 local APKs; Android version fix `ad0d19b` (APKs said 0.1.0: `tauri.conf.json` now reads `package.json`).
+- Unfinished: plans 0024 and 0025 drafted, awaiting the user's approval and answers.
+- Next: on approval, plan 0024 step 1 (`crates/mara-sync/src/client.rs` `connect` split).
+- Pointers: plans 0024/0025 "Approach"; `app/src/export.ts` `notePng`; `app/src-tauri/src/sync.rs` `run` (worker loop, 15 s).
+- KB: nothing transferable.
+- Gotchas: export never draws the backdrop picture (checked by pixel 2026-12-07), only the theme colour. The v0.3.9 APKs still report 0.1.0 (built before the fix).
 
 ### 2026-12-07 (review fix, Appearance; plan 0022): Claude Code / claude-opus-5-5
 
