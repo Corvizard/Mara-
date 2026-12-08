@@ -155,7 +155,7 @@ this list, recorded in the Log.
   but unchecked: email work paused, see Log 2026-12-07.)
 - [x] 7. Docs: `SELF_HOSTING.md` rewritten around the admin page (plus "Other ways to reach
   your server"), `SYNC-TEST.md` internet part, ADR 0023, ARCHITECTURE, STATUS; `just check`.
-- [ ] 8. Real test with the user: port 443 forwarded by hand on this router, certificate for
+- [x] 8. Real test with the user: port 443 forwarded by hand on this router, certificate for
   the public address, phone on mobile data signs up (request mode), admin approves, sync.
 
 Later (own plan): run the server from inside Mara Sync (host without a separate program,
@@ -388,3 +388,6 @@ Windows/macOS).
   (mode labels as on the page, "Create an account" pointer, email marked untried); ADR 0024
   (the plan's decisions); ARCHITECTURE (server row + data-flow bullet). Next: step 8 with
   the user (`SYNC-TEST.md` section 7).
+- 2026-12-07: user: tested the server over the internet the night before (phone on mobile
+  data, https): works. Step 8 done. The code-less sign-up modes (step 6) were the
+  user's "fix the other two invitation modes".

@@ -37,7 +37,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.8`** (draft release, all platforms + APKs): account codes, device addresses, ports, Mara Sync desktop sync UI, AppImage media fix. Fix what they report first. Flow and its rules: `docs/decisions/0023-account-codes.md`; guide `docs/SELF_HOSTING.md` "4. Add your account".
-- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: steps 1–7 done. Next: step 8, the real internet test with the user, scripted in `docs/SYNC-TEST.md` section 7 (port 443 forwarded by hand → 8443).
+- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: steps 1–8 done (the user tested over the internet on 2026-12-06/07). Proposed next: invitation links (asked the user).
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
