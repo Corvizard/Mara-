@@ -38,7 +38,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
-- **Next build ready to release (v0.3.10)**: plans 0024 and 0025 done (`docs/plans/0024-…` and `docs/plans/0025-sync-appearance.md` Logs). Not yet: Android check of the new features, `just version 0.3.10`, tag/push (ask the user).
+- **v0.3.10 released as a draft** (2026-12-08; all desktop builds, server, and both APKs built here from the tag). Fixed after the tag, on the branch: toolbar width (`17dae5e`) and the hue slider's mouse drag (`8820010`, not pushed yet). They ship in the next release.
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
@@ -53,6 +53,15 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-08 (v0.3.10 released; hue slider fixed): Claude Code / claude-opus-5-5
+
+- Done: v0.3.10 tagged and built (draft, 13 files; APKs built locally from the tag and uploaded with checksums). CI caught the toolbar 5 px too wide after the zoom −/+ buttons; fixed `17dae5e`. Hue slider couldn't be dragged with a mouse on desktop (the colour panel cancels presses to keep text focus, which cancels a range input's drag; touch was unaffected); it now follows the pointer itself (`8820010`), with a real-drag UI test that fails without the fix, checked in the WebKitGTK webview.
+- Unfinished: `8820010` not pushed (push needs the user's OK); no Android check of the slider change (touch worked before).
+- Next: push; next release (v0.3.11) carries both fixes.
+- Pointers: `app/src/colorpanel.ts` (hue drag); `app/tests/ui.test.mjs` "the hue slider follows a drag".
+- KB: added `web-ui-gotchas.md` "A range slider won't drag with a mouse" (AI_BASE); `tauri-2-apps.md` is past 200 lines and should be split.
+- Gotchas: test UI controls with real pointer input, not `value` + `input` events.
 
 ### 2026-12-08 (plans 0024 and 0025 built): Claude Code / claude-opus-5-5
 
