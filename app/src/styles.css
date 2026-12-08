@@ -124,6 +124,7 @@ body {
 /* ---------------------------------------------------------------- sidebar */
 
 #sidebar {
+  position: relative; /* the backdrop layer's frame; phones override it (absolute) */
   width: 220px;
   flex: none;
   display: flex;
@@ -136,20 +137,72 @@ body.no-sidebar #sidebar {
   display: none;
 }
 
-/* Decorative picture under the note list (Appearance, plan 0022). */
-#emblem {
-  flex: none;
-  align-self: center;
-  max-width: calc(100% - 20px);
-  max-height: 160px;
-  margin: 8px 10px 12px;
-  object-fit: contain;
-  pointer-events: none;
-  user-select: none;
+/* Backdrop (plan 0022): one picture seen through each ticked part. backdrop.ts sets the
+   picture's size and place in the window (--bd-*) and each part's own offset (--left,
+   --top); the layer sits above the part's background and below its content. */
+[data-backdrop] {
+  isolation: isolate;
 }
 
-#emblem[hidden] {
+header[data-backdrop] {
+  position: relative;
+}
+
+[data-backdrop]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: inherit;
+  background-image: var(--bd-img, none);
+  background-repeat: var(--bd-repeat, no-repeat);
+  background-size: var(--bd-w, 0) var(--bd-h, 0);
+  background-position: calc(var(--bd-x, 0px) - var(--left, 0px)) calc(var(--bd-y, 0px) - var(--top, 0px));
+  opacity: var(--bd-opacity, 0);
+}
+
+/* Adjust mode: the picture over the whole window, moved by hand. */
+#backdrop-adjust {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  cursor: move;
+  touch-action: none;
+}
+
+#backdrop-adjust[hidden] {
   display: none;
+}
+
+#backdrop-bar {
+  position: absolute;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  max-width: calc(100% - 20px);
+  padding: 6px 8px 6px 14px;
+  color: var(--fg);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.15);
+  cursor: default;
+}
+
+#backdrop-bar span {
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#backdrop-bar button {
+  padding: 6px 10px;
+  border-radius: 6px;
+  background: var(--bg);
+  border: 1px solid var(--line);
 }
 
 #side-actions {
@@ -1273,6 +1326,47 @@ header {
 #appearance-panel .row {
   display: flex;
   gap: 6px;
+}
+
+#appearance-panel .row.wrap {
+  flex-wrap: wrap;
+}
+
+#appearance-panel details {
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+
+#appearance-panel summary {
+  cursor: pointer;
+  padding: 4px 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+#appearance-panel details[open] summary {
+  margin-bottom: 6px;
+}
+
+#backdrop-controls {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#backdrop-controls[hidden] {
+  display: none;
+}
+
+#appearance-panel .label {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#appearance-panel label.label {
+  display: grid;
+  gap: 2px;
 }
 
 .theme-row {

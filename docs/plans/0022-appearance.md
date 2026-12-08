@@ -86,3 +86,15 @@ theme swatch, emblem from a file.
   a 6.6 KB WebP (320 px), the colour popover opens below a theme swatch with the panel kept
   open. Not checked: Android (same webview code; file input as Media). Later ideas: more
   presets, syncing the choice, UI font.
+- 2026-12-07: user: more control over the picture, "a backdrop around the app" (e.g. stars
+  around the sidebar and toolbar), without clutter. Decided with the user: **one shared
+  backdrop** seen through ticked parts (Sidebar, Top bar, Canvas, Toolbar), replacing the
+  sidebar emblem (never released); own images only. `app/src/backdrop.ts`: each ticked
+  part draws the picture in a `::before` layer shifted by its place in the window (no
+  `background-attachment: fixed`: unreliable on Android), so the parts read as one
+  picture; Fill/Fit/Tile, opacity, and an Adjust mode (drag, wheel, two-finger pinch)
+  over the whole window. Images up to 1920 px (WebP). Appearance panel: Colours and
+  Backdrop are collapsed `<details>`; backdrop controls appear only with a picture.
+  Checked: 24 appearance UI tests; real WebKitGTK webview (stars continuous across
+  sidebar, top bar and toolbar; adjust mode); Android emulator (sidebar + toolbar, real
+  pinch via CDP touch tripled the size).

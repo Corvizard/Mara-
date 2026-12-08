@@ -42,7 +42,7 @@ server stores each user's blobs (`mara-server`), encrypted where the target is.
 
 ## Invariants and gotchas
 
-- UI colours come only from six variables (`--bg`, `--fg`, `--muted`, `--panel`, `--line`, `--accent`; `styles.css` `:root`): new interface styles use them, or themes miss them. `theme.ts` (plan 0022) overrides them per device (`localStorage` `mara.theme`, with the sidebar emblem); the dark set is written twice in `styles.css` (system and `data-theme="dark"`), keep both in step. Note content colours are the note's, never themed.
+- UI colours come only from six variables (`--bg`, `--fg`, `--muted`, `--panel`, `--line`, `--accent`; `styles.css` `:root`): new interface styles use them, or themes miss them. `theme.ts` (plan 0022) overrides them per device (`localStorage` `mara.theme`, with the backdrop: `backdrop.ts` draws one picture into a `::before` layer of each part marked `data-backdrop`, offset by `--left/--top`; a new opaque panel needs `isolation` for the layer to sit under its content); the dark set is written twice in `styles.css` (system and `data-theme="dark"`), keep both in step. Note content colours are the note's, never themed.
 - On encrypted targets the host sees only ciphertext, including names and structure (ADR 0003); encryption is optional per target, keys come from the login password (ADR 0006).
 - Notes live in `<data dir>/mara/notes/<id>.mara` for every build (not per-app-ID dirs). IDs are lowercase alphanumerics only (path-safe). Folders are `meta.folder` inside each note, not directories; `index.tsv` (rebuildable cache, validated by file size and mtime) and `folders.txt` (empty folders, local) sit beside the notes (ADR 0014).
 - Drawings are always above items (images, text): `#items` is its own stacking context

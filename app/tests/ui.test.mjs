@@ -1640,7 +1640,7 @@ await settle();
     await settle();
   }
 
-  // Appearance (plan 0022): presets, one colour, the sidebar emblem; kept over a reload.
+  // Appearance (plan 0022): presets, one colour, the backdrop; kept over a reload.
   {
     const cssVar = (n) => page.evaluate((n) => getComputedStyle(document.documentElement).getPropertyValue(n).trim(), n);
     const bg0 = await cssVar("--bg");
@@ -1652,7 +1652,9 @@ await settle();
     check("appearance: a preset sets the colours", (await cssVar("--bg")) === "#f5efe3", await cssVar("--bg"));
     await page.click("#theme-presets button:has-text('Dark')");
     check("appearance: Dark picks the dark set whatever the system says", (await cssVar("--bg")) === "#1c1c1b" && (await page.getAttribute("html", "data-theme")) === "dark");
+    check("appearance: Colours and Backdrop start collapsed", (await page.$$eval("#appearance-panel details[open]", (d) => d.length)) === 0);
     // One colour through the colour popover: it opens from the swatch, and Use applies it.
+    await page.click("#appearance-panel summary:has-text('Colours')");
     await page.click(".theme-row:has-text('Accent') .theme-swatch");
     check("appearance: a swatch opens the colour popover", await page.isVisible("#color-panel"));
     await page.fill("#cp-hex", "#ff8800");
@@ -1660,19 +1662,52 @@ await settle();
     check("appearance: the chosen colour is used", (await cssVar("--accent")) === "#ff8800");
     check("appearance: …and the panel stays open", await page.isVisible("#appearance-panel"));
     check("appearance: no preset matches a changed theme", !(await page.$("#theme-presets button[aria-pressed=true]")));
-    await page.setInputFiles("#emblem-input", { name: "blue.png", mimeType: "image/png", buffer: png });
-    await page.waitForSelector("#emblem:not([hidden])");
-    const src = await page.getAttribute("#emblem", "src");
-    check("appearance: the emblem shows in the sidebar, re-encoded", /^data:image\/(webp|png);base64,/.test(src ?? ""), (src ?? "").slice(0, 30));
+    // Backdrop: one picture, seen through the ticked parts.
+    await page.click("#appearance-panel summary:has-text('Backdrop')");
+    check("appearance: backdrop controls wait for a picture", !(await page.isVisible("#backdrop-controls")));
+    await page.setInputFiles("#backdrop-input", { name: "blue.png", mimeType: "image/png", buffer: png });
+    await page.waitForSelector("#backdrop-controls:not([hidden])");
+    const before = (sel) => page.evaluate((sel) => getComputedStyle(document.querySelector(sel), "::before").backgroundImage, sel);
+    check("appearance: a new backdrop shows on the sidebar, re-encoded", /data:image\/(webp|png);base64,/.test(await before("#sidebar")) && (await page.$("#sidebar[data-backdrop]")) !== null, (await before("#sidebar")).slice(0, 40));
+    check("appearance: …and not on unticked parts", !(await page.$("#tools[data-backdrop]")) && (await before("#tools")) === "none");
+    await page.click("#backdrop-parts button:has-text('Toolbar')");
+    check("appearance: ticking Toolbar shows it there", (await page.$("#tools[data-backdrop]")) !== null);
+    await page.fill("#backdrop-opacity", "0.6");
+    check("appearance: opacity sets the layer's opacity", (await cssVar("--bd-opacity")) === "0.6");
+    await page.click("#backdrop-fit button:has-text('Tile')");
+    check("appearance: Tile repeats the picture", (await cssVar("--bd-repeat")) === "repeat");
+    await page.click("#backdrop-fit button:has-text('Fill')");
+    // Adjust by hand: a drag moves it, the wheel resizes it, Escape finishes.
+    await page.click("#backdrop-adjust-button");
+    check("appearance: Adjust shows the picture over the window", await page.isVisible("#backdrop-adjust"));
+    const [x0, w0] = [parseFloat(await cssVar("--bd-x")), parseFloat(await cssVar("--bd-w"))];
+    await page.mouse.move(500, 400);
+    await page.mouse.down();
+    await page.mouse.move(560, 420, { steps: 3 });
+    await page.mouse.up();
+    check("appearance: dragging moves the picture", Math.abs(parseFloat(await cssVar("--bd-x")) - x0 - 60) < 1, `${x0} → ${await cssVar("--bd-x")}`);
+    await page.mouse.wheel(0, -200);
+    check("appearance: the wheel makes it bigger", parseFloat(await cssVar("--bd-w")) > w0, `${w0} → ${await cssVar("--bd-w")}`);
+    await page.keyboard.press("Escape");
+    check("appearance: Escape finishes adjusting", !(await page.isVisible("#backdrop-adjust")));
+    const x1 = parseFloat(await cssVar("--bd-x"));
     await page.reload();
     await page.waitForSelector("#notes li");
-    check("appearance: theme and emblem survive a reload", (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.isVisible("#emblem")));
+    // The picture is placed once it has decoded, just after start.
+    await page.waitForFunction(() => getComputedStyle(document.documentElement).getPropertyValue("--bd-w").trim() !== "");
+    check(
+      "appearance: theme and backdrop survive a reload",
+      (await cssVar("--accent")) === "#ff8800" && (await cssVar("--bg")) === "#1c1c1b" && (await page.$("#tools[data-backdrop]")) !== null && Math.abs(parseFloat(await cssVar("--bd-x")) - x1) < 1,
+      `${await cssVar("--accent")} ${await cssVar("--bg")} ${x1} → ${await cssVar("--bd-x")}`,
+    );
     await page.click("#more-button");
     await page.click("#appearance-button");
+    await page.click("#appearance-panel summary:has-text('Colours')");
     await page.click(".theme-row:has-text('Accent') .theme-reset");
     check("appearance: Reset gives the colour back to the base", (await cssVar("--accent")) === "#7b93f0");
-    await page.click("#emblem-remove");
-    check("appearance: Remove hides the emblem", !(await page.isVisible("#emblem")));
+    await page.click("#appearance-panel summary:has-text('Backdrop')");
+    await page.click("#backdrop-remove");
+    check("appearance: Remove takes the backdrop away", !(await page.$("[data-backdrop]:not(#backdrop-adjust)")) && (await before("#sidebar")) === "none");
     await page.click("#theme-presets button:has-text('System')");
     check("appearance: System restores the start", (await cssVar("--bg")) === bg0 && !(await page.getAttribute("html", "data-theme")));
     await page.keyboard.press("Escape");
