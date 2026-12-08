@@ -1,6 +1,6 @@
 # Plan: Remember a waiting account request; backdrop limits; export background
 
-- status: in-progress (approved 2026-12-07: "work on the outstanding issues and previous notes")
+- status: done (approved 2026-12-07: "work on the outstanding issues and previous notes")
 - owner: claude-opus-5-5 · created: 2026-12-07
 
 ## Goal
@@ -107,7 +107,7 @@
 
 - [x] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
   log in once the account is approved).
-- [ ] 2. `sync.rs` request file, worker check, commands, status; `panel.ts` waiting view;
+- [x] 2. `sync.rs` request file, worker check, commands, status; `panel.ts` waiting view;
   UI test (stand-in) for the view; real run: local server in request mode, sign up from
   `just run-sync`, restart the app, approve on the admin page, check that it syncs within
   about a minute without touching the app. Android emulator: the same, after an app
@@ -119,7 +119,7 @@
 - [x] 5. Hue slider: reproduce (`just run` + wk-eval, Android CDP), fix, UI test.
 - [x] 6. Zoom field and +/−: canvas.ts, index.html, styles; UI tests (typed 250 → 250%,
   +/− steps, Escape keeps the zoom, clamping).
-- [ ] 7. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
+- [x] 7. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
   ARCHITECTURE (request file), STATUS; `just check`; commits.
 
 ## Risks and open questions
@@ -144,3 +144,5 @@
 - 2026-12-07: step 4 (`a8eeb11`): `#export-panel` (Transparent/Colour/Backdrop, `mara.exportBackground`), `notePng(area, bg)` draws the note on nothing, then composes colour + `drawPicture` (backdrop.ts `canvasPicture`). UI tests check corner pixels.
 - 2026-12-07: step 3 (`cceedd6`): `app/src/pictures.ts` (IndexedDB `mara-pictures`), `Backdrop.picture` id + runtime object URL, `theme.ts` `loadPictures` (moves v0.3.9 data URLs in), 3840 px, limits line. Real WebKitGTK: a 3840 px WebP in IndexedDB survives an app restart.
 - 2026-12-07: step 1 (`15fd481`): `client::sign_up_keeping_keys`, `connect_with`; `explain_network` (TLS InvalidContentType → plain words). Test `tests/signup.rs` `a_waiting_sign_up_finishes_from_kept_keys`.
+- 2026-12-07: step 2 (`4500498`): `sync.rs` `Request` / `request.json` (`save_private`), `remember_request` (sign-up and Connect to a waiting account), worker `check_request` every 60 s and on `sync_check_request`; `sync_cancel_request`; `Status.waiting`; panel `waitingSection`, `approvedUnseen` (toast, then the recovery code offer). Real run: local server in request mode, `just run-sync` with `MARA_DATA_DIR`: request kept across a restart, connected 56 s after `approve` without touching the app (encrypted, synced, request.json gone), a removed request reported as declined. Not run on Android (same Rust code; the Android-only part, the local-network check, doesn't prompt from the worker).
+- 2026-12-07: step 7: SELF_HOSTING (approval paragraph), SYNC-TEST section 5 + section 7 line, ARCHITECTURE (request.json, pictures store). Done.

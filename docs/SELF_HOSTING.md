@@ -227,9 +227,11 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
 - **Who can create accounts** is for people making accounts without a code: in Mara
   Sync, **Sync → Create an account** → the server address, then a username and password.
   - Modes: *Anyone may ask; I approve each account* (default), *Only people I give a
-    code*, or *Anyone, at once*. A request shows under Accounts as waiting; once you
-    approve it, the person presses **Check again** in the app (or later connects with
-    **Connect to a server**).
+    code*, or *Anyone, at once*. A request shows under Accounts as waiting. The person's
+    app remembers it (Sync shows **Waiting for approval**, even after a restart) and
+    checks every minute while it's open: once you approve it, the app connects and starts
+    syncing by itself (**Check now** checks at once). If you remove the request instead,
+    their app says it was declined.
   - *Anyone, at once* needs a total storage limit for all accounts together (the page
     asks for one), so strangers can't fill the disk.
   - Email verification (new accounts confirm an address with a mailed code) is paused: it

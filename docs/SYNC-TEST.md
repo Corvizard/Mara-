@@ -86,10 +86,12 @@ The admin page's **Who can create accounts** is *Anyone may ask; I approve each 
 1. On the phone: **Sync → Disconnect**, then **Create an account** → the server address →
    **Next** → username `guest`, a password → **Ask for an account**. It shows **Waiting for
    approval**.
-2. **Check again**: "Not approved yet".
+2. Close Mara Sync completely and open it again: **Sync** still shows **Waiting for
+   approval** for `guest` (v0.3.10+). **Check now** keeps waiting.
 3. Admin page → Accounts: `guest` waits → **Approve**.
-4. On the phone: **Check again** → recovery code offer → connected, with an empty notes
-   list (a new account).
+4. On the phone, without touching anything: within about a minute a message says the
+   account was approved; open **Sync** → recovery code offer → connected, with an empty
+   notes list (a new account).
 
 - [ ] Switch the mode to *Only people I give a code*: **Create an account** now says to ask
       for a code.
@@ -137,8 +139,8 @@ it by hand.
    address, `test` and your password.
 
 - [ ] The phone syncs on mobile data; edits reach Windows (still on the home address).
-- [ ] On mobile data (v0.3.9+), **Create an account** with a new name: it waits; approve it on the
-      admin page; **Check again** connects.
+- [ ] On mobile data (v0.3.10+), **Create an account** with a new name: it waits; approve it on
+      the admin page; the app connects by itself within about a minute.
 - [ ] Stop the server and start it again: internet access comes back on by itself.
 - [ ] **Turn off** on the admin page: the `https://` address stops answering.
 
