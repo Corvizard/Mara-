@@ -121,6 +121,30 @@ export function initColorPanel(pick: (c: string) => void): void {
   sv.addEventListener("pointermove", (e) => {
     if (sv.hasPointerCapture(e.pointerId)) fromPointer(e);
   });
+  // The panel cancels presses (above), which also cancels a range input's own drag: the
+  // slider follows the pointer itself, like the square. The keyboard still uses "input".
+  const hueFromPointer = (e: PointerEvent): void => {
+    const r = hue.getBoundingClientRect();
+    const thumb = 14; // #cp-hue::-webkit-slider-thumb width
+    const f = (e.clientX - r.left - thumb / 2) / (r.width - thumb);
+    hue.value = String(Math.round(Math.min(1, Math.max(0, f)) * Number(hue.max || 360)));
+    hue.dispatchEvent(new Event("input"));
+  };
+  // Followed on the window until release, so leaving the slider keeps dragging; no
+  // pointer capture, which WebKitGTK refuses for some pointers.
+  let hueDrag: number | null = null;
+  hue.addEventListener("pointerdown", (e) => {
+    hueDrag = e.pointerId;
+    hueFromPointer(e);
+  });
+  addEventListener("pointermove", (e) => {
+    if (e.pointerId === hueDrag) hueFromPointer(e);
+  });
+  const hueEnd = (e: PointerEvent): void => {
+    if (e.pointerId === hueDrag) hueDrag = null;
+  };
+  addEventListener("pointerup", hueEnd);
+  addEventListener("pointercancel", hueEnd);
   hue.addEventListener("input", () => {
     cur.h = Number(hue.value);
     // A grey, white or black colour has no hue to show: moving the slider would change

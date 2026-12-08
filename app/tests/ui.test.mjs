@@ -1113,10 +1113,17 @@ await settle();
       const after = await page.inputValue("#cp-hex");
       check("the square changes the colour", /^#[0-9a-f]{6}$/.test(after) && after !== before && parseInt(after.slice(1, 3), 16) < 30, `${before} → ${after}`);
       // Hue on a near-black colour: lifted to a visible colour of that hue (it used to stay grey).
-      await page.$eval("#cp-hue", (h) => {
-        h.value = "120";
-        h.dispatchEvent(new Event("input", { bubbles: true }));
-      });
+      // Dragged with the pointer, as a person does: the panel cancels presses to keep the
+      // text focus, which once cancelled the slider's own drag (it couldn't move).
+      const hb = await (await page.$("#cp-hue")).boundingBox();
+      const at = (deg) => hb.x + 7 + ((hb.width - 14) * deg) / 359;
+      await page.mouse.move(at(10), hb.y + hb.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(at(60), hb.y + hb.height / 2, { steps: 4 });
+      await page.mouse.move(at(120), hb.y + hb.height / 2, { steps: 4 });
+      await page.mouse.up();
+      const dragged = Number(await page.inputValue("#cp-hue"));
+      check("the hue slider follows a drag", Math.abs(dragged - 120) <= 3, String(dragged));
       const green = await page.inputValue("#cp-hex");
       const [r, g, b] = [1, 3, 5].map((i) => parseInt(green.slice(i, i + 2), 16));
       check("hue on black gives a visible colour of that hue", g > 100 && g > r + 40 && g > b + 40, green);
