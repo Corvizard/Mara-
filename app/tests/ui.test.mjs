@@ -833,8 +833,27 @@ await settle();
   await page.keyboard.press("Control+-");
   await page.keyboard.press("Control+-");
   check("Ctrl+- zooms out", (await page.textContent("#zoom")) === "80%", await page.textContent("#zoom"));
+  await page.keyboard.press("Control+0");
+  check("Ctrl+0 resets to 100%", (await page.textContent("#zoom")) === "100%");
+  await page.click("#zoom-in");
+  await page.click("#zoom-in");
+  check("+ steps by 10 points", (await page.textContent("#zoom")) === "120%", await page.textContent("#zoom"));
+  await page.click("#zoom-out");
+  check("− steps back", (await page.textContent("#zoom")) === "110%", await page.textContent("#zoom"));
   await page.click("#zoom");
-  check("clicking the readout resets to 100%", (await page.textContent("#zoom")) === "100%");
+  check("clicking the readout opens a field", (await page.isVisible("#zoom-input")) && !(await page.isVisible("#zoom")));
+  await page.fill("#zoom-input", "250");
+  await page.press("#zoom-input", "Enter");
+  check("a typed value applies", (await page.textContent("#zoom")) === "250%" && !(await page.isVisible("#zoom-input")), await page.textContent("#zoom"));
+  await page.click("#zoom");
+  await page.fill("#zoom-input", "5000");
+  await page.press("#zoom-input", "Enter");
+  check("a typed value is clamped", (await page.textContent("#zoom")) === "800%", await page.textContent("#zoom"));
+  await page.click("#zoom");
+  await page.fill("#zoom-input", "40");
+  await page.press("#zoom-input", "Escape");
+  check("Escape keeps the zoom", (await page.textContent("#zoom")) === "800%" && (await page.isVisible("#zoom")));
+  await page.keyboard.press("Control+0");
 
   // Note shortcuts.
   await page.keyboard.press("Control+\\");

@@ -95,10 +95,18 @@ export function zoomBy(factor: number): void {
   zoomAt(r.left + r.width / 2, r.top + r.height / 2, view.s * factor);
 }
 
-/** Back to 100%, keeping the middle of the screen where it is (Ctrl+0, the zoom button). */
+/** Back to 100%, keeping the middle of the screen where it is (Ctrl+0). */
 export function zoomReset(): void {
   zoomBy(1 / view.s);
 }
+
+/** Zoom to `percent` (clamped to 10–800%) around the middle of the screen. */
+export function zoomTo(percent: number): void {
+  zoomBy(percent / 100 / view.s);
+}
+
+/** The zoom in percent, as the toolbar shows it. */
+export const zoomPercent = (): number => Math.round(view.s * 100);
 
 /** Screen pixels -> canvas coordinates. */
 function toCanvas(clientX: number, clientY: number): Point {

@@ -1552,10 +1552,27 @@ header {
   display: contents;
 }
 
+#zoom-group {
+  display: flex;
+  align-items: center;
+}
+
 #tools #zoom {
   min-width: 52px;
   font-variant-numeric: tabular-nums;
   color: var(--muted);
+}
+
+#tools #zoom-out,
+#tools #zoom-in {
+  padding: 6px 8px;
+  color: var(--muted);
+}
+
+#tools #zoom-input {
+  width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Text styling (plan 0012): with only text boxes selected, the ink controls give way to
@@ -1577,7 +1594,7 @@ header {
 #tools.text-mode #add-link,
 #tools.text-mode #add-text,
 #tools.text-mode #record,
-#tools.text-mode #zoom {
+#tools.text-mode #zoom-group {
   display: none;
 }
 

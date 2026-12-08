@@ -1,6 +1,6 @@
 // Mara entry point: wires the note list, the canvas and the keyboard together.
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { attachCanvas, canvasKey, deleteSelected, finishEditing, fitView, selectAll, zoomBy, zoomReset } from "./canvas";
+import { attachCanvas, canvasKey, deleteSelected, finishEditing, fitView, selectAll, zoomBy, zoomPercent, zoomReset, zoomTo } from "./canvas";
 import { copySelection, cutSelection, duplicateSelection, initClipboard } from "./clipboard";
 import { NoteDoc } from "./doc";
 import { $, isTyping, narrow } from "./dom";
@@ -228,7 +228,7 @@ async function start(): Promise<void> {
   initImages();
   initEditButtons();
   initClipboard();
-  $("zoom").addEventListener("click", zoomReset);
+  initZoomControls();
   initPage(() => current);
   initNoteMenu();
   initAppearance();
@@ -251,3 +251,33 @@ async function start(): Promise<void> {
 }
 
 void start();
+
+/** The toolbar's zoom: −/+ step by 10 points; clicking the percentage turns it into a field
+ *  (Enter applies, Escape or leaving it cancels). */
+function initZoomControls(): void {
+  const label = $("zoom");
+  const field = $<HTMLInputElement>("zoom-input");
+  const step = (d: number): void => zoomTo((Math.round(zoomPercent() / 10) + d) * 10);
+  $("zoom-out").addEventListener("click", () => step(-1));
+  $("zoom-in").addEventListener("click", () => step(1));
+  const close = (): void => {
+    field.hidden = true;
+    label.hidden = false;
+  };
+  label.addEventListener("click", () => {
+    field.value = String(zoomPercent());
+    label.hidden = true;
+    field.hidden = false;
+    field.focus();
+    field.select();
+  });
+  field.addEventListener("keydown", (e) => {
+    e.stopPropagation(); // typing here isn't a canvas shortcut
+    if (e.key === "Enter") {
+      const v = Number.parseFloat(field.value.replace(",", "."));
+      if (Number.isFinite(v) && v > 0) zoomTo(v);
+      close();
+    } else if (e.key === "Escape") close();
+  });
+  field.addEventListener("blur", close);
+}
