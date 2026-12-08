@@ -1066,6 +1066,14 @@ await settle();
       await page.mouse.click(sq.x + 5, sq.y + sq.height - 5); // near black
       const after = await page.inputValue("#cp-hex");
       check("the square changes the colour", /^#[0-9a-f]{6}$/.test(after) && after !== before && parseInt(after.slice(1, 3), 16) < 30, `${before} → ${after}`);
+      // Hue on a near-black colour: lifted to a visible colour of that hue (it used to stay grey).
+      await page.$eval("#cp-hue", (h) => {
+        h.value = "120";
+        h.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+      const green = await page.inputValue("#cp-hex");
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(green.slice(i, i + 2), 16));
+      check("hue on black gives a visible colour of that hue", g > 100 && g > r + 40 && g > b + 40, green);
       await page.keyboard.press("Escape");
       check("Escape closes the popover", !(await page.isVisible("#color-panel")));
     }

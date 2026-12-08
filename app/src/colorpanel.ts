@@ -123,6 +123,10 @@ export function initColorPanel(pick: (c: string) => void): void {
   });
   hue.addEventListener("input", () => {
     cur.h = Number(hue.value);
+    // A grey, white or black colour has no hue to show: moving the slider would change
+    // nothing but the square. Lift it to a visible colour, which the square then refines.
+    if (cur.s < 0.1) cur.s = 0.6;
+    if (cur.v < 0.15) cur.v = 0.8;
     show();
   });
   hex.addEventListener("input", () => {
