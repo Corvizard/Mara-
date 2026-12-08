@@ -37,12 +37,12 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.8`** (draft release, all platforms + APKs): account codes, device addresses, ports, Mara Sync desktop sync UI, AppImage media fix. Fix what they report first. Flow and its rules: `docs/decisions/0023-account-codes.md`; guide `docs/SELF_HOSTING.md` "4. Add your account".
-- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: step 6 done (email work paused by the user; "Manage server" link dropped). Next: step 7 docs, then 8.
+- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: steps 1–7 done. Next: step 8, the real internet test with the user, scripted in `docs/SYNC-TEST.md` section 7 (port 443 forwarded by hand → 8443).
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
 
-- The combined sync test (server + nearby, `docs/SYNC-TEST.md`): ready for the user (2026-12-06).
+- The combined sync test (server, approval, nearby, internet: `docs/SYNC-TEST.md`, rewritten for v0.3.8 on 2026-12-07): ready for the user; section 7 is plan 0021 step 8.
 - The user's test of `v0.3.2` (Windows; phone APKs are debug-signed: switching to the release key later needs one uninstall).
 - The Android release key and its CI secrets, confirming ADRs 0016 and 0017, the Windows check.
 - Phone feedback on the test APKs (`target/mara-test-arm64.apk`, `target/mara-sync-test-arm64.apk`, built 2026-11-28, not yet sent).
@@ -56,7 +56,8 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 - Done: "Create an account" in the Sync panel (asks the server's mode; request → waiting screen with Check again; open → connected; invite/old server → code form). Email-code screen, Connect routes waiting/unverified accounts to their screen, recovery code offered after any sign-up. Commands `sync_signup_mode`, `sync_verify_email`, `sync_new_email_code`; `sync_sign_up` code optional.
 - Verified: `just check`; real Mara Sync webview (wk-eval) against a scratch server in request, open and invite modes. Android emulator: request flow end to end. Not checked: emailed-code screen (no mail account here).
-- Next: plan 0021 last Log entry (Manage server link, emulator), then step 7 docs.
+- Also: emulator check; user paused email work and dropped the Manage server link; step 7 docs (SYNC-TEST rewrite, ADR 0024, ARCHITECTURE).
+- Next: plan 0021 step 8 with the user (`docs/SYNC-TEST.md` section 7).
 - KB: nothing transferable.
 
 ### 2026-12-07 (release fixes, account codes, ports; plan 0021): Claude Code / claude-opus-5-5

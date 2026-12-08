@@ -153,7 +153,7 @@ this list, recorded in the Log.
 - [x] 6. Mara Sync: sign-up form, invite field, email + code entry, pending state, recovery code after sign-up.
   Real webview + emulator check. ("Manage server" link dropped; emailed-code screen built
   but unchecked: email work paused, see Log 2026-12-07.)
-- [ ] 7. Docs: `SELF_HOSTING.md` rewritten around the admin page (plus "Other ways to reach
+- [x] 7. Docs: `SELF_HOSTING.md` rewritten around the admin page (plus "Other ways to reach
   your server"), `SYNC-TEST.md` internet part, ADR 0023, ARCHITECTURE, STATUS; `just check`.
 - [ ] 8. Real test with the user: port 443 forwarded by hand on this router, certificate for
   the public address, phone on mobile data signs up (request mode), admin approves, sync.
@@ -383,3 +383,8 @@ Windows/macOS).
   need for now); the emailed-code screen stays built but unchecked with a real mail
   account. "Manage server" link dropped (bloat: the admin page opens only on the server's
   computer, and its port is configurable). Step 6 done.
+- 2026-12-07: step 7. `SYNC-TEST.md` rewritten for v0.3.8 (admin page setup, account code,
+  section 5 approval flow, section 7 internet test = step 8's script); `SELF_HOSTING.md`
+  (mode labels as on the page, "Create an account" pointer, email marked untried); ADR 0024
+  (the plan's decisions); ARCHITECTURE (server row + data-flow bullet). Next: step 8 with
+  the user (`SYNC-TEST.md` section 7).

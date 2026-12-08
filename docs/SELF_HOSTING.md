@@ -83,6 +83,9 @@ only a key derived from it.
    account code** → the server address, the username, the code and a new password (twice)
    → **Create account**. The device is then connected and syncing.
 
+Others can also ask for an account themselves (**Create an account** in Mara Sync), which
+you then approve: see [Who can create accounts](#the-admin-page).
+
 For someone else, send them the address, username and code (any way you like: the code is
 useless without the name, and is used up once their account exists). Codes work whatever
 **Who can create accounts** says, and skip approval and email verification: you vouch for
@@ -224,12 +227,13 @@ or its `100.x.y.z` address. Nothing is exposed to the internet; the app accepts 
 - **Who can create accounts** and **Email verification** are for people making accounts
   without a code: in Mara Sync, **Sync → Create an account** → the server address, then a
   username, password (and email address, when verification is on).
-  - Modes: *anyone may ask, I approve* (default), *only people I give a code*, or *anyone,
-    at once*. A request shows under Accounts as waiting; once you approve it, the person
+  - Modes: *Anyone may ask; I approve each account* (default), *Only people I give a
+    code*, or *Anyone, at once*. A request shows under Accounts as waiting; once you approve it, the person
     presses **Check again** in the app (or later connects with **Connect to a server**).
   - Email verification makes new accounts confirm an address with a mailed 6-digit code.
     The server sends it through a mail account you own (for Gmail, create an "app
     password"; port 465). Save the account, send a test mail, then switch verification on.
+    *Not yet tried with a real mail account; prefer approval or codes for now.*
 - **Limits:** number of accounts and waiting requests; storage, notes and images per
   account (default 2 GB, 10 000, 20 000); optionally a total for all accounts.
 
