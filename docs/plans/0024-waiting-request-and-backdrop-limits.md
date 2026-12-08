@@ -1,0 +1,88 @@
+# Plan: Remember a waiting account request; backdrop limits shown and raised
+
+- status: draft (awaiting approval)
+- owner: claude-opus-5-5 · created: 2026-12-07
+
+## Goal
+
+1. After **Create an account** on a server that approves accounts, Mara Sync remembers the
+   request: closing the panel or the app no longer loses it. The panel shows it with
+   **Check now** and **Cancel request**, and while the app runs it checks by itself and
+   starts syncing as soon as the owner approves.
+2. Appearance → Backdrop says what its limits are, and the limits the user hits go up.
+
+## Context and constraints
+
+- Item 1 is in `mara-sync` only (`app/src-tauri/src/sync.rs`, `app/src/sync/panel.ts`,
+  `crates/mara-sync/src/client.rs`). The `mara` build doesn't change (`just boundary`).
+- Today the waiting screen (`panel.ts` `showPending`) keeps the **password** in UI memory
+  to retry `sync_connect`. Saving it would break ADR 0001 (secrets stay in the Rust core)
+  and is not needed.
+- The keys made from the password are enough. `keys::derive` (Argon2id) gives `auth`
+  (login) and `kek` (unwraps the master key of encrypted accounts). Sign-up already runs
+  the same derivation for `auth` (`client::sign_up`), so keeping `kek` too costs nothing.
+- Server (checked): a login to a waiting account answers 403 `PENDING` and is **not**
+  counted as a failed login (`mara-server/src/lib.rs` `login`), so periodic checks don't
+  trigger rate limits. Once the owner declines (deletes) the request, the login answers
+  401.
+- The sync worker (`sync.rs` `run`) already wakes every 15 s and does nothing while the
+  device isn't connected.
+
+## Approach
+
+**1. Waiting request (mara-sync)**
+- `client.rs`: `sign_up` also returns the derived keys; `connect` splits into
+  `derive_keys` and `connect_with(base, user, Derived, want_encryption)` (same logic).
+- `sync.rs`: on a "pending" sign-up, save `request.json` next to `account.json`. It holds
+  `{url, user, auth, kek, encrypt}`, is owner-only, and uses the same writer as
+  `save_account`. Its secrets are the same kind as `account.json`'s, which already holds
+  `auth` and the master key.
+- `Status` gains `waiting: bool` (with `url`/`user` filled).
+- The worker, when not connected and a request is saved, tries once a minute, plus at
+  start and on **Check now**. One small login request each time, only while a request
+  waits.
+  - Approved: finish as `connect` does (unwrap the master key or create it), save
+    `account.json`, delete `request.json`. Syncing starts on that pass.
+  - 401 (declined or removed): delete the request; the panel says "The server's owner
+    declined the request".
+  - Network errors: keep waiting.
+- Commands `sync_check_request`, which wakes the worker, and `sync_cancel_request`, which
+  deletes the file. The account stays on the server as a request, and its owner can
+  decline it there. **Connect to a server** also drops a saved request.
+- `panel.ts`: the panel's first view, when `status.waiting`: "Waiting for approval:
+  *user* on *server*" with **Check now** and **Cancel request**. `showPending` becomes
+  that view; no password is kept in the UI.
+- The app only checks while it runs. On Android, a closed app checks at its next start.
+  Background checking would need a service: out of scope.
+
+**2. Backdrop limits** (both builds, `app/src/theme.ts`, `index.html`)
+- Today: 4 pictures (one per area; a fifth would have no area to show on), each shrunk to
+  1920 px and saved as WebP in `localStorage` (about 5 MB for everything, which gives
+  "That image is too large to keep"). Opacity runs from 5 to 100 %, size from ×0.1 to ×10.
+- Show: one line under Backdrop, e.g. "Up to 4 pictures, one per area · images kept at up
+  to 3840 px".
+- Raise (see question below). The likely one: store pictures in IndexedDB instead of
+  `localStorage`. Browsers there allow hundreds of MB, so pictures can be kept at
+  **3840 px** (sharp on 4K and HiDPI screens), and the storage error goes away for normal
+  images. The theme in `localStorage` then holds only picture ids.
+
+## Steps
+
+- [ ] 1. `client.rs` split + tests (`crates/mara-sync` tests: sign-up returns keys that
+  log in once the account is approved).
+- [ ] 2. `sync.rs` request file, worker check, commands, status; `panel.ts` waiting view;
+  UI test (stand-in) for the view; real run: local server in request mode, sign up from
+  `just run-sync`, restart the app, approve on the admin page, check that it syncs within
+  about a minute without touching the app. Android emulator: the same, after an app
+  restart.
+- [ ] 3. Backdrop: limits line; raised limit per the answer; UI tests; real webview.
+- [ ] 4. Docs: `SELF_HOSTING.md` (waiting for approval), `SYNC-TEST.md` section 5,
+  ARCHITECTURE (request file), STATUS; `just check`; commits.
+
+## Risks and open questions
+
+- **Which backdrop limit did you hit?** The picture count (4, one per area), "too large to
+  keep", image sharpness, or how far you can zoom or fade? The plan assumes storage and
+  sharpness.
+- A request file whose server is gone checks once a minute forever while the app runs:
+  cheap, and the panel shows it with **Cancel request**.
