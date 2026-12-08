@@ -37,7 +37,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **The user is testing `v0.3.8`** (draft release, all platforms + APKs): account codes, device addresses, ports, Mara Sync desktop sync UI, AppImage media fix. Fix what they report first. Flow and its rules: `docs/decisions/0023-account-codes.md`; guide `docs/SELF_HOSTING.md` "4. Add your account".
-- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: step 6 left = desktop "Manage server" link (asked the user whether to keep it), the emailed-code screen (`app/src/sync/panel.ts` `showVerifyEmail`) with a real mail account; then 7–8.
+- **Plan 0021** `docs/plans/0021-server-https.md` last Log entry: step 6 done (email work paused by the user; "Manage server" link dropped). Next: step 7 docs, then 8.
 - Older pointers (pinch, Markdown, audio, folders, recovery …): `docs/status-archive.md` and the ADR index in `docs/decisions/`.
 
 ## Blocked / waiting on the user
