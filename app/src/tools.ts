@@ -2,7 +2,7 @@
 import { initColorPanel } from "./colorpanel";
 import { $ } from "./dom";
 
-export type Tool = "select" | "draw" | "erase";
+export type Tool = "select" | "draw" | "erase" | "text";
 
 export const tools = { tool: "select" as Tool, color: "fg", width: 4 };
 

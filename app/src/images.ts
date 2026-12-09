@@ -3,7 +3,7 @@
 // dialog window).
 import { initRecorder } from "./audio";
 import { invoke } from "@tauri-apps/api/core";
-import { addLink, addMedia, addTextBox, linkLocalFile } from "./canvas";
+import { addLink, addMedia, linkLocalFile } from "./canvas";
 import { $, dismissable } from "./dom";
 
 export function initImages(): void {
@@ -15,7 +15,6 @@ export function initImages(): void {
     if (files.length) void addMedia(files);
   });
 
-  $("add-text").addEventListener("click", addTextBox);
   initRecorder((file, seconds) => void addMedia([file], undefined, seconds));
 
   const button = $("add-link");

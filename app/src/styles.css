@@ -449,6 +449,10 @@ header {
   cursor: crosshair;
 }
 
+#surface[data-tool="text"] {
+  cursor: text;
+}
+
 #surface.panning {
   cursor: grab;
 }
@@ -519,6 +523,12 @@ header {
 #marquee {
   border-style: solid;
   background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+/* The Text tool's box being drawn (plan 0026): only its width counts. */
+#marquee.place {
+  border-style: dashed;
+  background: none;
 }
 
 #sel-box[hidden],
@@ -1601,14 +1611,24 @@ header {
   display: flex;
 }
 
-/* Room for the text controls: drawing widths, Image and the zoom readout step aside
-   (Ctrl+= / Ctrl+- still zoom). */
-#tools.text-mode .ink-only,
-#tools.text-mode #add-media,
-#tools.text-mode #add-link,
-#tools.text-mode #add-text,
-#tools.text-mode #record,
-#tools.text-mode #zoom-group {
+/* Text selected (plan 0026): the text controls get a row of their own above the tools, so
+   every tool stays where it was; only the drawing widths step aside. */
+#tools.text-mode {
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+#tools.text-mode #text-tools {
+  order: -1;
+  flex-basis: 100%;
+  justify-content: center;
+  padding-bottom: 4px;
+  margin-bottom: 2px;
+  border-bottom: 1px solid var(--line);
+}
+
+#tools.text-mode #text-tools .sep,
+#tools.text-mode .ink-only {
   display: none;
 }
 

@@ -1456,16 +1456,45 @@ await settle();
       await page.keyboard.press("Escape");
     }
 
-    // The toolbar's Text button: a box in the middle of the view, ready to type.
+    // The Text tool (plan 0026): a click places a box there, a drag sets its width; then
+    // back to Select. Keys S/D/E/T switch tools; Esc always returns to Select.
     {
-      const n0 = itemsOf(cur()).filter((m) => m.get("kind") === "text").length;
+      const texts = () => itemsOf(cur()).filter((m) => m.get("kind") === "text");
+      const tool = () => page.$eval("#surface", (el) => el.dataset.tool);
+      const n0 = texts().length;
       await page.keyboard.press("Escape");
       await page.click("#add-text");
-      await page.keyboard.type("from the button");
+      check("the Text button picks the Text tool", (await tool()) === "text");
+      const r = await page.locator("#surface").boundingBox();
+      const [x0, y0] = [r.x + r.width - 330, r.y + 40]; // top right: empty in this note
+      await page.mouse.click(x0, y0);
+      await page.keyboard.type("from a click");
       await page.keyboard.press("Escape");
       await settle();
-      const added = itemsOf(cur()).filter((m) => m.get("kind") === "text");
-      check("the Text button adds a box ready to type", added.length === n0 + 1 && added.some((m) => m.get("text").toString() === "from the button"));
+      const clicked = texts().find((m) => m.get("text").toString() === "from a click");
+      check("a click with the Text tool places a box ready to type", texts().length === n0 + 1 && clicked?.get("w") === 240, JSON.stringify(clicked?.toJSON()));
+      check("…then Select is back", (await tool()) === "select");
+      const s = parseFloat(await page.textContent("#zoom")) / 100;
+      await page.keyboard.press("t");
+      await page.mouse.move(x0, y0 + 80);
+      await page.mouse.down();
+      await page.mouse.move(x0 + 150, y0 + 120, { steps: 4 });
+      await page.mouse.move(x0 + 300, y0 + 140, { steps: 4 });
+      await page.mouse.up();
+      await page.keyboard.type("from a drag");
+      await page.keyboard.press("Escape");
+      await settle();
+      const dragged = texts().find((m) => m.get("text").toString() === "from a drag");
+      check("a drag sets the new box's width", Math.abs((dragged?.get("w") ?? 0) - 300 / s) < 2 && dragged.get("x") < clicked.get("x") + 2, JSON.stringify(dragged?.toJSON()));
+      const keys = [];
+      for (const k of ["d", "e", "t", "s", "d", "v"]) {
+        await page.keyboard.press(k);
+        keys.push(await tool());
+      }
+      check("S/V, D, E, T switch tools", keys.join() === "draw,erase,text,select,draw,select", keys.join());
+      await page.keyboard.press("d");
+      await page.keyboard.press("Escape");
+      check("Esc returns to Select", (await tool()) === "select");
     }
 
     // Offline: the card; back online: the image.

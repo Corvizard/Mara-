@@ -86,8 +86,9 @@ SHA-256 sums in `SHA256SUMS.txt`.
 
 <!-- A three-step tour. Keep each step one sentence; the canvas teaches the rest. -->
 
-1. **Double-click** anywhere on the canvas to write. Type `# ` for a heading or `- [ ] `
-   for a checklist. Text follows markdown formatting.
+1. **Double-click** anywhere on the canvas to write, or pick **Text** and click (or drag out
+   a width for the text to wrap in). Type `# ` for a heading or `- [ ] ` for a checklist.
+   Text follows markdown formatting.
 2. Pick **Draw** in the toolbar to write or sketch with the pen; **Media** adds pictures,
    video and audio.
 3. Notes save themselves. Use **+ Folder** in the sidebar to sort them.
@@ -98,6 +99,8 @@ SHA-256 sums in `SHA256SUMS.txt`.
 ![The colour picker over the toolbar](docs/screenshots/colour-picker.png)
 
 - The last swatch in the toolbar opens a colour picker for the pen and for text.
+- Keys for the tools: **S** (or V) select, **D** draw, **E** erase, **T** text. **Esc** stops
+  typing, clears the selection and goes back to Select.
 - Click the zoom percentage to type a value, or use − and +. Ctrl+0 goes back to 100 %.
 - **⋯ → Export as PNG** asks for the background first:
 

@@ -122,7 +122,8 @@ window.addEventListener("keydown", (e) => {
   if (canvasKey(e)) return;
   if (mod || e.altKey || isTyping()) return;
   const key = e.key.toLowerCase();
-  if (key === "v") setTool("select");
+  if (key === "s" || key === "v") setTool("select");
+  if (key === "t") setTool("text");
   if (key === "d") setTool("draw");
   if (key === "e") setTool("erase");
   if (key === "f") fitView();

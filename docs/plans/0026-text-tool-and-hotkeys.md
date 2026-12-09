@@ -1,6 +1,6 @@
 # Plan: Text tool, tool hotkeys, steady toolbar, GIFs, drag trails
 
-- status: draft
+- status: in-progress
 - owner: claude-opus-5-5 · created: 2026-12-09
 - build: `mara` and `mara-sync` (shared UI in `app/src/`); no core or server change
 
@@ -70,16 +70,16 @@ KB: no match for WebKitGTK repaint trails; plan 0019 Log (dot background trail).
 
 ## Steps
 
-- [ ] 1. Text tool: `tools.ts` (type + setTool), `index.html` (Text button `data-tool`),
+- [x] 1. Text tool: `tools.ts` (type + setTool), `index.html` (Text button `data-tool`),
       `canvas.ts` (pointer down/move/up for text, preview, back to select), `styles.css`
       (cursor, preview). Playwright test: click places at point; drag sets width.
-- [ ] 2. Hotkeys and Esc: `main.ts`, `canvas.ts` `canvasKey`; button titles in
+- [x] 2. Hotkeys and Esc: `main.ts`, `canvas.ts` `canvasKey`; button titles in
       `index.html`. Playwright test: S/D/E/T switch tools; Esc returns to Select.
-- [ ] 3. Toolbar in text mode: `styles.css`, `textbar.ts` if the second row needs a class.
+- [x] 3. Toolbar in text mode: `styles.css`, `textbar.ts` if the second row needs a class.
       Check widths at 800 px and full screen.
-- [ ] 4. GIF (after the user's answer): `images.ts` paste handler, or a WebKit fix.
+- [x] 4. ~~GIF~~ dropped: the user had added the wrong file (2026-12-09). (after the user's answer): `images.ts` paste handler, or a WebKit fix.
 - [ ] 5. Trails: reproduce in `just run`, then fix or record what was tried.
-- [ ] 6. Docs: user guide shortcut list, STATUS.
+- [x] 6. Docs: README tour + tool keys, STATUS.
 
 ## Verification
 
@@ -98,4 +98,11 @@ KB: no match for WebKitGTK repaint trails; plan 0019 Log (dot background trail).
 
 ## Log
 
-- 2026-12-09: drafted from the user's v0.3.10 notes.
+- 2026-12-09: drafted from the user's v0.3.10 notes. Approved; answers: Q1 wrong file (no
+  GIF bug), Q2 back to Select after one box, Q3 keep V.
+- 2026-12-09: steps 1-3 built. Text tool = gesture `place` in `canvas.ts` (reuses
+  `#marquee` with class `place` as the preview); the Text button is `data-tool="text"`;
+  `addTextBox` removed. Text mode wraps `#tools` into two rows (`#text-tools` `order: -1`)
+  instead of hiding tools. 6 new Playwright checks; `just check` green. Not run in the real
+  webview: pure DOM, no IPC. Step 5 (trails) waits for the user: when it appears and whether
+  `WEBKIT_DISABLE_DMABUF_RENDERER=1` makes it go away (KB: no match).

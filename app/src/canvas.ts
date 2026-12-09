@@ -27,7 +27,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAudio } from "./audio";
 import { defaultSize, parseLink, showLink, showVideo, togglePlay } from "./links";
-import { tools } from "./tools";
+import { setTool, tools } from "./tools";
 import { GRID, gridOn, nextLine, snap } from "./grid";
 
 type Point = { x: number; y: number };
@@ -1091,18 +1091,18 @@ export function viewCenter(): Point {
   return toCanvas(r.left + r.width / 2, r.top + r.height / 2);
 }
 
-/** The toolbar's Text button: a new box in the middle of the view, ready to type. */
-export function addTextBox(): void {
-  const c = viewCenter();
-  createText({ x: c.x - 120, y: c.y });
-}
+/** Default width of a new text box; its text wraps there. */
+const TEXT_W = 240;
 
-function createText(p: Point): void {
+/** A new text box, ready to type. `p` is the middle of its first line (double-click), or
+ *  with `width` its top-left corner (the Text tool: click, or drag out the width). */
+function createText(p: Point, width?: number): void {
   if (!note) return;
   const n = note;
   const id = uid();
-  const w = Math.min(240, page?.w ?? 240);
-  const at = clampItem(snap(p.x), snap(p.y - 14), w, 34, 0); // 34 = one line of text
+  const w = Math.min(width ?? TEXT_W, page?.w ?? Infinity);
+  const top = width === undefined ? p.y - 14 : p.y;
+  const at = clampItem(snap(p.x), snap(top), w, 34, 0); // 34 = one line of text
   n.doc.transact(() => {
     const m = new Y.Map<unknown>();
     m.set("kind", "text");
@@ -1189,7 +1189,9 @@ type Gesture =
       moved: boolean;
     }
   /** Mouse drag on empty canvas: a selection box. `base` stays selected (Shift). */
-  | { kind: "marquee"; start: Point; base: Set<string> };
+  | { kind: "marquee"; start: Point; base: Set<string> }
+  /** Text tool (plan 0026): a click places a box, a drag sets its width. */
+  | { kind: "place"; start: Point; end: Point };
 
 const pointers = new Map<number, { x: number; y: number }>();
 let gesture: Gesture | null = null;
@@ -1326,7 +1328,14 @@ function endGesture(cancelled: boolean): void {
   if (!g || !note) return;
   const n = note;
   if (g.kind === "ink") inkUp(cancelled);
-  if (g.kind === "marquee") marqueeEl.hidden = true;
+  if (g.kind === "marquee" || g.kind === "place") marqueeEl.hidden = true;
+  if (g.kind === "place" && !cancelled) {
+    const w = Math.abs(g.end.x - g.start.x);
+    // A click (or a tiny drag) gets the default width; one box, then back to Select.
+    if (w * view.s < 8) createText(g.start, TEXT_W);
+    else createText({ x: Math.min(g.start.x, g.end.x), y: Math.min(g.start.y, g.end.y) }, Math.max(MIN_W, w));
+    setTool("select");
+  }
   if (g.kind === "group") {
     previewStrokes(g.strokes, 0, 0);
     const dx = Math.round(g.dx);
@@ -1518,6 +1527,18 @@ surface.addEventListener("pointerdown", (e) => {
   }
   if (e.button !== 0) return;
 
+  if (tools.tool === "text") {
+    // On a text box: type in it, as Select would. Anywhere else: place a new box.
+    const id = target.closest<HTMLElement>(".item")?.dataset.id;
+    if (id && note.items.get(id)?.get("kind") === "text") setTool("select");
+    else {
+      e.preventDefault();
+      leaveFocus();
+      const at = toCanvas(e.clientX, e.clientY);
+      gesture = { kind: "place", start: at, end: at };
+      return;
+    }
+  }
   if (tools.tool !== "select") {
     e.preventDefault();
     gesture = { kind: "ink" };
@@ -1649,7 +1670,19 @@ surface.addEventListener("pointermove", (e) => {
   }
   if (g.kind === "ink") return inkMove(inkPoint(e), view.s);
   const p = toCanvas(e.clientX, e.clientY);
+  if (g.kind === "place") {
+    // The width being drawn; the box's height comes from its text.
+    g.end = p;
+    marqueeEl.hidden = false;
+    marqueeEl.classList.add("place");
+    marqueeEl.style.left = `${Math.min(g.start.x, p.x)}px`;
+    marqueeEl.style.top = `${Math.min(g.start.y, p.y)}px`;
+    marqueeEl.style.width = `${Math.abs(p.x - g.start.x)}px`;
+    marqueeEl.style.height = `${Math.max(34, Math.abs(p.y - g.start.y))}px`;
+    return;
+  }
   if (g.kind === "marquee") {
+    marqueeEl.classList.remove("place");
     const b = { x: Math.min(g.start.x, p.x), y: Math.min(g.start.y, p.y), w: Math.abs(p.x - g.start.x), h: Math.abs(p.y - g.start.y) };
     marqueeEl.hidden = false;
     marqueeEl.style.left = `${b.x}px`;
@@ -1842,8 +1875,10 @@ export function canvasKey(e: KeyboardEvent): boolean {
   }
   if (e.type !== "keydown") return false;
   if (e.key === "Escape") {
+    // Always back to plain Select: stop typing, drop the selection, leave Draw/Erase/Text.
     leaveFocus();
     setSelection([]);
+    setTool("select");
     return true;
   }
   if ((e.key === "k" || e.key === "K") && !isTyping() && !e.ctrlKey && !e.metaKey && !e.altKey && playSelected()) return true;
