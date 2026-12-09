@@ -170,4 +170,7 @@ Project brief: [docs/PROJECT.md](docs/PROJECT.md) · Architecture:
 
 [AGPL-3.0-or-later](LICENSE).
 
+The placeholder Popuko image at the top (`docs/brand/logo.png`) is not mine and is not
+covered by the license; see [NOTICE](NOTICE).
+
 <!-- YOU (optional): credits, thanks to testers, the logo artist. -->
