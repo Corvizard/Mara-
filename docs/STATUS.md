@@ -54,6 +54,14 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
 
+### 2026-12-08 (new README pushed): Claude Code / claude-opus-5-5
+
+- Done: README rebuilt from the user's `README.draft.md` ("Mara-" naming is intentional, AI disclaimer, Popuko placeholder logo `docs/brand/logo.png`, `docs/screenshots/`); `NOTICE` says the logo is not covered by the license (LICENSE stays verbatim AGPL). Pushed to `feat/nearby-sync`.
+- Unfinished: README reaches GitHub's front page only when `feat/nearby-sync` merges into `main`.
+- Next: user may delete `README.draft.md`; `docs/brand/mockups/` is untracked on purpose. Replace the placeholder logo before going public (it stays in git history).
+- Pointers: `README.md` top and "License"; `NOTICE`.
+- KB: nothing transferable.
+
 ### 2026-12-08 (v0.3.10 released; hue slider fixed): Claude Code / claude-opus-5-5
 
 - Done: v0.3.10 tagged and built (draft, 13 files; APKs built locally from the tag and uploaded with checksums). CI caught the toolbar 5 px too wide after the zoom −/+ buttons; fixed `17dae5e`. Hue slider couldn't be dragged with a mouse on desktop (the colour panel cancels presses to keep text focus, which cancels a range input's drag; touch was unaffected); it now follows the pointer itself (`8820010`), with a real-drag UI test that fails without the fix, checked in the WebKitGTK webview.
