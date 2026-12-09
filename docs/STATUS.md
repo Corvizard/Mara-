@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
@@ -37,6 +37,7 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log), and the server login-throttle question below.
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
 - **v0.3.10 released as a draft** (2026-12-08; all desktop builds, server, and both APKs built here from the tag). Fixed after the tag, on the branch: toolbar width (`17dae5e`) and the hue slider's mouse drag (`8820010`, not pushed yet). They ship in the next release.
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
@@ -53,6 +54,14 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-09 (plan 0026, user's v0.3.10 desktop notes): Claude Code / claude-opus-5-5
+
+- Done: Text is a tool (click places, drag sets width, then Select), S/T keys (V kept), Esc always back to Select, text controls in their own toolbar row (`6f59e97`; `just check` green, 6 new UI checks). GIF report was the wrong file. 502 was the user's server rebooting.
+- Unfinished: drag trails near a selected image (plan 0026 step 5; KB: no match). Login throttling behind a tunnel: every request comes from cloudflared's 127.0.0.1, so the per-address throttle is one shared bucket (`crates/mara-server/src/lib.rs:178-190`, `limits.rs` `Guards`); `--trusted-proxy` offered again, waiting for approval.
+- Next: on approval, trusted-proxy fix (mara-server only), then step 5 with the user's answers.
+- Pointers: `app/src/canvas.ts` gesture `place`; `app/src/styles.css` `#tools.text-mode`.
+- KB: nothing transferable yet.
 
 ### 2026-12-08 (new README pushed): Claude Code / claude-opus-5-5
 
@@ -186,40 +195,3 @@ _Last updated: 2026-12-07 by Claude Code / claude-opus-5-5_
 - Pointers: `docs/STATUS.md` "Blocked"; `.github/workflows/ci.yml` (`android`); `app/src/links.ts` `togglePlay`; `app/src/canvas.ts` `position` (`TEXT_LAYER`), `playButton`.
 - KB: added `tauri-2-apps.md` (desktop-only plugin APIs + Android CI check); used `codemirror.md`.
 - Gotchas: I watched only the release runs, so `ci` failed unnoticed for 3 pushes: check `gh run list` for every workflow. `pkill -f <pattern>` kills its own shell (pattern in its command line): use `pgrep -x` names. The canvas captures the pointer, so `dblclick`'s target is the canvas: hit-test with `elementsFromPoint`.
-
-### 2026-11-29 (links, media, Markdown, audio): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync): web links (plan 0016, ADR 0018) + opener/dialog plugins; Media button with videos (blob copies; Range; CORS for app origins); Markdown text boxes (plan 0018, ADR 0019; CodeMirror, lazy chunk); audio notes (plan 0017, ADR 0020; WAV recording); CSP fixes (`connect-src mara:`, `style-src 'unsafe-inline'`).
-- Verified: `just check`; real WebKitGTK dev and release builds (CSP enforced only in release); Android emulator (typing/Enter with real key events, video/audio playback, recording). Not verified: Windows for any of this; 100-box timing.
-- Next step: `docs/plans/0016-url-attachments.md` step 3 (local files, media folder).
-- Pointers: `app/src/editor.ts` (Enter binding), `app/src/canvas.ts` `playFromNote`/`editText`/`finishEditing`, `app/src-tauri/src/notes.rs` `serve_blob`, `app/src-tauri/tauri.conf.json` CSP.
-- KB: added `tauri-2-apps.md` (custom-scheme media + CORS), new `codemirror.md` (Android Enter, CSP styles, bundle, Yjs undo).
-- Gotchas: dev builds don't enforce the CSP: check media/fetch/styles in a release build or on Android; WebKitGTK MediaRecorder WebM misreports duration; my `commit --amend` fallback twice folded work into the previous commit (fixed with soft resets; use a re-stage-and-retry helper instead).
-
-### 2026-11-29 (user requests → plan 0015): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync; UI only): the user tested Windows ("works beautifully") and asked for more colours, rotating drawings, embeds/attachments, Shift-resize; all into 1.0. Plan 0015 done (colour popover, rotate selection, resize tooltip, layering test). Plan 0016 drafted and approved except its dependencies; licence survey for the user (no dependency blocks selling; Mara itself is AGPL).
-- Verified: `just check`; real WebKitGTK in-page checks (`wk-eval.mjs`) of the popover and selection rotation. Not verified: Android for plan 0015.
-- Next step: `docs/plans/0016-url-attachments.md` step 1 after the dependency OK.
-- Pointers: `app/src/colorpanel.ts`; `app/src/canvas.ts` `startTurn`/`previewTurn` and gesture `turn`; `app/src/ink.ts` `rotateStrokes`.
-- KB: nothing transferable.
-- Later topic (user, 2026-11-29): a hosting-as-a-service strategy kept separate from the core app (size limits, abuse by people piling up data). Plans 0017 (audio) and 0018 (Markdown) approved and built the same day. Gotchas: the user wants in-app popovers, not native windows (memory); desktop screenshots capture private windows, so check in-page instead.
-
-### 2026-11-29 (after the power cut): Claude Code / claude-opus-5-5
-
-- Did: the user said "continue unattended" again; taken as approval of plans 0013 and 0014 with the recommended answers (ADRs 0016, 0017 marked *proposed*). 0013 steps 4–5: `scripts/sign-apk.sh`, `just android-release-key`, Android job in `release.yml` (runs only with secrets). Plan 0014 done: bend handle, `app/src/arc.ts` (builds: mara, mara-sync).
-- Verified: `just check` passes (11 new UI checks); arcs checked in the real WebKitGTK app and on the Android emulator (screenshots); sign script tested with the debug key and a throwaway key. Not verified: any CI run, Windows.
-- Then (user approved push): `v0.2.0` tagged; release run 46300765799 passed first time; CI-built AppImage and server checked locally (plan 0013 Log).
-- Next step: user actions in "Start here" bullet 1.
-- Pointers: `docs/plans/0013-release-packaging.md` step 6; `docs/plans/0014-text-on-a-path.md` Log; `docs/decisions/0017-text-on-an-arc.md`.
-- KB: none matched release signing; added `tauri-2-apps.md` entry on post-build APK signing in CI.
-- Gotchas: the box width as arc width looked wrong in the real app (text length now sets the arc); bend drag must use screen pixels (zoom); full-screen `spectacle` captures other windows, so crop to the app.
-
-### 2026-11-29 (release packaging): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync, mara-server): plan 0013 steps 1–3 done ahead of approval (local, independent of its questions): one version source + `just version`, bundle metadata, `release.yml` (draft release on `v*` tags), README install section. Drafted plan 0014 (text on a path).
-- Verified: `just build` makes deb/rpm/AppImage for both apps; both `.deb`s install side by side; the Mara Sync AppImage launches (isolated `XDG_DATA_HOME`). `just check` passes. Not verified: `release.yml` has never run (needs a push). Windows and Android pass `cargo check` (plan 0013 Log), but have not been linked or run.
-- Next step: the user's answers in `docs/plans/0013-release-packaging.md` "Risks and open questions" and `docs/plans/0014-text-on-a-path.md`; then 0013 step 4 (Android signing) and an ADR for distribution.
-- Pointers: `.github/workflows/release.yml`; `docs/dev/WORKFLOW.md` "Release builds"; `app/src-tauri/tauri.conf.json` `bundle`.
-- KB: no match for packaging; nothing added yet (add after the workflow first runs).
-- Gotchas: the second `tauri build` clears `bundle/appimage/`; AppImage ~102 MB vs `.deb` 2.85 MB.
