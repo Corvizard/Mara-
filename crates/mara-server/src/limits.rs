@@ -18,6 +18,27 @@ use tokio::time::Sleep;
 
 /* -------------------------------------------------------- rate limits --- */
 
+/// The address to throttle for a request from `peer` (plan 0027). A tunnel or reverse proxy
+/// on the server machine (Cloudflare Tunnel, Caddy, nginx) connects from loopback, so every
+/// visitor would share one key: one stranger's wrong passwords would hold up everyone's
+/// sign-in. From loopback only, the visitor's address is taken from the proxy's header
+/// (`CF-Connecting-IP`, else the last `X-Forwarded-For` entry, which the nearest proxy
+/// added, else `X-Real-IP`). Other peers can't set it: their headers are ignored.
+pub fn client_key(peer: IpAddr, headers: &axum::http::HeaderMap) -> String {
+    let forwarded = || {
+        let get = |name| headers.get(name).and_then(|v| v.to_str().ok());
+        get("cf-connecting-ip")
+            .or_else(|| get("x-forwarded-for").and_then(|v| v.rsplit(',').next()))
+            .or_else(|| get("x-real-ip"))
+            .and_then(|v| v.trim().parse::<IpAddr>().ok())
+    };
+    let ip = match peer.is_loopback() {
+        true => forwarded().unwrap_or(peer),
+        false => peer,
+    };
+    ip_key(ip)
+}
+
 /// Most entries a [`Throttle`] keeps; past it, the stalest are dropped.
 const MAX_ENTRIES: usize = 50_000;
 
@@ -178,10 +199,10 @@ impl Default for Guards {
         Self {
             // Per address: 10 free tries, then 1 s doubling up to 15 minutes.
             login_ip: Throttle::new(10, Duration::from_secs(1), Duration::from_secs(15 * 60)),
-            // Per account: 5 free tries, then 2 s doubling up to a minute. Capped low so an
-            // attacker can't lock the owner out for long; each guess still costs the attacker
-            // a full Argon2id run (keys.rs).
-            login_user: Throttle::new(5, Duration::from_secs(2), Duration::from_secs(60)),
+            // Per account: 5 free tries, then 2 s doubling up to 15 minutes (about 100
+            // guesses a day). It can be this long because it holds up only devices the
+            // account has never used: known devices skip it (plan 0027).
+            login_user: Throttle::new(5, Duration::from_secs(2), Duration::from_secs(15 * 60)),
             signup_ip: Quota::new(3, Duration::from_secs(3600)),
             signup_all: Quota::new(30, Duration::from_secs(3600)),
             budget: Arc::new(tokio::sync::Semaphore::new(MEMORY_BUDGET >> 10)),
@@ -224,6 +245,22 @@ impl Guards {
         match (self.login_ip.blocked(ip), self.login_user.blocked(user)) {
             (Some(a), Some(b)) => Some(a.max(b)),
             (a, b) => a.or(b),
+        }
+    }
+
+    /// A login from a device the account knows (plan 0027): only its address is throttled,
+    /// so guessing at the account doesn't hold up its owner's own devices.
+    pub fn device_login_blocked(&self, ip: &str) -> Option<Duration> {
+        self.login_ip.blocked(ip)
+    }
+
+    /// The result of a known device's login. It leaves the account's count alone: a
+    /// success there would hand someone guessing at the account fresh free tries.
+    pub fn device_login_result(&self, ip: &str, ok: bool) {
+        if ok {
+            self.login_ip.succeeded(ip);
+        } else {
+            self.login_ip.failed(ip);
         }
     }
 
@@ -328,12 +365,14 @@ impl Drop for Pass {
 
 impl Gate {
     /// A place for a connection from `addr`, or None if the server or that address is full.
+    /// Loopback has no per-address cap: there it is a tunnel or proxy carrying every
+    /// visitor (plan 0027), and only the server machine can connect from it.
     pub fn admit(self: &Arc<Self>, addr: SocketAddr) -> Option<Pass> {
         let all = self.all.clone().try_acquire_owned().ok()?;
         let key = ip_key(addr.ip());
         let mut m = self.per_ip.lock().unwrap();
         let n = m.entry(key.clone()).or_insert(0);
-        if *n >= MAX_PER_IP {
+        if *n >= MAX_PER_IP && !addr.ip().is_loopback() {
             return None;
         }
         *n += 1;
@@ -578,6 +617,51 @@ mod tests {
         drop(passes);
         assert!(g.admit(addr).is_some());
         assert!(g.per_ip.lock().unwrap().len() <= 1);
+    }
+
+    #[test]
+    fn loopback_connections_have_no_per_address_cap() {
+        // A local tunnel carries every visitor; only the total applies (plan 0027).
+        let g = Arc::new(Gate::default());
+        let addr: SocketAddr = "127.0.0.1:1".parse().unwrap();
+        let _passes: Vec<Pass> = (0..=MAX_PER_IP).map(|_| g.admit(addr).unwrap()).collect();
+    }
+
+    #[test]
+    fn visitor_address_comes_from_a_local_proxy_only() {
+        use axum::http::{HeaderMap, HeaderValue};
+        let h = |pairs: &[(&'static str, &'static str)]| {
+            let mut m = HeaderMap::new();
+            for (k, v) in pairs {
+                m.insert(*k, HeaderValue::from_static(v));
+            }
+            m
+        };
+        let local: IpAddr = "127.0.0.1".parse().unwrap();
+        let remote: IpAddr = "198.51.100.7".parse().unwrap();
+        let cf = h(&[
+            ("cf-connecting-ip", "203.0.113.1"),
+            ("x-forwarded-for", "203.0.113.9"),
+        ]);
+        assert_eq!(client_key(local, &cf), "203.0.113.1");
+        // The last X-Forwarded-For entry is the one the nearest proxy added.
+        let xff = h(&[("x-forwarded-for", "10.0.0.1, 203.0.113.2")]);
+        assert_eq!(client_key(local, &xff), "203.0.113.2");
+        assert_eq!(
+            client_key(local, &h(&[("x-real-ip", "203.0.113.3")])),
+            "203.0.113.3"
+        );
+        // From anywhere else the headers are ignored: they could be made up.
+        assert_eq!(client_key(remote, &cf), "198.51.100.7");
+        // Nonsense, or no header: the peer itself.
+        assert_eq!(
+            client_key(local, &h(&[("cf-connecting-ip", "not an ip")])),
+            "127.0.0.1"
+        );
+        assert_eq!(
+            client_key("::1".parse().unwrap(), &HeaderMap::new()),
+            "0:0:0:0::/64"
+        );
     }
 
     #[tokio::test(flavor = "current_thread", start_paused = true)]

@@ -48,7 +48,14 @@ struct UserFile {
     /// Present until the address is verified: the account can't log in meanwhile.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     verify: Option<Verify>,
+    /// Devices that signed in before (plan 0027): SHA-256 of each one's device secret, hex,
+    /// oldest first. Their logins skip the per-account wait that wrong guesses cause.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    devices: Vec<String>,
 }
+
+/// Most remembered devices per account; a new one pushes out the oldest.
+const DEVICES_PER_USER: usize = 20;
 
 /// An emailed code being waited for.
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -422,6 +429,7 @@ impl Store {
                 created: unix_now(),
                 email: None,
                 verify: None,
+                devices: Vec::new(),
             },
         )
         .map_err(|e| e.to_string())
@@ -486,6 +494,7 @@ impl Store {
                     sent: now,
                     sends: 1,
                 }),
+                devices: Vec::new(),
             },
         )
         .map_err(|e| SignupRefused::Io(e.to_string()))?;
@@ -748,6 +757,36 @@ impl Store {
         Some(session.user.clone())
     }
 
+    /// Did `device` sign in to `user` before (plan 0027)? Only its hash is stored.
+    pub fn known_device(&self, user: &str, device: &[u8]) -> bool {
+        let hash = Sha256::digest(device);
+        self.read_user(user).is_some_and(|f| {
+            f.devices
+                .iter()
+                .filter_map(|d| keys::from_hex(d))
+                .any(|d| same(&d, &hash))
+        })
+    }
+
+    /// After a successful login: the device secret to keep. A device already known keeps
+    /// its own; otherwise a new one is made and remembered (the oldest past
+    /// [`DEVICES_PER_USER`] is forgotten).
+    pub fn remember_device(&self, user: &str, device: Option<&[u8]>) -> io::Result<String> {
+        if let Some(d) = device.filter(|d| self.known_device(user, d)) {
+            return Ok(keys::to_hex(d));
+        }
+        let secret = random::<32>();
+        let _lock = self.users.lock().unwrap();
+        let mut file = self
+            .read_user(user)
+            .ok_or_else(|| io::Error::other("no such account"))?;
+        file.devices.push(keys::to_hex(&Sha256::digest(secret)));
+        let extra = file.devices.len().saturating_sub(DEVICES_PER_USER);
+        file.devices.drain(..extra);
+        self.write_user(user, &file)?;
+        Ok(keys::to_hex(&secret))
+    }
+
     /// Set a new password (plan 0008), proven by the current one or the recovery code.
     /// Encrypted accounts send their master key wrapped for the new password, so no note
     /// is re-encrypted. Ends every session of the account: other devices must log in with
@@ -784,6 +823,8 @@ impl Store {
         file.salt = keys::to_hex(salt);
         file.auth_hash = keys::to_hex(&keys::auth_hash(&AuthKey(auth.try_into().unwrap())));
         file.key = key.map(keys::to_hex);
+        // A new password forgets every device: each is remembered again at its next login.
+        file.devices.clear();
         self.write_user(user, &file)
             .map_err(|e| PasswordRefused::Io(e.to_string()))?;
         self.tokens.lock().unwrap().retain(|_, s| s.user != user);

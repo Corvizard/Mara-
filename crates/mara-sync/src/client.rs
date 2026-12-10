@@ -329,6 +329,9 @@ pub struct Client {
     user: String,
     auth: AuthKey,
     token: Option<String>,
+    /// The secret the server gave this device at its last login (plan 0027): sent with the
+    /// next one, so someone guessing at the account can't hold this device up.
+    device: Option<String>,
 }
 
 /// Just the login key.
@@ -460,7 +463,20 @@ impl Client {
             user: user.to_owned(),
             auth,
             token: None,
+            device: None,
         }
+    }
+
+    /// Use a device secret saved from an earlier login.
+    pub fn with_device(mut self, device: Option<String>) -> Self {
+        self.device = device;
+        self
+    }
+
+    /// The device secret to save for the next login (changes only when the server gives a
+    /// new one).
+    pub fn device(&self) -> Option<&str> {
+        self.device.as_deref()
     }
 
     /// The login key this client uses (to save it, so the device can log in again).
@@ -472,8 +488,15 @@ impl Client {
         #[derive(Deserialize)]
         struct Token {
             token: String,
+            /// Servers before plan 0027 don't send one.
+            #[serde(default)]
+            device: Option<String>,
         }
-        let body = serde_json::json!({ "user": self.user, "auth": keys::to_hex(&self.auth.0) });
+        let body = serde_json::json!({
+            "user": self.user,
+            "auth": keys::to_hex(&self.auth.0),
+            "device": self.device,
+        });
         let resp = self
             .agent
             .post(format!("{}/v1/login", self.base))
@@ -482,6 +505,9 @@ impl Client {
             .map_err(http_err)?;
         let t: Token = json(resp)?;
         self.token = Some(t.token);
+        if t.device.is_some() {
+            self.device = t.device;
+        }
         Ok(())
     }
 

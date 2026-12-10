@@ -36,6 +36,9 @@ struct Account {
     /// notes here are plaintext anyway; never sent to the server unwrapped.
     #[serde(default)]
     master: Option<String>,
+    /// The device secret the server gave at the last login (plan 0027).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    device: Option<String>,
 }
 
 impl Account {
@@ -111,6 +114,21 @@ fn load_account(dir: &Path) -> Option<Account> {
 /// Write the account file readable by the user only (it can log in as them).
 fn save_account(dir: &Path, account: &Account) -> Result<(), String> {
     save_private(dir, &account_path(dir), account)
+}
+
+/// Keep the device secret the server just gave (plan 0027), unless the account was changed
+/// meanwhile (connected again, new password): then the next sync's login brings its own.
+fn save_device(dir: &Path, used: &Account, device: &str) {
+    let Some(mut now) = load_account(dir) else {
+        return;
+    };
+    if (&now.url, &now.user, &now.auth) != (&used.url, &used.user, &used.auth) {
+        return;
+    }
+    now.device = Some(device.to_owned());
+    if let Err(e) = save_account(dir, &now) {
+        eprintln!("mara-sync: couldn't save the device secret: {e}");
+    }
 }
 
 /// Write `value` as JSON to `path` (in `dir`), readable by the user only.
@@ -262,7 +280,8 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
                     continue;
                 }
             };
-            let client = Client::new(&account.url, &account.user, auth);
+            let client =
+                Client::new(&account.url, &account.user, auth).with_device(account.device.clone());
             engine = Some((
                 key,
                 Engine::new(client, local, state_path(&shared.dir, &account), codec),
@@ -286,6 +305,11 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
             let _notes = NOTES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
             eng.sync_once()
         };
+        if let Some(d) = eng.client.device()
+            && account.device.as_deref() != Some(d)
+        {
+            save_device(&shared.dir, &account, d);
+        }
         {
             let mut st = shared.status.lock().unwrap();
             st.syncing = false;
@@ -764,6 +788,7 @@ fn use_session(
             user: user.clone(),
             auth: keys::to_hex(&session.client.auth_key().0),
             master: session.master.as_ref().map(|m| keys::to_hex(&m.0)),
+            device: session.client.device().map(str::to_owned),
         },
     )?;
     {
@@ -806,6 +831,7 @@ pub fn sync_change_password(old_password: String, new_password: String) -> Resul
         e => e.to_string(),
     })?;
     account.auth = keys::to_hex(&auth.0);
+    account.device = None; // the server forgot every device; the next login gets a new one
     save_account(&s.dir, &account)?;
     sync_now(None);
     Ok(())
@@ -823,6 +849,7 @@ pub fn sync_new_recovery_code() -> Result<String, String> {
         .map(AuthKey)
         .ok_or("saved account is damaged; connect again")?;
     let code = Client::new(&account.url, &account.user, auth)
+        .with_device(account.device.clone())
         .new_recovery_code(&master)
         .map_err(|e| e.to_string())?;
     Ok(code.display())

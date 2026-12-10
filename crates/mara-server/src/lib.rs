@@ -169,8 +169,8 @@ fn slow_down(wait: std::time::Duration) -> Response {
     r
 }
 
-/// The client's address key for limits (see [`limits::ip_key`]); "unknown" when served
-/// without connection info.
+/// The client's address key for limits (see [`limits::client_key`]: the visitor's own
+/// address behind a local tunnel or proxy); "unknown" when served without connection info.
 struct ClientIp(String);
 
 impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientIp {
@@ -185,7 +185,7 @@ impl<S: Send + Sync> axum::extract::FromRequestParts<S> for ClientIp {
             .get::<axum::extract::ConnectInfo<limits::PeerAddr>>();
         Ok(Self(addr.map_or_else(
             || "unknown".to_owned(),
-            |a| limits::ip_key(a.0.0.ip()),
+            |a| limits::client_key(a.0.0.ip(), &parts.headers),
         )))
     }
 }
@@ -222,11 +222,17 @@ async fn salt(State(store): Shared, Path(user): Path<String>) -> Json<SaltReply>
 struct LoginRequest {
     user: String,
     auth: String,
+    /// The device secret from an earlier login, if any (plan 0027).
+    #[serde(default)]
+    device: Option<String>,
 }
 
 #[derive(Serialize)]
 struct LoginReply {
     token: String,
+    /// The device secret to send with the next login (plan 0027).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    device: Option<String>,
 }
 
 async fn login(
@@ -235,14 +241,35 @@ async fn login(
     ClientIp(ip): ClientIp,
     Json(req): Json<LoginRequest>,
 ) -> Response {
-    if let Some(wait) = guards.login_blocked(&ip, &req.user) {
+    // A device that signed in before skips the account's wait (plan 0027), so someone
+    // guessing at this account can't keep its owner's own devices out.
+    let device = req.device.as_deref().and_then(keys::from_hex);
+    let known = device
+        .as_deref()
+        .is_some_and(|d| store.known_device(&req.user, d));
+    let blocked = match known {
+        true => guards.device_login_blocked(&ip),
+        false => guards.login_blocked(&ip, &req.user),
+    };
+    if let Some(wait) = blocked {
         return slow_down(wait);
     }
     let auth = keys::from_hex(&req.auth).unwrap_or_default();
     let token = store.login(&req.user, &auth);
-    guards.login_result(&ip, &req.user, token != Err(store::LoginRefused::Wrong));
+    let ok = token != Err(store::LoginRefused::Wrong);
+    match known {
+        true => guards.device_login_result(&ip, ok),
+        false => guards.login_result(&ip, &req.user, ok),
+    }
     match token {
-        Ok(token) => Json(LoginReply { token }).into_response(),
+        Ok(token) => {
+            // Without a remembered device the login still works, as before.
+            let device = store
+                .remember_device(&req.user, device.as_deref())
+                .inspect_err(|e| eprintln!("mara-server: couldn't remember a device: {e}"))
+                .ok();
+            Json(LoginReply { token, device }).into_response()
+        }
         Err(store::LoginRefused::Wrong) => {
             status(StatusCode::UNAUTHORIZED, "wrong username or password")
         }

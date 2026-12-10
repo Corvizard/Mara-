@@ -412,6 +412,20 @@ fn wrong_password_is_refused() {
     assert!(e.sync_once().is_err());
 }
 
+#[test]
+fn the_client_keeps_its_device_secret_between_logins() {
+    // Plan 0027: the secret from the first login is sent with the next and stays the same,
+    // so the app saves it once.
+    let dir = temp("devsecret");
+    let base = server(&dir);
+    let session = client::connect(&base, "alice", PASSWORD, false).unwrap();
+    let first = session.client.device().expect("a device secret").to_owned();
+    let auth = client::derive_login(&base, "alice", PASSWORD).unwrap();
+    let mut again = Client::new(&base, "alice", auth).with_device(Some(first.clone()));
+    again.login().unwrap();
+    assert_eq!(again.device(), Some(first.as_str()));
+}
+
 // ---- Phase 3 (plan 0008) ----
 
 const NEW_PASSWORD: &str = "a brand new password";

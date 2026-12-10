@@ -140,3 +140,114 @@ fn right_password_works_after_wrong_ones_and_clears_the_count() {
         assert_eq!(post_json(&addr, "/v1/login", &wrong).0, 401);
     }
 }
+
+/* Plan 0027: a tunnel's visitors are told apart, and known devices skip the account's wait. */
+
+/// `POST` as a tunnel on this machine forwards it: from 127.0.0.1, with the visitor's
+/// address in `CF-Connecting-IP`.
+fn post_via_tunnel(addr: &str, visitor: &str, path: &str, body: &str) -> (u16, String) {
+    let head = format!(
+        "POST {path} HTTP/1.1\r\nHost: x\r\nCF-Connecting-IP: {visitor}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n",
+        body.len()
+    );
+    let (code, reply, _) = exchange(addr, &head, body.as_bytes());
+    (code, reply)
+}
+
+/// alice's login body with `password` and an optional device secret.
+fn login_body(addr: &str, password: &str, device: Option<&str>) -> String {
+    let (_, reply, _) = exchange(addr, "GET /v1/salt/alice HTTP/1.1\r\nHost: x\r\n\r\n", b"");
+    let salt: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    let salt = keys::from_hex(salt["salt"].as_str().unwrap()).unwrap();
+    let auth = keys::derive_auth(password, &salt).unwrap();
+    serde_json::json!({ "user": "alice", "auth": keys::to_hex(&auth.0), "device": device })
+        .to_string()
+}
+
+#[test]
+fn one_visitors_wrong_passwords_dont_hold_up_the_others_behind_a_tunnel() {
+    let addr = server("tunnel");
+    // Twelve wrong tries from one visitor, spread over names so no account is the limit.
+    let codes: Vec<u16> = (0..12)
+        .map(|i| {
+            let body = format!(r#"{{"user":"guess{i}","auth":"{}"}}"#, "00".repeat(32));
+            post_via_tunnel(&addr, "203.0.113.1", "/v1/login", &body).0
+        })
+        .collect();
+    assert_eq!(codes[11], 429, "that visitor is held up: {codes:?}");
+    // Another visitor through the same tunnel signs in at once.
+    let body = login_body(&addr, PASSWORD, None);
+    let (code, reply) = post_via_tunnel(&addr, "203.0.113.2", "/v1/login", &body);
+    assert_eq!(code, 200, "{reply}");
+}
+
+#[test]
+fn a_known_device_signs_in_while_the_account_is_under_attack() {
+    let addr = server("device");
+    let (code, reply) = post_via_tunnel(
+        &addr,
+        "198.51.100.1",
+        "/v1/login",
+        &login_body(&addr, PASSWORD, None),
+    );
+    assert_eq!(code, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    let device = v["device"].as_str().expect("a device secret").to_owned();
+
+    // Someone else guesses at alice from many addresses until the account must wait.
+    let wrong = format!(r#"{{"user":"alice","auth":"{}"}}"#, "00".repeat(32));
+    for i in 0..7 {
+        post_via_tunnel(&addr, &format!("203.0.113.{}", 10 + i), "/v1/login", &wrong);
+    }
+    let fresh = login_body(&addr, PASSWORD, None);
+    assert_eq!(
+        post_via_tunnel(&addr, "198.51.100.2", "/v1/login", &fresh).0,
+        429,
+        "a new device waits"
+    );
+
+    // alice's own device still gets in, and keeps its secret.
+    let body = login_body(&addr, PASSWORD, Some(&device));
+    let (code, reply) = post_via_tunnel(&addr, "198.51.100.1", "/v1/login", &body);
+    assert_eq!(code, 200, "{reply}");
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    assert_eq!(v["device"].as_str(), Some(device.as_str()));
+    // The password is still required, and a made-up secret is just an unknown device.
+    let wrong_with_device =
+        serde_json::json!({ "user": "alice", "auth": "00".repeat(32), "device": device })
+            .to_string();
+    assert_eq!(
+        post_via_tunnel(&addr, "198.51.100.1", "/v1/login", &wrong_with_device).0,
+        401
+    );
+    let made_up = login_body(&addr, PASSWORD, Some(&"ab".repeat(32)));
+    assert_eq!(
+        post_via_tunnel(&addr, "198.51.100.3", "/v1/login", &made_up).0,
+        429
+    );
+}
+
+#[test]
+fn a_new_password_forgets_the_devices() {
+    let addr = server("forget");
+    let (_, reply) = post_json(&addr, "/v1/login", &login_body(&addr, PASSWORD, None));
+    let v: serde_json::Value = serde_json::from_str(&reply).unwrap();
+    let device = v["device"].as_str().unwrap().to_owned();
+    mara_sync::client::change_password(
+        &format!("http://{addr}"),
+        "alice",
+        PASSWORD,
+        "a new password",
+        None,
+    )
+    .unwrap();
+    let wrong = format!(r#"{{"user":"alice","auth":"{}"}}"#, "00".repeat(32));
+    for i in 0..7 {
+        post_via_tunnel(&addr, &format!("203.0.113.{}", 10 + i), "/v1/login", &wrong);
+    }
+    let body = login_body(&addr, "a new password", Some(&device));
+    assert_eq!(
+        post_via_tunnel(&addr, "198.51.100.1", "/v1/login", &body).0,
+        429
+    );
+}

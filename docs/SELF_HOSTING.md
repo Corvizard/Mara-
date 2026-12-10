@@ -209,9 +209,11 @@ default `--listen 0.0.0.0:8787` so devices at home also reach it directly. If yo
 want it reachable through the tunnel or web server, start it with `--listen
 127.0.0.1:8787` (same computer only).
 
-Behind a tunnel or proxy every request seems to come from the proxy, so the limits on
-wrong passwords and sign-ups count everyone together: someone guessing passwords can
-make everyone wait.
+Behind a tunnel or proxy on the same computer, the server reads each visitor's own address
+from the header the tunnel adds (`CF-Connecting-IP`, `X-Forwarded-For` or `X-Real-IP`), so
+the limits on wrong passwords and sign-ups count each visitor on their own. Caddy and
+nginx need no extra setting for this. A proxy on *another* computer isn't trusted this
+way: there every visitor counts as that computer.
 
 ### When port forwarding can't work
 
@@ -294,13 +296,18 @@ Make account codes as that user: `sudo -u mara mara-server invite alice --data
 
 The server is built to be safe on the open internet:
 
-- **Wrong passwords** slow down: after 5 wrong tries an account waits 2 s, doubling up to a
-  minute; after 10 from one address (IPv6: one /64), 1 s doubling up to 15 minutes.
+- **Wrong passwords** slow down: after 10 from one address (IPv6: one /64), it waits 1 s,
+  doubling up to 15 minutes. After 5 wrong tries at one account, new devices signing in
+  to it wait 2 s, doubling up to 15 minutes (about 100 guesses a day). Devices that
+  signed in to the account before don't wait for that, so someone guessing at your
+  account can't keep your own devices out. A new password makes every device sign in
+  again with it.
 - **Storage** per account as set on the admin page; a full account's devices say "the
   server's storage limit is reached". Deleted notes free their space at once. Images no
   device has reported in use for 30 days are deleted (devices report once a day; while no
   device syncs, nothing is deleted).
-- **Connections:** 1024 at once, 32 per address, closed after 60 s idle or 15 minutes in
+- **Connections:** 1024 at once, 32 per address (no per-address limit for a tunnel or
+  proxy on the same computer, which carries everyone), closed after 60 s idle or 15 minutes in
   all (devices reconnect). Requests before logging in carry at most 16 KiB.
 - **Sessions** end after a day unused or 30 days in all; devices log in again by themselves.
 - The data folder is readable by the server's user only (Linux; on Windows, keep it inside
