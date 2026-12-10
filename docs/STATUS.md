@@ -37,7 +37,8 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log), and the server login-throttle question below.
+- **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
+- **Plan 0027 done** (`596bed1`, not pushed; ADR 0026): visitors behind a local tunnel are throttled one by one; known devices skip the per-account wait, now 15 min. Needs a server + Mara Sync release to reach the user's server.
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
 - **v0.3.10 released as a draft** (2026-12-08; all desktop builds, server, and both APKs built here from the tag). Fixed after the tag, on the branch: toolbar width (`17dae5e`) and the hue slider's mouse drag (`8820010`, not pushed yet). They ship in the next release.
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
@@ -54,6 +55,14 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-09 (plan 0027, login hardening): Claude Code / claude-opus-5-5
+
+- Done: from loopback, the throttled address is the visitor's (`limits.rs` `client_key`); loopback has no per-address connection cap; device secrets (`store.rs` `known_device`, `remember_device`; `lib.rs` `login`; client `with_device`; `account.json` `device`); account cap 60 s → 15 min. 4 new tests; `just check` green. SELF_HOSTING "Limits and safety" + tunnel paragraph rewritten.
+- Unfinished: not tried against the user's real tunnel. Offered, not approved: common-password check at sign-up; admin notice of attacks.
+- Next: release (server + Mara Sync together) when the user asks; plan 0026 step 5.
+- Pointers: `docs/decisions/0026-login-throttle-behind-proxies-and-known-devices.md`; `crates/mara-server/tests/hardening.rs` (last three tests).
+- KB: corrected + added `~/AI_BASE/knowledge/rust-axum-servers.md` "Login throttles behind a tunnel, without owner lockout" (AI_BASE c6972a9).
 
 ### 2026-12-09 (plan 0026, user's v0.3.10 desktop notes): Claude Code / claude-opus-5-5
 
@@ -186,12 +195,3 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 - Pointers: `docs/SYNC-TEST.md`; `docs/SELF_HOSTING.md`; `app/src/sync/panel.ts` (connect form); `crates/mara-server/src/lib.rs` (routes).
 - KB: nothing transferable.
 - Gotchas: on a PC, Mara and Mara Sync share the notes folder, so connecting uploads existing notes.
-
-### 2026-11-30 (release candidates, user feedback): Claude Code / claude-opus-5-5
-
-- Did (builds: mara, mara-sync): local files (plan 0016 step 3, `files.rs`); release candidates v0.3.0–v0.3.2 (user-approved pushes/tags); from the user's Windows tests: video clicks move, ▶/double-click/K play, text above media, Text button, Markdown live preview (ADR 0019 changed); APKs for v0.3.2 (found + fixed an Android-only compile break, `a6547f7`); CI `android` type-check job.
-- Verified: `just check`; real WebKitGTK (video play paths, live preview, file commands); Android emulator (both arm64 APKs start); CI `android` job green. Not verified: native file dialogs (unclickable here), Windows (user). 100 Markdown boxes render in ~32 ms (plan 0018 Log).
-- Next step: push `07e652b` and confirm `ci` is green; then the Blocked list.
-- Pointers: `docs/STATUS.md` "Blocked"; `.github/workflows/ci.yml` (`android`); `app/src/links.ts` `togglePlay`; `app/src/canvas.ts` `position` (`TEXT_LAYER`), `playButton`.
-- KB: added `tauri-2-apps.md` (desktop-only plugin APIs + Android CI check); used `codemirror.md`.
-- Gotchas: I watched only the release runs, so `ci` failed unnoticed for 3 pushes: check `gh run list` for every workflow. `pkill -f <pattern>` kills its own shell (pattern in its command line): use `pgrep -x` names. The canvas captures the pointer, so `dblclick`'s target is the canvas: hit-test with `elementsFromPoint`.
