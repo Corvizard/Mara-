@@ -38,7 +38,7 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
-- **Plan 0027 done** (`596bed1`, not pushed; ADR 0026): visitors behind a local tunnel are throttled one by one; known devices skip the per-account wait, now 15 min. Needs a server + Mara Sync release to reach the user's server.
+- **v0.3.12 draft release** (2026-12-09, tag `v0.3.12`, branch pushed): 13 files (CI desktop + server builds; both APKs built here from the tag, debug-signed, added to SHA256SUMS), release notes written. Carries plan 0026 (Text tool, keys) and plan 0027 (ADR 0026: per-visitor throttling behind a local tunnel; known devices skip the per-account wait, now 15 min). Waiting for the user to publish it.
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
 - **v0.3.10 released as a draft** (2026-12-08; all desktop builds, server, and both APKs built here from the tag). Fixed after the tag, on the branch: toolbar width (`17dae5e`) and the hue slider's mouse drag (`8820010`, not pushed yet). They ship in the next release.
 - **Plan 0021** steps 1–8 done; invitation links dropped by the user.
