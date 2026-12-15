@@ -8,6 +8,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { dismissable, toast } from "../dom";
 import { initAppearanceSync } from "./appearance";
+import { initSyncSettings, logShown } from "./settings";
 import type { AppHooks } from "../main";
 import "./panel.css";
 
@@ -68,8 +69,6 @@ interface Nearby {
 let hooks: AppHooks;
 let status: Status | null = null;
 let nearby: Nearby | null = null;
-/** Keep syncing in the tray when the window closes (desktop) or in the background (Android). */
-let tray: boolean | null = null;
 /** Set while a pairing code is shown; ticks its countdown. */
 let pairingShown = false;
 let ticker = 0;
@@ -118,6 +117,7 @@ export function initSync(h: AppHooks): void {
   void listen("mara-nearby-status", () => void refreshNearby());
   window.addEventListener("focus", () => void invoke("sync_now"));
   void refresh();
+  void initSyncSettings(render);
   initAppearanceSync();
 }
 
@@ -134,7 +134,6 @@ async function refresh(): Promise<void> {
   }
   if (!nearby) {
     nearby = await invoke<Nearby>("nearby_status").catch(() => null);
-    tray = await invoke<boolean | null>("sync_background", { on: null }).catch(() => null);
   }
   render();
 }
@@ -189,28 +188,55 @@ function render(): void {
   button.textContent = state === "off" ? "Sync" : state === "error" ? "Sync ⚠" : "Synced";
   button.title = s?.waiting ? "Waiting for your account to be approved" : (s?.last_error ?? (s?.last_sync ? `Last synced ${timeAgo(s.last_sync)}` : "Sync"));
   if (panel.hidden || !s || subview) return;
-  panel.replaceChildren(...nearbySection(), ...serverSection(s), ...trayOption());
+  panel.replaceChildren(...nearbySection(), ...serverSection(s), ...logSection());
 }
 
-function trayOption(): HTMLElement[] {
-  if (tray === null) return [];
-  const phone = /Android/i.test(navigator.userAgent);
-  const box = el("input", { type: "checkbox", checked: tray });
-  const msg = el("p", { className: "sync-msg" });
-  box.addEventListener("change", async () => {
-    try {
-      tray = await invoke<boolean | null>("sync_background", { on: box.checked });
-    } catch (err) {
-      box.checked = false;
-      msg.textContent = String(err);
-    }
+/* ---------------------------------------------------------------- log --- */
+
+interface LogEntry {
+  at: number;
+  since: number;
+  passes: number;
+  with: string;
+  created: number;
+  changed: number;
+  deleted: number;
+  received: number;
+  sent: number;
+  error?: string;
+}
+
+/** The sync log (plan 0028), when turned on in the "⋯" menu: the latest passes, newest
+ *  first. Filled in once the entries arrive. */
+function logSection(): HTMLElement[] {
+  if (!logShown()) return [];
+  const list = el("ul", { className: "sync-log" });
+  const clear = el("button", { type: "button", className: "sync-link", textContent: "Clear" });
+  clear.addEventListener("click", () => void invoke("sync_log_clear").then(render));
+  void invoke<LogEntry[]>("sync_log").then((entries) => {
+    list.replaceChildren(
+      ...(entries.length ? entries.map(logRow) : [el("li", { className: "sync-hint", textContent: "Nothing yet." })]),
+    );
   });
-  return [
-    phone
-      ? el("label", { className: "sync-encrypt sync-tray", title: "Android shows a notification while it runs." }, box, " Keep syncing in the background")
-      : el("label", { className: "sync-encrypt sync-tray", title: "Closing the window hides it; Mara Sync keeps syncing until you choose Quit in the tray." }, box, " Keep syncing in the tray when closed"),
-    msg,
-  ];
+  return [el("h3", { className: "sync-log-head" }, "Sync log", clear), list];
+}
+
+function logRow(e: LogEntry): HTMLElement {
+  const moved = [
+    e.created && `${e.created} new`,
+    e.changed && `${e.changed} updated`,
+    e.deleted && `${e.deleted} deleted`,
+    e.sent && `${e.sent} ${e.sent === 1 ? "edit" : "edits"} sent`,
+  ].filter(Boolean);
+  const what = e.error ?? (moved.length ? moved.join(", ") : "up to date");
+  const times = e.passes > 1 ? ` (${e.passes}× since ${timeAgo(e.since)})` : "";
+  return el(
+    "li",
+    { className: e.error ? "sync-log-error" : "", title: e.error ?? "" },
+    el("span", { className: "sync-when", textContent: timeAgo(e.at) }),
+    el("span", { className: "sync-name", textContent: e.with === "server" ? "Server" : e.with }),
+    el("span", { className: "sync-log-what", textContent: what + times }),
+  );
 }
 
 /* ------------------------------------------------------------- nearby --- */
