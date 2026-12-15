@@ -296,7 +296,9 @@
 #sync-interval-panel input,
 #sync-interval-panel select {
   width: 100%;
-  padding: 6px 8px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 8px;
   border: 1px solid var(--line);
   border-radius: 6px;
   color: var(--fg);

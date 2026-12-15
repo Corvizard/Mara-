@@ -102,7 +102,7 @@ export async function initSyncSettings(logChanged: () => void): Promise<void> {
     presets.append(b);
     return [secs, b] as const;
   });
-  const amount = el("input", { type: "number", min: "1", step: "1", required: true });
+  const amount = el("input", { type: "number", min: "0", step: "any", required: true });
   const unit = el("select");
   for (const [name, secs] of UNITS) unit.append(el("option", { value: String(secs), textContent: name }));
   const form = el("form", {}, el("label", {}, "Every ", amount), el("label", {}, "Unit ", unit), el("button", { type: "submit", textContent: "Apply" }));
