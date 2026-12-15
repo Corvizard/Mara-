@@ -37,6 +37,8 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
+- **Test builds of today's client** (2026-12-14, from `6cef18a`, version still 0.3.12): phone `target/mara-sync-test-arm64.apk` (test key, installs over v0.3.12); PC `target/release/mara-sync` (runs as is on Arch), plus `target/release/bundle/deb|rpm/*Sync*0.3.12*`. Local AppImage fails (linuxdeploy; KB `tauri-2-release-builds.md`, last entry); CI builds AppImages at release.
 - **Plan 0028 done** (2026-12-14, mara-sync, not pushed): ⋯ menu → Auto sync (15 s / 1 / 5 / 15 min / custom 15 s–24 h / Manual only), Show sync log, Keep syncing; ADR 0027. Plus the startup fix `496dea8` (new notes pulled at app start now show). Verified on desktop (two instances) and the Android 36 emulator. Next: the user tries it; ships in the next release.
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
 - **v0.3.12 published** (2026-12-09, after a review of v0.3.11..v0.3.12; tag `v0.3.12`): 13 files (CI desktop + server builds; both APKs built here from the tag, debug-signed, added to SHA256SUMS), release notes written. Carries plan 0026 (Text tool, keys) and plan 0027 (ADR 0026: per-visitor throttling behind a local tunnel; known devices skip the per-account wait, now 15 min). Next: the user updates the server and every Mara Sync together.
@@ -62,7 +64,8 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 - Done (mara-sync): `sync.rs` `auto_interval` / `sync_set_interval` (`sync/settings.json`), both loops follow it, manual only = nothing syncs until "Sync now" (which now does nearby too); `sync_log.rs` (`sync/log.json`, 50 entries, quiet passes fold); `app/src/sync/settings.ts` puts Auto sync…, Show sync log, Keep syncing in the "⋯" menu (user: that menu is the settings). ADR 0027. `just check` green.
 - Verified: real app with two desktop instances + Android 36 emulator; details in plan 0028 Log. Not tried on Android 17 or Windows.
 - Also (`56de869`): "Sync now" and window focus reach the server at most once per 15 s; sooner requests are queued (real app: 5 presses → 2 passes). Client courtesy only.
-- Next: the user's answer on a **server-side** per-account request limit for the sync endpoints (`crates/mara-server/src/lib.rs` routes at :60-64 have none; `limits.rs` `Quota` fits); user's test (`docs/SYNC-TEST.md` §4); release when asked.
+- Then: built the test client (phone APK, PC binary + deb/rpm; AppImage fails locally, KB entry added, AI_BASE 6894b14) and wrote plan 0029 (server request limit, draft).
+- Next: user tests the build (`docs/SYNC-TEST.md` §4, last three items); user approves or changes plan 0029 (`docs/plans/0029-server-request-limit.md`, "Risks and open questions"), then start at its step 1; release when asked.
 - Pointers: `docs/plans/0028-sync-interval-and-log.md` (Log); `docs/decisions/0027-sync-interval-manual-mode-and-log.md`.
 - KB: used `tauri-2-events.md` (design of the startup wait); nothing new transferable.
 - Gotcha: `mara-server serve --help` starts a server (no help flag); stop it by its task.
