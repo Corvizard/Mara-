@@ -61,7 +61,8 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 - Done (mara-sync): `sync.rs` `auto_interval` / `sync_set_interval` (`sync/settings.json`), both loops follow it, manual only = nothing syncs until "Sync now" (which now does nearby too); `sync_log.rs` (`sync/log.json`, 50 entries, quiet passes fold); `app/src/sync/settings.ts` puts Auto sync…, Show sync log, Keep syncing in the "⋯" menu (user: that menu is the settings). ADR 0027. `just check` green.
 - Verified: real app with two desktop instances + Android 36 emulator; details in plan 0028 Log. Not tried on Android 17 or Windows.
-- Next: user's test (`docs/SYNC-TEST.md` §4, three new items); release when asked.
+- Also (`56de869`): "Sync now" and window focus reach the server at most once per 15 s; sooner requests are queued (real app: 5 presses → 2 passes). Client courtesy only.
+- Next: the user's answer on a **server-side** per-account request limit for the sync endpoints (`crates/mara-server/src/lib.rs` routes at :60-64 have none; `limits.rs` `Quota` fits); user's test (`docs/SYNC-TEST.md` §4); release when asked.
 - Pointers: `docs/plans/0028-sync-interval-and-log.md` (Log); `docs/decisions/0027-sync-interval-manual-mode-and-log.md`.
 - KB: used `tauri-2-events.md` (design of the startup wait); nothing new transferable.
 - Gotcha: `mara-server serve --help` starts a server (no help flag); stop it by its task.
