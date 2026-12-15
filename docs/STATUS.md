@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
@@ -37,6 +37,7 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Sync startup fix** (`496dea8`, 2026-12-14, not pushed): new notes pulled at app start now show (session log). Waiting: the user's OK on the auto-sync interval setting + sync log (plan 0028 to write).
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
 - **v0.3.12 published** (2026-12-09, after a review of v0.3.11..v0.3.12; tag `v0.3.12`): 13 files (CI desktop + server builds; both APKs built here from the tag, debug-signed, added to SHA256SUMS), release notes written. Carries plan 0026 (Text tool, keys) and plan 0027 (ADR 0026: per-visitor throttling behind a local tunnel; known devices skip the per-account wait, now 15 min). Next: the user updates the server and every Mara Sync together.
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
@@ -55,6 +56,14 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-14 (sync bug: new notes hidden until restart): Claude Code / claude-opus-5-5
+
+- Done (mara-sync): user's report: two notes made on the phone appeared on a freshly started PC (v0.3.12, server sync, "synced x s ago") only after another restart. Cause: the first server pass ran before the lazily loaded sync panel registered `listen`, so `mara-notes-changed` went to no one. Fix `496dea8`: the thread starts asleep (`sync.rs` `wake` init) and the panel calls `sync_now` once its listeners are up, then lists notes again (`panel.ts` initSync). `just check` green.
+- Unfinished: not reproduced in the real app (needs two instances + a server; `run_target: ask`). Not pushed.
+- Next: user's answer on the auto-sync interval setting (choices proposed: 15 s default, 1/5/15 min, manual only; per device; server + nearby) and a local sync log in the Sync panel; that needs a plan in `docs/plans/` (0028) before building.
+- Pointers: `app/src-tauri/src/sync.rs` `run` (INTERVAL), `app/src-tauri/src/nearby.rs` INTERVAL, `app/src/sync/panel.ts` initSync.
+- KB: added `~/AI_BASE/knowledge/tauri-2-events.md` "Events emitted before the webview's listen resolves are lost" (AI_BASE dc6bf5a).
 
 ### 2026-12-09 (plan 0027, login hardening): Claude Code / claude-opus-5-5
 
@@ -186,12 +195,3 @@ _Last updated: 2026-12-09 by Claude Code / claude-opus-5-5_
 - Pointers: `app/src/export.ts` (`readingOrder`, `notePng`, `drawSettled`); `app/src-tauri/src/export.rs`; `app/tests/ui.test.mjs` "Export and grid snapping" and phone pinch tests; `scripts/dev/wk-eval.mjs --shot`.
 - KB: added `browser-canvas-apps.md` (foreignObject PNG export + first-draw gotcha), `tauri-2-apps.md` (Vite `?t=` module copies under inspector eval).
 - Gotchas: in the dev app, `import("/src/x.ts")` from wk-eval can be a second module instance (see KB).
-
-### 2026-11-30 (naming, sync test guide): Claude Code / claude-opus-5-5
-
-- Did: plan 0018 closed (100 Markdown boxes render in ~32 ms, real WebKitGTK); the user cleared the 1.0 goal: current builds are betas of mara, 1.0 once sync is finished (forward-looking docs reworded; logs kept). The user didn't know sync existed: wrote `docs/SYNC-TEST.md` + `just server-lan` / `just server-add-user` (commands run first; three wrong statements fixed against the code).
-- Not pushed: 6 local commits (CI toolbar fix `07e652b` first) await the user's OK.
-- Next step: the user's sync test results (`docs/SYNC-TEST.md` checklist).
-- Pointers: `docs/SYNC-TEST.md`; `docs/SELF_HOSTING.md`; `app/src/sync/panel.ts` (connect form); `crates/mara-server/src/lib.rs` (routes).
-- KB: nothing transferable.
-- Gotchas: on a PC, Mara and Mara Sync share the notes folder, so connecting uploads existing notes.
