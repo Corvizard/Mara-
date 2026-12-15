@@ -41,7 +41,7 @@ hidden until restart; fixed in `496dea8`).
 | Nearby loop | `app/src-tauri/src/nearby.rs` `run`, `nudge`, `record` | same, plus its "who calls" rule |
 | Settings file pattern | `app/src-tauri/src/tray.rs` `start`, `sync_background` | how a per-device sync setting is stored today |
 | Commands | `app/src-tauri/src/lib.rs` invoke handler list | register new commands |
-| UI | `app/src/sync/panel.ts` `render`, `trayOption`; `panel.css` | the settings section and the log |
+| UI | `app/src/sync/panel.ts` `render`, `trayOption`; `panel.css`; `app/index.html` `#more-panel`; `app/src/notemenu.ts` (`grid-toggle` pattern) | menu items, interval popover, the log |
 | Docs | `docs/ARCHITECTURE.md` (nearby paragraph, "every 15 s"), `docs/SYNC-TEST.md:113-117` | say "at the chosen interval" |
 
 ## Approach
@@ -74,15 +74,22 @@ always, so turning the log on shows what already happened, including before a re
 evidence this bug's restart erased). Command: `sync_log` reads it. The UI refreshes it on
 `mara-sync-status` / `mara-nearby-status` while shown. **Clear** empties it.
 
-**UI (Sync panel).** A collapsed **Settings** section at the bottom of the Sync panel
-holds:
-- "Check for changes: [15 s ▾]" (+ custom fields)
-- "Show sync log" (off; per device, in `localStorage`, since it only affects this window)
-- the existing "Keep syncing in the tray / in the background" checkbox, moved here to
-  declutter the panel
+**UI: the header's "⋯" menu is the settings** (user, 2026-12-14: "that is settings, for
+now"; not in the Sync panel). Mara Sync adds a group of items under an `<hr />` after
+Appearance… (`app/index.html` `#more-panel`):
+- **Auto sync: every 15 s…**: the label shows the current choice; it opens a small popover
+  (`.panel` + `dismissable`, like Page size…) with the presets, "Custom…" (number + unit)
+  and "Manual only"
+- **Show sync log**: `menuitemcheckbox` like Snap to grid (off; per device, `localStorage`)
+- **Keep syncing in the tray / in the background**: `menuitemcheckbox`, moved out of the
+  Sync panel
 
-With the log shown, a compact list appears under it ("2 min ago · server · 2 new, 0 sent").
-Errors are shown in the warning colour.
+Mara Sync only: `app/src/sync/settings.ts` inserts the items and the popover at start-up
+(`initSync`), so the `mara` bundle has neither (boundary rule).
+
+The Sync panel keeps only status and actions. With "Show sync log" on, a compact list
+appears at its bottom ("2 min ago · server · 2 new, 0 sent"); errors in the warning colour.
+Off: the panel looks as it does today, minus the tray checkbox.
 
 ## Steps
 
@@ -94,8 +101,9 @@ Errors are shown in the warning colour.
 - [ ] 3. Log: a small module `app/src-tauri/src/sync_log.rs` (ring of 50, load/append/clear,
   JSON); entries written by both loops; command `sync_log`, `sync_log_clear`. Unit tests:
   ring keeps the newest 50, survives reload, a damaged file starts empty.
-- [ ] 4. UI: Settings section, interval control with custom value, log toggle and list,
-  tray option moved. (`panel.ts`, `panel.css`)
+- [ ] 4. UI: new `app/src/sync/settings.ts` adds the "⋯" menu items and the interval
+  popover (custom value); log list in the Sync panel when shown; tray option moved out of
+  the panel. (`settings.ts`, `panel.ts`, `panel.css`)
 - [ ] 5. Docs: ARCHITECTURE nearby/server paragraphs, SYNC-TEST timing lines, ADR 0027 (manual
   mode semantics, faster-of-two rule, log contents and privacy).
 - [ ] 6. Verify (below), `just check`, commit per step, STATUS handoff.
@@ -114,8 +122,8 @@ Errors are shown in the warning colour.
 
 - Answered by the user (2026-12-14): presets + custom value; log hidden by default, toggled
   in settings.
-- To confirm: moving "Keep syncing…" into the collapsed Settings section (less clutter, one
-  more click to find it).
+- Settled by the user (2026-12-14): every sync setting is in the "⋯" menu, including
+  "Keep syncing…".
 - To confirm: manual mode also stops the 2 s push after an edit (proposed: yes, since "manual"
   should mean nothing leaves the device until asked).
 - Custom minimum 15 s: lower adds server load and battery for no gain, because edits already
@@ -123,4 +131,4 @@ Errors are shown in the warning colour.
 
 ## Log
 
-- 2026-12-14: drafted after the user's answers.
+- 2026-12-14: drafted after the user's answers; settings moved to the "⋯" menu (user).
