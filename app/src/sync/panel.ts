@@ -102,13 +102,18 @@ export function initSync(h: AppHooks): void {
   document.getElementById("main")!.append(panel);
   dismissable(panel, "#sync-panel, #sync-button", () => (panel.hidden = true));
 
-  void listen<{ note: string; updates: number[][] }>("mara-remote-update", (e) => {
-    const note = hooks.current();
-    if (note?.id !== e.payload.note) return;
-    for (const u of e.payload.updates) note.applyRemote(new Uint8Array(u));
-  });
-  void listen("mara-notes-changed", () => void hooks.refreshNotes());
-  void listen<string>("mara-note-deleted", (e) => void hooks.noteDeleted(e.payload));
+  const listening = Promise.all([
+    listen<{ note: string; updates: number[][] }>("mara-remote-update", (e) => {
+      const note = hooks.current();
+      if (note?.id !== e.payload.note) return;
+      for (const u of e.payload.updates) note.applyRemote(new Uint8Array(u));
+    }),
+    listen("mara-notes-changed", () => void hooks.refreshNotes()),
+    listen<string>("mara-note-deleted", (e) => void hooks.noteDeleted(e.payload)),
+  ]);
+  // Notes that arrived before these listeners existed (a nearby exchange at start) were
+  // announced to no one: list again once. The first server pass waits for this sync_now.
+  void listening.then(() => hooks.refreshNotes()).finally(() => void invoke("sync_now"));
   void listen("mara-sync-status", () => void refresh());
   void listen("mara-nearby-status", () => void refreshNearby());
   window.addEventListener("focus", () => void invoke("sync_now"));

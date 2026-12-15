@@ -215,7 +215,10 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
     let shared = Arc::new(Shared {
         dir: sync_dir,
         status: Mutex::new(status),
-        wake: Mutex::new((true, None)),
+        // The first pass waits for the window: it calls `sync_now` once its listeners are
+        // up (`panel.ts` initSync), else changes pulled before that are never shown.
+        // INTERVAL is the fallback.
+        wake: Mutex::new((false, None)),
         cv: Condvar::new(),
         ask_network: AtomicBool::new(true),
         check_request: AtomicBool::new(true),
