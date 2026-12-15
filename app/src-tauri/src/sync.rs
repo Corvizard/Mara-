@@ -1,12 +1,13 @@
 //! Sync for the `mara-sync` build only (plan 0005; never compiled into `mara`, ADR 0007).
 //!
-//! A background thread runs the engine every 15 s, soon after local edits, and when asked
-//! (app focus, "Sync now"). The open note goes through the app's state, since the app
+//! A background thread runs the engine at the chosen interval (15 s unless the user picked
+//! another, plan 0028), soon after local edits, and when asked (app focus, "Sync now"). In
+//! manual-only mode only "Sync now" runs it. The open note goes through the app's state, since the app
 //! owns its file while it's open; other notes are read and written directly.
 
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -20,7 +21,12 @@ use tauri::{AppHandle, Emitter, Manager};
 
 use crate::notes;
 
+/// Sync interval when the user chose none; also how often a waiting sign-up is looked at.
 const INTERVAL: Duration = Duration::from_secs(15);
+/// Shortest and longest interval the user may choose (plan 0028). Shorter only costs battery
+/// and server load: edits already go out after EDIT_DELAY.
+const MIN_AUTO: u64 = 15;
+const MAX_AUTO: u64 = 24 * 3600;
 /// How often a sign-up waiting for approval is checked while the app runs (plan 0024).
 const REQUEST_INTERVAL: Duration = Duration::from_secs(60);
 /// After a local edit, wait this long for more before syncing.
@@ -85,8 +91,87 @@ static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
 /// same file at once (plan 0020).
 pub(crate) static NOTES_LOCK: Mutex<()> = Mutex::new(());
 
-/// Called by `notes.rs` after a local edit: sync soon (server and nearby devices).
+/// Auto sync every this many seconds, or 0 for manual only (plan 0028).
+static AUTO_SECS: AtomicU64 = AtomicU64::new(INTERVAL.as_secs());
+
+/// How often to sync on the timer (server and nearby); `None`: manual only.
+pub fn auto_interval() -> Option<Duration> {
+    match AUTO_SECS.load(Ordering::Relaxed) {
+        0 => None,
+        s => Some(Duration::from_secs(s)),
+    }
+}
+
+/// A chosen interval within the allowed range; 0 (manual only) stays 0.
+fn clamp_auto(secs: u64) -> u64 {
+    if secs == 0 {
+        0
+    } else {
+        secs.clamp(MIN_AUTO, MAX_AUTO)
+    }
+}
+
+/// This device's sync settings (`sync/settings.json`; plan 0028).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Settings {
+    /// Seconds between passes; 0 = manual only.
+    #[serde(default = "default_interval")]
+    interval: u64,
+}
+
+fn default_interval() -> u64 {
+    INTERVAL.as_secs()
+}
+
+fn settings_path(dir: &Path) -> PathBuf {
+    dir.join("settings.json")
+}
+
+fn load_settings(dir: &Path) -> Settings {
+    let mut s: Settings = std::fs::read(settings_path(dir))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or(Settings {
+            interval: default_interval(),
+        });
+    s.interval = clamp_auto(s.interval);
+    s
+}
+
+#[tauri::command]
+pub fn sync_settings() -> Settings {
+    Settings {
+        interval: AUTO_SECS.load(Ordering::Relaxed),
+    }
+}
+
+/// Sync every `seconds` (clamped), or 0 for manual only. Takes effect at once; no pass is
+/// forced.
+#[tauri::command]
+pub fn sync_set_interval(seconds: u64) -> Result<Settings, String> {
+    let s = shared()?;
+    let settings = Settings {
+        interval: clamp_auto(seconds),
+    };
+    std::fs::create_dir_all(&s.dir).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
+    std::fs::write(settings_path(&s.dir), json).map_err(|e| e.to_string())?;
+    AUTO_SECS.store(settings.interval, Ordering::Relaxed);
+    // Both loops measure their wait again.
+    {
+        let _w = s.wake.lock().unwrap();
+        s.cv.notify_one();
+    }
+    crate::nearby::recheck();
+    Ok(settings)
+}
+
+/// Called by `notes.rs` after a local edit: sync soon (server and nearby devices). Not in
+/// manual-only mode: nothing leaves the device until "Sync now".
 pub fn nudge() {
+    if auto_interval().is_none() {
+        return;
+    }
     crate::nearby::nudge();
     if let Some(s) = SHARED.get() {
         let mut w = s.wake.lock().unwrap();
@@ -195,6 +280,9 @@ fn sha2_digest(data: &[u8]) -> [u8; 32] {
 
 /// Start the sync thread (once, at app start).
 pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
+    // Before nearby::start, which reads the interval too.
+    AUTO_SECS.store(load_settings(&sync_dir).interval, Ordering::Relaxed);
+    crate::sync_log::init(&sync_dir);
     let account = load_account(&sync_dir);
     let request = account.is_none().then(|| load_request(&sync_dir)).flatten();
     let status = match (&account, &request) {
@@ -232,11 +320,29 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
     let mut engine: Option<(String, Engine<AppLocal>)> = None;
     let mut request_checked: Option<Instant> = None;
     loop {
-        // Wait for a nudge or the interval, then honour any "not before" delay.
+        // Wait for a nudge or the interval (read again when the setting changes; none in
+        // manual-only mode), then honour any "not before" delay.
         {
+            // A sign-up waiting for approval is looked at on the default timer, whatever
+            // the setting: it isn't a sync.
+            let configured = shared.status.lock().unwrap().configured;
+            let since = Instant::now();
             let mut w = shared.wake.lock().unwrap();
-            if !w.0 {
-                w = shared.cv.wait_timeout(w, INTERVAL).unwrap().0;
+            while !w.0 {
+                match if configured {
+                    auto_interval()
+                } else {
+                    Some(INTERVAL)
+                } {
+                    None => w = shared.cv.wait(w).unwrap(),
+                    Some(every) => {
+                        let left = every.saturating_sub(since.elapsed());
+                        if left.is_zero() {
+                            break;
+                        }
+                        w = shared.cv.wait_timeout(w, left).unwrap().0;
+                    }
+                }
             }
             while let Some(at) = w.1 {
                 let left = at.saturating_duration_since(Instant::now());
@@ -312,6 +418,12 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
             && account.device.as_deref() != Some(d)
         {
             save_device(&shared.dir, &account, d);
+        }
+        match &result {
+            Ok(r) => crate::sync_log::record(now_secs(), crate::sync_log::SERVER, Ok(r)),
+            Err(e) => {
+                crate::sync_log::record(now_secs(), crate::sync_log::SERVER, Err(&e.to_string()))
+            }
         }
         {
             let mut st = shared.status.lock().unwrap();
@@ -804,7 +916,7 @@ fn use_session(
             ..Default::default()
         };
     }
-    sync_now(None);
+    wake_server();
     sync_status()
 }
 
@@ -836,7 +948,7 @@ pub fn sync_change_password(old_password: String, new_password: String) -> Resul
     account.auth = keys::to_hex(&auth.0);
     account.device = None; // the server forgot every device; the next login gets a new one
     save_account(&s.dir, &account)?;
-    sync_now(None);
+    wake_server();
     Ok(())
 }
 
@@ -877,14 +989,27 @@ pub fn sync_recover(
     use_session(s, url, user, &session)
 }
 
-/// Sync now. `ask` ("Sync now" pressed, not a focus change): also ask again for the
-/// local network if Android needs it.
+/// Sync now. `ask` ("Sync now" pressed, not a focus change or start-up): also ask again for
+/// the local network if Android needs it, and sync with nearby devices too. In manual-only
+/// mode only the button counts.
 #[tauri::command]
 pub fn sync_now(ask: Option<bool>) {
-    if let Some(s) = SHARED.get() {
-        if ask == Some(true) {
+    let pressed = ask == Some(true);
+    if !pressed && auto_interval().is_none() {
+        return;
+    }
+    if pressed {
+        if let Some(s) = SHARED.get() {
             s.ask_network.store(true, Ordering::Relaxed);
         }
+        crate::nearby::nudge();
+    }
+    wake_server();
+}
+
+/// Run a server pass now, whatever the setting (after connecting, a new password, ...).
+fn wake_server() {
+    if let Some(s) = SHARED.get() {
         let mut w = s.wake.lock().unwrap();
         *w = (true, None);
         s.cv.notify_one();
@@ -896,7 +1021,7 @@ pub fn sync_now(ask: Option<bool>) {
 pub fn sync_check_request() -> Result<(), String> {
     let s = shared()?;
     s.check_request.store(true, Ordering::Relaxed);
-    sync_now(None);
+    wake_server();
     Ok(())
 }
 
@@ -991,5 +1116,32 @@ mod tests {
         ] {
             assert!(!is_local_server(url), "{url}");
         }
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+
+    #[test]
+    fn intervals_are_clamped_and_manual_stays_manual() {
+        assert_eq!(clamp_auto(0), 0);
+        assert_eq!(clamp_auto(1), MIN_AUTO);
+        assert_eq!(clamp_auto(300), 300);
+        assert_eq!(clamp_auto(u64::MAX), MAX_AUTO);
+    }
+
+    #[test]
+    fn missing_or_damaged_settings_mean_the_default() {
+        let dir = std::env::temp_dir().join(format!("mara-settings-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(load_settings(&dir).interval, 15);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(settings_path(&dir), b"{}").unwrap();
+        assert_eq!(load_settings(&dir).interval, 15);
+        std::fs::write(settings_path(&dir), br#"{"interval":5}"#).unwrap();
+        assert_eq!(load_settings(&dir).interval, MIN_AUTO);
+        std::fs::write(settings_path(&dir), br#"{"interval":0}"#).unwrap();
+        assert_eq!(load_settings(&dir).interval, 0);
     }
 }

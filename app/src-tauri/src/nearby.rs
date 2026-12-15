@@ -6,7 +6,8 @@
 //!   pairing code) and finds the others. Addresses that worked are remembered, for networks
 //!   that block multicast.
 //! - A loop syncs with every member it can reach: soon after a local edit, when one turns
-//!   up, and every 15 s. On the timer the device with the higher key waits while the other
+//!   up, and at the chosen interval (`sync::auto_interval`, plan 0028; in manual-only mode
+//!   only on "Sync now", and devices that call this one are still answered). On the timer the device with the higher key waits while the other
 //!   keeps calling it, so two devices don't keep calling each other at the same moment.
 //! - Every exchange holds `sync::NOTES_LOCK`, like the server pass. An incoming exchange
 //!   waits for it only briefly, then lets the other device retry, so two devices syncing
@@ -33,6 +34,7 @@ const SERVICE: &str = "_mara._tcp.local.";
 /// Preferred listening port, so remembered addresses stay valid across restarts; any free
 /// port if it's taken.
 pub const PORT: u16 = 8790;
+/// The interval when manual-only mode leaves none, for "lately" below.
 const INTERVAL: Duration = Duration::from_secs(15);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(3);
 /// How long an incoming exchange waits for the notes lock before giving up.
@@ -209,7 +211,8 @@ pub fn start(app: &AppHandle, dir: PathBuf, notes_dir: PathBuf) {
         addrs: Mutex::new(addrs),
         hosts: Mutex::new(HashMap::new()),
         seen: Mutex::new(HashMap::new()),
-        wake: Mutex::new((true, false)),
+        // Manual only: no pass until "Sync now".
+        wake: Mutex::new((crate::sync::auto_interval().is_some(), false)),
         cv: Condvar::new(),
         error: Mutex::new(None),
         slots: Arc::default(),
@@ -236,7 +239,15 @@ pub fn start(app: &AppHandle, dir: PathBuf, notes_dir: PathBuf) {
     std::thread::spawn(move || rt.run());
 }
 
-/// A local edit: sync with nearby devices soon.
+/// The interval setting changed: measure the wait again (no pass is forced).
+pub fn recheck() {
+    if let Some(rt) = RT.get() {
+        let _w = rt.wake.lock().unwrap();
+        rt.cv.notify_one();
+    }
+}
+
+/// A local edit or "Sync now": sync with nearby devices soon, this device calling.
 pub fn nudge() {
     if let Some(rt) = RT.get() {
         let mut w = rt.wake.lock().unwrap();
@@ -325,7 +336,9 @@ impl Runtime {
                     // Kept even for devices not (yet) paired: one that pairs with this
                     // device next is reachable at once.
                     self.remember(&key, addrs);
-                    if self.others().iter().any(|(k, _)| *k == key) {
+                    if self.others().iter().any(|(k, _)| *k == key)
+                        && crate::sync::auto_interval().is_some()
+                    {
                         self.wake();
                     }
                 }
@@ -384,6 +397,12 @@ impl Runtime {
     }
 
     fn record(&self, key: &str, result: Result<Report, String>) {
+        let name = self
+            .others()
+            .into_iter()
+            .find(|(k, _)| k == key)
+            .map_or_else(|| "a nearby device".to_owned(), |(_, n)| n);
+        crate::sync_log::record(now_secs(), &name, result.as_ref().map_err(String::as_str));
         let mut changed = false;
         {
             let mut seen = self.seen.lock().unwrap();
@@ -440,9 +459,19 @@ impl Runtime {
     fn run(&self) {
         loop {
             let edited = {
+                let since = Instant::now();
                 let mut w = self.wake.lock().unwrap();
-                if !w.0 {
-                    w = self.cv.wait_timeout(w, INTERVAL).unwrap().0;
+                while !w.0 {
+                    match crate::sync::auto_interval() {
+                        None => w = self.cv.wait(w).unwrap(),
+                        Some(every) => {
+                            let left = every.saturating_sub(since.elapsed());
+                            if left.is_zero() {
+                                break;
+                            }
+                            w = self.cv.wait_timeout(w, left).unwrap().0;
+                        }
+                    }
                 }
                 let edited = w.1;
                 *w = (false, false);
@@ -457,8 +486,10 @@ impl Runtime {
                 // hasn't reached it lately (one may be unreachable: NAT, a firewall). After
                 // an edit, this device calls.
                 let recent = |s: &Seen| {
-                    s.last_sync
-                        .is_some_and(|t| now_secs() < t + 2 * INTERVAL.as_secs())
+                    s.last_sync.is_some_and(|t| {
+                        let every = crate::sync::auto_interval().unwrap_or(INTERVAL);
+                        now_secs() < t + 2 * every.as_secs()
+                    })
                 };
                 if !edited && key < me && self.seen.lock().unwrap().get(&key).is_some_and(recent) {
                     continue;

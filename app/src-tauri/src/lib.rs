@@ -13,6 +13,8 @@ mod nearby;
 mod notes;
 #[cfg(feature = "sync")]
 mod sync;
+#[cfg(feature = "sync")]
+mod sync_log;
 #[cfg(all(feature = "sync", desktop))]
 mod tray;
 /// Phones have no tray; a background service does the same job (plan 0020 step 6).
@@ -96,6 +98,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         appearance::appearance_put,
         sync::sync_cancel_request,
         sync::sync_now,
+        sync::sync_settings,
+        sync::sync_set_interval,
+        sync_log::sync_log,
+        sync_log::sync_log_clear,
         sync::sync_disconnect,
         sync::sync_change_password,
         sync::sync_new_recovery_code,
