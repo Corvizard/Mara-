@@ -123,8 +123,15 @@ export function startEditing(
             if (next !== null) v.dispatch({ changes: { from: pos + 1, to: pos + 2, insert: next[pos + 1] } });
             return true;
           },
-          blur: (e) => {
-            onLeave(e.relatedTarget as Element | null);
+          blur: (e, v) => {
+            // Leave once the focus has moved, not during the move: removing the editor
+            // while Android hands the keyboard to the field that got focus (the title)
+            // leaves the keyboard on the removed editor, and typing goes nowhere. Skipped
+            // if this editor got focus back or another box started meanwhile.
+            const to = e.relatedTarget as Element | null;
+            setTimeout(() => {
+              if (session?.view === v && !v.hasFocus) onLeave(to);
+            });
             return false;
           },
         }),

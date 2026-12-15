@@ -37,7 +37,7 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- **BUG (v0.3.13 Mara Sync, Android, user's Samsung Keyboard): title takes no typing.** Reproduced on the emulator (2026-12-15) with Gboard: edit a text box, then tap the title. The title gets focus, but `getSelection()` stays inside the text box's CodeMirror DIV; keyboard taps give `keydown` with no `beforeinput`/`input`. Likely fix: clear or move the DOM selection when the title (or any input) gets focus, or leave the editor (`canvas.ts` `leaveFocus`) on title focus. Check whether v0.3.12 behaves the same (the user says titles worked there). Also seen: the first tap after launch doesn't focus the title. Tools: `adb` taps + DevTools on the debug build (`docs/dev/ANDROID.md` "Driving the webview"). Not fixed yet.
+- **Fixed, not yet released: Android title took no typing after a text box was edited** (`app/src/editor.ts`, the `blur` handler). Needs a v0.3.14 build; the user still has to confirm it on their Samsung Keyboard.
 - **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
 - **v0.3.13 draft release** (2026-12-15, tag `v0.3.13` = `7b1c7d8`, pushed with the branch): 13 files, CI desktop + server builds, both APKs built here from the tag (debug key) and added to SHA256SUMS (downloads verified), notes written. Mara Sync only (plan 0028, startup fix, 15 s Sync now limit). **Not published**: the user checks and publishes it on GitHub.
 - **Plan 0028 done** (2026-12-14, mara-sync, not pushed): ⋯ menu → Auto sync (15 s / 1 / 5 / 15 min / custom 15 s–24 h / Manual only), Show sync log, Keep syncing; ADR 0027. Plus the startup fix `496dea8` (new notes pulled at app start now show). Verified on desktop (two instances) and the Android 36 emulator. Next: the user tries it; ships in the next release.
@@ -59,6 +59,15 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-15 (b): Android title typing bug fixed (claude-opus-5-5)
+- **Done:** the cause was that the text box editor was removed inside its own `blur` event. Android's keyboard stayed attached to that removed editor: the title showed a caret, the keyboard (Gboard on the emulator) believed it typed ("boxhi"), and the page got only `keydown` with no `input`. v0.3.12 does the same, so it is older than v0.3.13 and needs a box edited first. Fix: `editor.ts` `blur` calls `onLeave` from a `setTimeout`, and only if that same session is still open and hasn't got focus back. Verified on the emulator (x86_64 debug Mara Sync): the title takes typing after a box edit; tapping the canvas still ends the box, and an empty box is still dropped. `just check` passes.
+- **Not verified:** the user's Samsung Keyboard (no device access), and the desktop app in a real window (Playwright only).
+- **Unfinished:** a release with the fix (v0.3.14); the user decides whether to publish v0.3.13 first. Also seen once and not explained: the first title tap after launch sometimes doesn't focus.
+- **Next:** if the user approves, bump to 0.3.14 and tag it (`docs/dev/WORKFLOW.md` release steps).
+- **Pointers:** `app/src/editor.ts` (`domEventHandlers` `blur`); repro steps in this entry.
+- **KB:** added `knowledge/android-webview-keyboard-ime.md` (keyboard stuck on a contenteditable removed during blur).
+- **Gotchas:** an `android-variant.sh sync` build briefly swaps `gen/android*`, so the Android build and `just test-ui` must not run at the same time (the UI tests read the sync bundle and fail with "unknown command"). The adb server restarted between Bash calls and dropped the DevTools port forward: redo `adb forward`.
 
 ### 2026-12-15 (v0.3.13 draft release, CI storage): Claude Code / claude-opus-5-5
 
@@ -189,12 +198,3 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 - Pointers: `docs/plans/0020-nearby-sync.md` Log; `docs/decisions/0022-nearby-sync.md`.
 - KB: added `android-apps.md` "connectedDevice foreground service" (AI_BASE 4e5cf1e).
 - Gotchas: the tray's close-button hide and menu are untested (no input tool). Emulator ↔ PC pairing needs the typed address `10.0.2.2:8790` (NAT hides mDNS). Drive the Android webview with `adb forward` + CDP (`docs/dev/ANDROID.md`).
-
-### 2026-12-06 (nearby sync steps 3–5): Claude Code / claude-opus-5-5
-
-- Did: step 3 (`crates/mara-sync/src/peer/` `group.rs`, `link.rs`, `nearby.rs`; rustls+ring, user OK'd; 4-char code + HMAC over both keys instead of a PAKE, user's choice), step 4 (`app/src-tauri/src/nearby.rs`, mdns-sd), step 5 UI (`app/src/sync/panel.ts`). Two-instance check over the inspector: pairing via mDNS, notes both ways, rename, removal.
-- Not done: tray option, steps 6–7. Nothing pushed (branch `feat/nearby-sync`; `main` 2 commits ahead of origin).
-- Next step: ask the user about Tauri `tray-icon`; then plan 0020 step 6.
-- Pointers: `docs/plans/0020-nearby-sync.md` Log (2026-12-06 entries); `app/src-tauri/src/nearby.rs` `Runtime::run`, `browse`.
-- KB: searched mDNS / rustls raw public keys: no match; nothing transferable added yet (mdns-sd sighting-before-pairing bug is app logic).
-- Gotchas: two instances on one host both work with mDNS; the second gets a random port. A removed device is refused before groups swap, so it only sees "pair again" (it can't learn it was removed). `pkill -f` with a pattern also matches your own shell: use `pkill -x mara-sync`.
