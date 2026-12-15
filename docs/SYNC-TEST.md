@@ -76,6 +76,13 @@ Tick these off; note anything odd (what you did, what you expected, what happene
       mara-data/` finds **nothing**: the server only holds ciphertext.
 - [ ] **Password change** on one device (Sync → Change password): the other device stops
       syncing until you Disconnect and connect it with the new password.
+- [ ] **Auto sync** (⋯ → Auto sync…): set the phone to *1 min*: a note made on the PC
+      reaches it within about a minute. *Manual only*: nothing moves either way (not even
+      your edits on the phone) until you press **Sync now**.
+- [ ] **Sync log** (⋯ → Show sync log): the Sync panel lists the latest syncs (new,
+      updated, sent, errors); it is still there after closing and reopening the app.
+- [ ] Close Mara Sync on the PC, make a note on the phone, start the PC again: the note is
+      listed within a few seconds, without another restart.
 - [ ] Optional: a third device on this PC with `just run-sync`.
 
 ## 5. An account without a code (approval)
@@ -110,11 +117,12 @@ same Wi-Fi. The server can stay connected or not: both kinds of sync run side by
    address shown under the code on the PC.
 3. Both list each other under **Nearby devices** with a green dot.
 
-- [ ] A note made and typed in on one device appears on the other within about 15 s.
+- [ ] A note made and typed in on one device appears on the other within about 15 s
+      (the default; **⋯ → Auto sync** changes it on each device).
 - [ ] Same-box edits, images, deletes: as in section 4, without the server.
 - [ ] **Background (phone):** turn on *Keep syncing in the background* (Android asks to
       allow notifications; a "Mara Sync" notification stays while it's on). Go to the
-      home screen, edit on the PC: within about 15 s the change is on the phone (open the
+      home screen, edit on the PC: within about 15 s (or the phone's Auto sync interval) the change is on the phone (open the
       app to see it). With the switch off, the phone catches up only when opened.
 - [ ] **Coming home:** phone Wi-Fi off, edit on the PC, Wi-Fi on: the phone catches up
       without opening the app (background on).
