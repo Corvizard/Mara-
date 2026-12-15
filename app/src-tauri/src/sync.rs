@@ -31,6 +31,11 @@ const MAX_AUTO: u64 = 24 * 3600;
 const REQUEST_INTERVAL: Duration = Duration::from_secs(60);
 /// After a local edit, wait this long for more before syncing.
 const EDIT_DELAY: Duration = Duration::from_secs(2);
+/// "Sync now" and window focus start a server pass at most this often (user, 2026-12-14):
+/// a press sooner waits for the rest, so repeated presses or focus changes become one pass.
+/// Only spares the server what the app itself would send; the server must still limit
+/// what any client sends.
+const MANUAL_GAP: Duration = Duration::from_secs(15);
 
 /// Saved account: the derived login key, never the password.
 #[derive(Serialize, Deserialize, Clone)]
@@ -83,6 +88,8 @@ struct Shared {
     ask_network: AtomicBool,
     /// Check a waiting sign-up on the next pass, whenever it was last checked.
     check_request: AtomicBool,
+    /// When the last server pass started (for MANUAL_GAP).
+    last_pass: Mutex<Option<Instant>>,
 }
 
 static SHARED: OnceLock<Arc<Shared>> = OnceLock::new();
@@ -310,6 +317,7 @@ pub fn start(app: &AppHandle, sync_dir: PathBuf, notes_dir: PathBuf) {
         cv: Condvar::new(),
         ask_network: AtomicBool::new(true),
         check_request: AtomicBool::new(true),
+        last_pass: Mutex::new(None),
     });
     let _ = SHARED.set(shared.clone());
     let app = app.clone();
@@ -408,6 +416,7 @@ fn run(app: AppHandle, shared: Arc<Shared>, notes_dir: PathBuf) {
             continue;
         }
         let (_, eng) = engine.as_mut().unwrap();
+        *shared.last_pass.lock().unwrap() = Some(Instant::now());
         shared.status.lock().unwrap().syncing = true;
         let _ = app.emit("mara-sync-status", ());
         let result = {
@@ -991,20 +1000,32 @@ pub fn sync_recover(
 
 /// Sync now. `ask` ("Sync now" pressed, not a focus change or start-up): also ask again for
 /// the local network if Android needs it, and sync with nearby devices too. In manual-only
-/// mode only the button counts.
+/// mode only the button counts. The server pass waits until MANUAL_GAP after the last one;
+/// returns the seconds left when it has to wait.
 #[tauri::command]
-pub fn sync_now(ask: Option<bool>) {
+pub fn sync_now(ask: Option<bool>) -> Option<u64> {
     let pressed = ask == Some(true);
     if !pressed && auto_interval().is_none() {
-        return;
+        return None;
     }
     if pressed {
-        if let Some(s) = SHARED.get() {
-            s.ask_network.store(true, Ordering::Relaxed);
-        }
         crate::nearby::nudge();
     }
-    wake_server();
+    let s = SHARED.get()?;
+    if pressed {
+        s.ask_network.store(true, Ordering::Relaxed);
+    }
+    let now = Instant::now();
+    let at = not_before(*s.last_pass.lock().unwrap(), now);
+    let mut w = s.wake.lock().unwrap();
+    *w = (true, at);
+    s.cv.notify_one();
+    at.map(|t| t.saturating_duration_since(now).as_secs_f64().ceil() as u64)
+}
+
+/// When a requested pass may run, given when the last one started: None = now.
+fn not_before(last: Option<Instant>, now: Instant) -> Option<Instant> {
+    last.map(|t| t + MANUAL_GAP).filter(|&t| t > now)
 }
 
 /// Run a server pass now, whatever the setting (after connecting, a new password, ...).
@@ -1122,6 +1143,23 @@ mod tests {
 #[cfg(test)]
 mod settings_tests {
     use super::*;
+
+    #[test]
+    fn requested_passes_keep_their_distance() {
+        let now = Instant::now();
+        assert_eq!(not_before(None, now), None, "first pass: at once");
+        assert_eq!(
+            not_before(Some(now - MANUAL_GAP), now),
+            None,
+            "gap over: at once"
+        );
+        let last = now - Duration::from_secs(5);
+        assert_eq!(
+            not_before(Some(last), now),
+            Some(last + MANUAL_GAP),
+            "10 s left"
+        );
+    }
 
     #[test]
     fn intervals_are_clamped_and_manual_stays_manual() {

@@ -388,7 +388,11 @@ function serverSection(s: Status): HTMLElement[] {
         ? `Synced ${timeAgo(s.last_sync)}`
         : "Waiting for first sync…";
   const now = el("button", { type: "button", textContent: "Sync now" });
-  now.addEventListener("click", () => void invoke("sync_now", { ask: true }));
+  now.addEventListener("click", async () => {
+    // At most one server sync per 15 s (sync.rs MANUAL_GAP): a press sooner is queued.
+    const wait = await invoke<number | null>("sync_now", { ask: true });
+    if (wait) toast(`Synced moments ago: syncing again in ${wait} s`);
+  });
   const off = el("button", { type: "button", textContent: "Disconnect" });
   off.addEventListener("click", async () => {
     status = await invoke<Status>("sync_disconnect");

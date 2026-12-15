@@ -26,6 +26,11 @@ of what a pass did, so a problem could not be traced after the fact.
   "lately" in the who-calls rule is `2 × interval`.
 - A waiting sign-up is looked at on the default 15 s timer whatever the setting: it is
   not a sync.
+- "Sync now" and window focus start a server pass at most once per 15 s (user,
+  2026-12-14; `sync.rs` `MANUAL_GAP`). A request sooner is queued for the rest of the 15 s,
+  not dropped, so repeated presses become one pass; the button says how long. This only
+  spares the server what the app itself sends: a script ignores it, so abuse must be
+  limited on the server.
 - **Sync log:** every pass (server, or a nearby device by name) goes into `sync/log.json`
   (last 50, newest first), recorded always, shown in the Sync panel only when "Show sync
   log" is on (off by default, per device). Passes that move nothing, or fail with the same
