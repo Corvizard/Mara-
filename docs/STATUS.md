@@ -37,7 +37,7 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
-- **Sync startup fix** (`496dea8`, 2026-12-14, not pushed): new notes pulled at app start now show (session log). Waiting: the user's OK on the auto-sync interval setting + sync log (plan 0028 to write).
+- **Plan 0028 done** (2026-12-14, mara-sync, not pushed): ⋯ menu → Auto sync (15 s / 1 / 5 / 15 min / custom 15 s–24 h / Manual only), Show sync log, Keep syncing; ADR 0027. Plus the startup fix `496dea8` (new notes pulled at app start now show). Verified on desktop (two instances) and the Android 36 emulator. Next: the user tries it; ships in the next release.
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
 - **v0.3.12 published** (2026-12-09, after a review of v0.3.11..v0.3.12; tag `v0.3.12`): 13 files (CI desktop + server builds; both APKs built here from the tag, debug-signed, added to SHA256SUMS), release notes written. Carries plan 0026 (Text tool, keys) and plan 0027 (ADR 0026: per-visitor throttling behind a local tunnel; known devices skip the per-account wait, now 15 min). Next: the user updates the server and every Mara Sync together.
 - **The user is testing `v0.3.9`** (draft release, all platforms + APKs, tagged from `feat/nearby-sync` 2026-12-07): Mara Sync **Create an account** (request/open modes; `app/src/sync/panel.ts` `showCreate`), **Appearance** (themes + backdrops; `app/src/theme.ts`, `backdrop.ts`, plan 0022), server **storage per account** and **move the data folder** (admin page; plan 0023, `crates/mara-server/src/datadir.rs`), open sign-up needs a total limit, email section hidden. Fix what they report first.
@@ -56,6 +56,15 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-14 (plan 0028: auto-sync interval, manual only, sync log): Claude Code / claude-opus-5-5
+
+- Done (mara-sync): `sync.rs` `auto_interval` / `sync_set_interval` (`sync/settings.json`), both loops follow it, manual only = nothing syncs until "Sync now" (which now does nearby too); `sync_log.rs` (`sync/log.json`, 50 entries, quiet passes fold); `app/src/sync/settings.ts` puts Auto sync…, Show sync log, Keep syncing in the "⋯" menu (user: that menu is the settings). ADR 0027. `just check` green.
+- Verified: real app with two desktop instances + Android 36 emulator; details in plan 0028 Log. Not tried on Android 17 or Windows.
+- Next: user's test (`docs/SYNC-TEST.md` §4, three new items); release when asked.
+- Pointers: `docs/plans/0028-sync-interval-and-log.md` (Log); `docs/decisions/0027-sync-interval-manual-mode-and-log.md`.
+- KB: used `tauri-2-events.md` (design of the startup wait); nothing new transferable.
+- Gotcha: `mara-server serve --help` starts a server (no help flag); stop it by its task.
 
 ### 2026-12-14 (sync bug: new notes hidden until restart): Claude Code / claude-opus-5-5
 
@@ -185,13 +194,3 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 - Pointers: `docs/plans/0020-nearby-sync.md` Log; `crates/mara-sync/src/peer.rs`; `crates/mara-server/tests/nearby.rs`; `app/src-tauri/src/sync.rs` `is_local_server`, `allow_network`.
 - KB: added `android-apps.md` (Android 17 ACCESS_LOCAL_NETWORK; emulator NAT gotcha). Searched: no match for foreground services, mDNS, PAKE.
 - Gotchas: a Yjs state vector ignores deletions; every diff carries the whole delete set (see plan Log). Test Android 17 local network with `10.0.2.2`, not the host's LAN IP.
-
-### 2026-12-06 (pinch, grid, export, popover cleanup): Claude Code / claude-opus-5-5
-
-- Did: plan 0019 + ADR 0021 on branch `feat/pinch-grid-export`: pinch (items + groups), grid snapping, PNG/Markdown export, "⋯" note menu; popovers share one style and close rule (sync panel now closes on outside press/Escape). Verified: real WebKitGTK (PNG by eye), Android emulator (both exports through the save dialog, pinch via CDP touch), `just check`.
-- Bug fixed on the way: WebKit missed large fresh pictures in the PNG (decodes them only once drawn): `export.ts` `drawSettled`.
-- Not done: merge/push (needs the user's OK); not checked on Windows (WebView2 is Chromium, like Android).
-- Next step: merge `feat/pinch-grid-export` after the user tries it; then the user's sync test (`docs/SYNC-TEST.md`).
-- Pointers: `app/src/export.ts` (`readingOrder`, `notePng`, `drawSettled`); `app/src-tauri/src/export.rs`; `app/tests/ui.test.mjs` "Export and grid snapping" and phone pinch tests; `scripts/dev/wk-eval.mjs --shot`.
-- KB: added `browser-canvas-apps.md` (foreignObject PNG export + first-draw gotcha), `tauri-2-apps.md` (Vite `?t=` module copies under inspector eval).
-- Gotchas: in the dev app, `import("/src/x.ts")` from wk-eval can be a second module instance (see KB).

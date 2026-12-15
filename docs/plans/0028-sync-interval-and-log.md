@@ -1,6 +1,6 @@
 # Plan: Sync interval setting and sync log
 
-- status: draft (waiting for the user's approval)
+- status: done (approved by the user 2026-12-14; built and verified the same day)
 - owner: Claude Code / claude-opus-5-5 · created: 2026-12-14
 - build: **mara-sync** only (desktop + Android). `mara` and `mara-server` unchanged.
 
@@ -93,20 +93,20 @@ Off: the panel looks as it does today, minus the tray checkbox.
 
 ## Steps
 
-- [ ] 1. `sync.rs`: settings file + `sync_settings_get/set`; loop uses the interval; manual
+- [x] 1. `sync.rs`: settings file + `sync_settings_get/set`; loop uses the interval; manual
   mode skips the timer, edit nudges and focus; `sync_now` also wakes nearby. Rust unit tests:
   clamp/parse, missing file = 15 s. (`sync.rs`, `lib.rs`)
-- [ ] 2. `nearby.rs`: interval from the setting (shared reader), manual mode, `recent` uses
+- [x] 2. `nearby.rs`: interval from the setting (shared reader), manual mode, `recent` uses
   it. (`nearby.rs`)
-- [ ] 3. Log: a small module `app/src-tauri/src/sync_log.rs` (ring of 50, load/append/clear,
+- [x] 3. Log: a small module `app/src-tauri/src/sync_log.rs` (ring of 50, load/append/clear,
   JSON); entries written by both loops; command `sync_log`, `sync_log_clear`. Unit tests:
   ring keeps the newest 50, survives reload, a damaged file starts empty.
-- [ ] 4. UI: new `app/src/sync/settings.ts` adds the "⋯" menu items and the interval
+- [x] 4. UI: new `app/src/sync/settings.ts` adds the "⋯" menu items and the interval
   popover (custom value); log list in the Sync panel when shown; tray option moved out of
   the panel. (`settings.ts`, `panel.ts`, `panel.css`)
-- [ ] 5. Docs: ARCHITECTURE nearby/server paragraphs, SYNC-TEST timing lines, ADR 0027 (manual
+- [x] 5. Docs: ARCHITECTURE nearby/server paragraphs, SYNC-TEST timing lines, ADR 0027 (manual
   mode semantics, faster-of-two rule, log contents and privacy).
-- [ ] 6. Verify (below), `just check`, commit per step, STATUS handoff.
+- [x] 6. Verify (below), `just check`, commit per step, STATUS handoff.
 
 ## Verification
 
@@ -124,11 +124,21 @@ Off: the panel looks as it does today, minus the tray checkbox.
   in settings.
 - Settled by the user (2026-12-14): every sync setting is in the "⋯" menu, including
   "Keep syncing…".
-- To confirm: manual mode also stops the 2 s push after an edit (proposed: yes, since "manual"
-  should mean nothing leaves the device until asked).
+- Settled by the user (2026-12-14): manual only also stops the 2 s push after an edit.
 - Custom minimum 15 s: lower adds server load and battery for no gain, because edits already
   go out after 2 s.
 
 ## Log
 
 - 2026-12-14: drafted after the user's answers; settings moved to the "⋯" menu (user).
+- 2026-12-14: approved and built (`553233a` Rust, `22a1d56` UI, `a76f34e` popover fixes,
+  `cdfc2a8` ADR 0027 + docs). `just check` green (5 new Rust tests). **Real app**, two
+  desktop instances (scratch server :8799, `wk-eval.mjs`): 1 min on B → A's note arrived
+  after 46 s, one pass in B's log; Manual only → nothing for 75 s, not even on a focus
+  event, and B's title edit stayed on B; Sync now → both ways; log shown in the panel with
+  folded quiet passes; custom 1.5 min = 90 s, 5 s → 15 s with a toast. Found and fixed
+  there: `step=1` refused fractions silently; the unit menu's text was clipped. Startup
+  fix `496dea8` confirmed: B closed, two notes made on A, B started → listed within 3 s.
+  **Android 36 emulator** (`duels_alpha`): menu items present ("Keep syncing in the
+  background"), 1 min persists across a force-stop, background service on + home screen
+  → passes 60 s apart for 3 min (log.json).
