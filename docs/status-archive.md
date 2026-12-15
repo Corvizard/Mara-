@@ -4,6 +4,15 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-12-06 (grid guides, nearby sync steps 1–2): Claude Code / claude-opus-5-5
+
+- Did: grid dots → snap guide lines while dragging (dots caused a WebKitGTK drag trail; user confirmed); merged plan 0019 into `main` and pushed (CI green). Planned **nearby sync** (plan 0020, approved: code pairing, one device group, tray option off by default, ask per dependency). Step 1: Android 17 local-network permission (plugin `app/src-tauri/plugins/nearby`; verified on an API 37 emulator, AVD `mara_a17`). Step 2: `mara_sync::peer` exchange + `Note::diff/is_news`, 7 tests.
+- Not done: steps 3–7; `main` has 2 unpushed commits (guide lines, docs); branch `feat/nearby-sync` not pushed.
+- Next step: plan 0020 step 3 (`crates/mara-sync/src/peer/` keys, group, TLS, pairing); ask before adding `spake2`/`rcgen`.
+- Pointers: `docs/plans/0020-nearby-sync.md` Log; `crates/mara-sync/src/peer.rs`; `crates/mara-server/tests/nearby.rs`; `app/src-tauri/src/sync.rs` `is_local_server`, `allow_network`.
+- KB: added `android-apps.md` (Android 17 ACCESS_LOCAL_NETWORK; emulator NAT gotcha). Searched: no match for foreground services, mDNS, PAKE.
+- Gotchas: a Yjs state vector ignores deletions; every diff carries the whole delete set (see plan Log). Test Android 17 local network with `10.0.2.2`, not the host's LAN IP.
+
 ### 2026-12-06 (pinch, grid, export, popover cleanup): Claude Code / claude-opus-5-5
 
 - Did: plan 0019 + ADR 0021 on branch `feat/pinch-grid-export`: pinch (items + groups), grid snapping, PNG/Markdown export, "⋯" note menu; popovers share one style and close rule (sync panel now closes on outside press/Escape). Verified: real WebKitGTK (PNG by eye), Android emulator (both exports through the save dialog, pinch via CDP touch), `just check`.

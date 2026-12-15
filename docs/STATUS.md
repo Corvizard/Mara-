@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 ## Current state
 
@@ -38,7 +38,7 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 ## Start here
 
 - **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
-- **Test builds of today's client** (2026-12-14, from `6cef18a`, version still 0.3.12): phone `target/mara-sync-test-arm64.apk` (test key, installs over v0.3.12); PC `target/release/mara-sync` (runs as is on Arch), plus `target/release/bundle/deb|rpm/*Sync*0.3.12*`. Local AppImage fails (linuxdeploy; KB `tauri-2-release-builds.md`, last entry); CI builds AppImages at release.
+- **v0.3.13 draft release** (2026-12-15, tag `v0.3.13` = `7b1c7d8`, pushed with the branch): 13 files, CI desktop + server builds, both APKs built here from the tag (debug key) and added to SHA256SUMS (downloads verified), notes written. Mara Sync only (plan 0028, startup fix, 15 s Sync now limit). **Not published**: the user checks and publishes it on GitHub.
 - **Plan 0028 done** (2026-12-14, mara-sync, not pushed): ⋯ menu → Auto sync (15 s / 1 / 5 / 15 min / custom 15 s–24 h / Manual only), Show sync log, Keep syncing; ADR 0027. Plus the startup fix `496dea8` (new notes pulled at app start now show). Verified on desktop (two instances) and the Android 36 emulator. Next: the user tries it; ships in the next release.
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`, not pushed). Open: step 5 drag trails (waits for the user's answers, see Log).
 - **v0.3.12 published** (2026-12-09, after a review of v0.3.11..v0.3.12; tag `v0.3.12`): 13 files (CI desktop + server builds; both APKs built here from the tag, debug-signed, added to SHA256SUMS), release notes written. Carries plan 0026 (Text tool, keys) and plan 0027 (ADR 0026: per-visitor throttling behind a local tunnel; known devices skip the per-account wait, now 15 min). Next: the user updates the server and every Mara Sync together.
@@ -58,6 +58,14 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-15 (v0.3.13 draft release, CI storage): Claude Code / claude-opus-5-5
+
+- Done: GitHub warned that Actions storage was full: it was the Rust cache (10.65 GB, over the 10 GB repo limit; artifacts are free on a public repo). Deleted the caches of tags v0.3.10–12 (4.8 GB, never read again); `release.yml` reads but never saves caches and keeps artifacts 1 day (`93ea3e2`); `ci.yml` doesn't save on tags (`0190b53`, not pushed). Cache now ~5.5 GB.
+- Released `v0.3.13` as a draft (version `7b1c7d8`; all release and ci jobs green; AppImages build in CI even though they fail locally).
+- Next: the user publishes v0.3.13 and installs it on the PC and phone; push `0190b53`; plan 0029 waits for approval.
+- Pointers: `.github/workflows/release.yml` (header comment), `docs/plans/0029-server-request-limit.md`.
+- KB: nothing new (AppImage entry added earlier today).
 
 ### 2026-12-14 (plan 0028: auto-sync interval, manual only, sync log): Claude Code / claude-opus-5-5
 
@@ -189,12 +197,3 @@ _Last updated: 2026-12-14 by Claude Code / claude-opus-5-5_
 - Pointers: `docs/plans/0020-nearby-sync.md` Log (2026-12-06 entries); `app/src-tauri/src/nearby.rs` `Runtime::run`, `browse`.
 - KB: searched mDNS / rustls raw public keys: no match; nothing transferable added yet (mdns-sd sighting-before-pairing bug is app logic).
 - Gotchas: two instances on one host both work with mDNS; the second gets a random port. A removed device is refused before groups swap, so it only sees "pair again" (it can't learn it was removed). `pkill -f` with a pattern also matches your own shell: use `pkill -x mara-sync`.
-
-### 2026-12-06 (grid guides, nearby sync steps 1–2): Claude Code / claude-opus-5-5
-
-- Did: grid dots → snap guide lines while dragging (dots caused a WebKitGTK drag trail; user confirmed); merged plan 0019 into `main` and pushed (CI green). Planned **nearby sync** (plan 0020, approved: code pairing, one device group, tray option off by default, ask per dependency). Step 1: Android 17 local-network permission (plugin `app/src-tauri/plugins/nearby`; verified on an API 37 emulator, AVD `mara_a17`). Step 2: `mara_sync::peer` exchange + `Note::diff/is_news`, 7 tests.
-- Not done: steps 3–7; `main` has 2 unpushed commits (guide lines, docs); branch `feat/nearby-sync` not pushed.
-- Next step: plan 0020 step 3 (`crates/mara-sync/src/peer/` keys, group, TLS, pairing); ask before adding `spake2`/`rcgen`.
-- Pointers: `docs/plans/0020-nearby-sync.md` Log; `crates/mara-sync/src/peer.rs`; `crates/mara-server/tests/nearby.rs`; `app/src-tauri/src/sync.rs` `is_local_server`, `allow_network`.
-- KB: added `android-apps.md` (Android 17 ACCESS_LOCAL_NETWORK; emulator NAT gotcha). Searched: no match for foreground services, mDNS, PAKE.
-- Gotchas: a Yjs state vector ignores deletions; every diff carries the whole delete set (see plan Log). Test Android 17 local network with `10.0.2.2`, not the host's LAN IP.
