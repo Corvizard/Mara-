@@ -1615,6 +1615,58 @@ await settle();
     await settle();
     check("undo takes back the inline underline", valueOf().endsWith("task later"), JSON.stringify(valueOf()));
 
+    // Colour, size and font on highlighted words (plan 0030): one span, only those words.
+    await box().click({ position: { x: 4, y: 4 } });
+    await box().click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press("Control+End");
+    for (let k = 0; k < 5; k++) await page.keyboard.press("Shift+ArrowLeft");
+    await page.click('#tools .swatch[data-color="#e5484d"]');
+    await settle();
+    check(
+      "a swatch colours just the highlighted words",
+      valueOf().endsWith('task <span style="color:#e5484d">later</span>') && !texts()[0].get("color"),
+      JSON.stringify(valueOf()),
+    );
+    await page.selectOption("#size-preset", "24");
+    await page.selectOption("#font", "hand");
+    await settle();
+    check(
+      "…size (relative to the box) and font join the same span",
+      valueOf().endsWith(`task <span style="color:#e5484d;font-family:'Caveat';font-size:1.5em">later</span>`) && !texts()[0].get("size"),
+      JSON.stringify(valueOf()),
+    );
+    await page.keyboard.press("Escape");
+    await settle();
+    const words = await box()
+      .locator(".md-span")
+      .evaluate((el) => ({ text: el.textContent, color: getComputedStyle(el).color, size: getComputedStyle(el).fontSize, font: getComputedStyle(el).fontFamily }));
+    check(
+      "…and the finished box shows them, markup hidden",
+      words.text === "later" && words.color === "rgb(229, 72, 77)" && words.size === "24px" && words.font.includes("Mara Caveat"),
+      JSON.stringify(words),
+    );
+    // The box's own values take the style off: here the whole line, so the run is touched.
+    await box().click({ position: { x: 4, y: 4 } });
+    await box().click({ position: { x: 4, y: 4 } });
+    await page.keyboard.press("Control+End");
+    await page.keyboard.press("Shift+Home");
+    await page.click('#tools .swatch[data-color="fg"]');
+    await page.selectOption("#size-preset", "16");
+    await page.selectOption("#font", "sans");
+    await settle();
+    check("the box's own colour, size and font remove the span", valueOf().endsWith("task later"), JSON.stringify(valueOf()));
+    await page.keyboard.press("Control+z");
+    await settle();
+    check("…and undo puts it back", valueOf().includes("font-family:'Caveat'"), JSON.stringify(valueOf()));
+    // Nothing highlighted: the whole box, as before.
+    await page.keyboard.press("Control+End");
+    await page.click('#tools .swatch[data-color="#3e63dd"]');
+    await settle();
+    check("with nothing highlighted a swatch colours the whole box", texts()[0].get("color") === "#3e63dd", String(texts()[0].get("color")));
+    await page.click('#tools .swatch[data-color="fg"]');
+    await page.keyboard.press("Escape");
+    await settle();
+
     // Blocks: code and tables keep their text, styled as blocks.
     await page.mouse.dblclick(sb.x + 600, sb.y + 120);
     await page.keyboard.type("```");

@@ -4,8 +4,9 @@
 // applies to every selected box as one undo step.
 import { invoke } from "@tauri-apps/api/core";
 import { onSelectionChange, selectedTexts, styleSelection } from "./canvas";
-import { focusEditor, quietKeyboard, wrapSelection } from "./textbox";
+import { focusEditor, quietKeyboard, styleWords, wrapSelection } from "./textbox";
 import { $, dismissable } from "./dom";
+import { MAX_EM, MIN_EM, type WordChange } from "./markdown";
 import { BUNDLED, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, styleOf, type TextStyle } from "./textstyle";
 
 const bar = $("tools");
@@ -60,11 +61,28 @@ function showAlign(a: Align): void {
   ALIGN_LINES[a].forEach(([x, len], i) => paths[i].setAttribute("d", `M${x} ${4 + 4 * i}h${len}`));
 }
 
-/** Apply a whole-box change; a box being typed in gets the caret back (its editor stays
+/** Apply a change: to the highlighted words while typing (colour, font, size; plan 0030),
+ *  otherwise to the whole box. A box being typed in gets the caret back (its editor stays
  *  open while a text control has focus, textbox.ts). */
 function apply(change: TextStyle): void {
-  styleSelection(change);
+  if (!styleHighlighted(change)) styleSelection(change);
   focusEditor();
+}
+
+/** The change as a style on the highlighted words; the box's own value takes it off them.
+ *  Sizes are kept relative to the box. False when no words are highlighted. */
+function styleHighlighted(change: TextStyle): boolean {
+  const box = selectedTexts()?.[0];
+  if (!box || !("color" in change || "font" in change || "size" in change)) return false;
+  const s = styleOf(box);
+  const w: WordChange = {};
+  if (change.color !== undefined) w.color = change.color === "fg" || change.color === (s.color ?? "fg") ? null : change.color.toLowerCase();
+  if (change.font !== undefined) w.font = change.font === (s.font ?? "sans") ? null : change.font;
+  if (change.size !== undefined) {
+    const r = Math.round((change.size / (s.size ?? DEFAULT_SIZE)) * 100) / 100;
+    w.size = r === 1 ? null : Math.min(MAX_EM, Math.max(MIN_EM, r));
+  }
+  return styleWords(w);
 }
 
 function fontOptions(current: string | undefined): void {

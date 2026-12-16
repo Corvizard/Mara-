@@ -2,7 +2,7 @@
 // only the box being typed in gets an editor (editor.ts). The editor is a separate chunk:
 // it starts loading when the app starts and is ready long before the first click.
 import type * as Y from "yjs";
-import { renderMarkdown } from "./markdown";
+import { renderMarkdown, type WordChange } from "./markdown";
 
 type Editor = typeof import("./editor");
 let editor: Editor | null = null;
@@ -32,3 +32,4 @@ export const focusEditor = (): void => editor?.focusEditor();
 export const quietKeyboard = (): void => editor?.quietKeyboard();
 export const caretOnly = (): boolean => editor?.caretOnly() ?? false;
 export const wrapSelection = (open: string, close = open): boolean => editor?.wrapSelection(open, close) ?? false;
+export const styleWords = (change: WordChange): boolean => editor?.styleWords(change) ?? false;

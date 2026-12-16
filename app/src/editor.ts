@@ -8,7 +8,7 @@ import { EditorSelection, EditorState } from "@codemirror/state";
 import { Decoration, EditorView, keymap, ViewPlugin, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { ySync, ySyncFacet, YSyncConfig } from "y-codemirror.next";
 import type * as Y from "yjs";
-import { parseMarkdown, renderMarkdown, styleMarkdown, toggleTask } from "./markdown";
+import { parseMarkdown, renderMarkdown, restyleWords, styleMarkdown, toggleTask, wordCss, type WordChange } from "./markdown";
 
 function decorations(view: EditorView): DecorationSet {
   const text = view.state.doc.toString();
@@ -29,7 +29,8 @@ function decorations(view: EditorView): DecorationSet {
       else ranges.push(Decoration.replace({}).range(m.from, m.to));
       continue;
     }
-    const attributes = m.cls === "md-task" ? { "data-pos": String(m.from) } : undefined;
+    const attributes: Record<string, string> | undefined =
+      m.cls === "md-task" ? { "data-pos": String(m.from) } : m.style ? { style: wordCss(m.style) } : undefined;
     ranges.push(Decoration.mark({ class: m.cls, attributes }).range(m.from, m.to));
   }
   return Decoration.set(ranges, true);
@@ -169,6 +170,23 @@ export function focusEditor(): void {
  *  mode with its caret and highlight, and the keyboard returns on the next tap in the box. */
 export function quietKeyboard(): void {
   session?.view.contentDOM.setAttribute("inputmode", "none");
+}
+
+/** Colour, font or size on the highlighted words (plan 0030), as its own undo step; the
+ *  words stay highlighted. False when nothing is highlighted. */
+export function styleWords(change: WordChange): boolean {
+  const view = session?.view;
+  if (!session || !view) return false;
+  const { from, to } = view.state.selection.main;
+  const edit = restyleWords(view.state.doc.toString(), from, to, change);
+  if (!edit) return false;
+  if (edit.changes.length) {
+    session.undo.stopCapturing();
+    view.dispatch({ changes: edit.changes, selection: EditorSelection.range(edit.anchor, edit.head) });
+    session.undo.stopCapturing();
+  }
+  view.focus();
+  return true;
 }
 
 /** True while typing with nothing highlighted (just the caret). */

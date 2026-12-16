@@ -23,7 +23,7 @@ enforced across the note: each box is its own document.
   Markdown; merges per character).
 - **Toolbar:** with words selected while typing, B/I/U and Ctrl+B/I/U wrap them in
   Markdown (`**`, `*`, and `<u>` for underline, Markdown has none); with the box selected
-  (not typing), they style the whole box as today. Font, size, colour stay whole-box.
+  (not typing), they style the whole box as today. Font, size, colour stay whole-box. (Since 2026-12-15 they can also go on highlighted words: plan 0030, ADR 0028.)
 
 ## Context and constraints
 
