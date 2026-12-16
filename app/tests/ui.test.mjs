@@ -1635,6 +1635,10 @@ await settle();
       valueOf().endsWith(`task <span style="color:#e5484d;font-family:'Caveat';font-size:1.5em">later</span>`) && !texts()[0].get("size"),
       JSON.stringify(valueOf()),
     );
+    check("…its markup stays hidden while the words are highlighted", !(await box().locator(".cm-content").textContent()).includes("<span"));
+    await page.keyboard.press("Control+End");
+    await settle();
+    check("…and shows with a plain caret on the line, like other markup", (await box().locator(".cm-content").textContent()).includes("<span"));
     await page.keyboard.press("Escape");
     await settle();
     const words = await box()

@@ -23,9 +23,13 @@ function decorations(view: EditorView): DecorationSet {
   for (const r of view.state.selection.ranges) {
     for (let k = doc.lineAt(r.from).number; k <= doc.lineAt(r.to).number; k++) active.add(k);
   }
+  // A styled span's long tags stay hidden while words are highlighted (styling them), and
+  // show like other markup when a plain caret is on the line: hidden text next to the word
+  // being typed breaks Android keyboards' editing of that word (checked on the emulator).
+  const highlighting = view.state.selection.ranges.some((r) => !r.empty);
   for (const m of marks) {
     if (m.cls === "md-hide") {
-      if (active.has(doc.lineAt(m.from).number)) ranges.push(Decoration.mark({ class: "md-mark" }).range(m.from, m.to));
+      if (!(m.always && highlighting) && active.has(doc.lineAt(m.from).number)) ranges.push(Decoration.mark({ class: "md-mark" }).range(m.from, m.to));
       else ranges.push(Decoration.replace({}).range(m.from, m.to));
       continue;
     }

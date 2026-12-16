@@ -23,7 +23,10 @@ like typing.
   parse the text as HTML. A span that doesn't match keeps its words unstyled.
 - A highlight touching styled runs restyles their whole run as one span; spans are never
   nested. The box's own value (Ink, its font, its size) takes that declaration off.
-- The tags are ordinary HTML tags for the live preview: hidden except on the caret's line.
+- The tags stay hidden on the caret's line too while words are highlighted (styling them;
+  user, 2026-12-15: they are long), and show like other markup when a plain caret is on the
+  line. Hiding them always was tried and dropped: on Android, hidden text next to the word
+  the keyboard is composing makes a Backspace wipe the whole word (emulator, Gboard).
 
 ## Alternatives considered
 

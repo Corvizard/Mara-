@@ -63,6 +63,9 @@ export interface Mark {
   cls: string;
   /** Colour, font or size of styled words (plan 0030). */
   style?: WordStyle;
+  /** A styled span's tags: hidden on the caret's line too while words are highlighted
+   *  (user, 2026-12-15: long; see editor.ts `decorations`). */
+  always?: boolean;
 }
 
 export interface Styling {
@@ -108,7 +111,12 @@ export function styleMarkdown(text: string, tree: Tree = parseMarkdown(text)): S
     const at = u.index ?? 0;
     if (!inCode(tree, at)) marks.push({ from: at, to: at + u[0].length, cls: "md-u" });
   }
-  for (const r of runs(text, tree)) marks.push({ from: r.open, to: r.close, cls: "md-span", style: r.style });
+  const tags = new Set<string>();
+  for (const r of runs(text, tree)) {
+    marks.push({ from: r.open, to: r.close, cls: "md-span", style: r.style });
+    tags.add(`${r.from}:${r.open}`).add(`${r.close}:${r.to}`);
+  }
+  for (const m of marks) if (m.cls === "md-hide" && tags.has(`${m.from}:${m.to}`)) m.always = true;
   return { lines, marks };
 }
 
