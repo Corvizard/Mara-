@@ -123,6 +123,11 @@ export function startEditing(
             if (next !== null) v.dispatch({ changes: { from: pos + 1, to: pos + 2, insert: next[pos + 1] } });
             return true;
           },
+          // A tap in the box brings the keyboard back after a toolbar tap kept it down.
+          pointerdown: (_e, v) => {
+            v.contentDOM.removeAttribute("inputmode");
+            return false;
+          },
           blur: (e, v) => {
             // Leave once the focus has moved, not during the move: removing the editor
             // while Android hands the keyboard to the field that got focus (the title)
@@ -158,6 +163,12 @@ export function stopEditing(): void {
 /** Give the caret back to the box being typed in (after a toolbar control). */
 export function focusEditor(): void {
   session?.view.focus();
+}
+
+/** Keep the on-screen keyboard down after a toolbar tap (touch): the box stays in typing
+ *  mode with its caret and highlight, and the keyboard returns on the next tap in the box. */
+export function quietKeyboard(): void {
+  session?.view.contentDOM.setAttribute("inputmode", "none");
 }
 
 /** True while typing with nothing highlighted (just the caret). */

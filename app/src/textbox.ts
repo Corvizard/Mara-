@@ -29,5 +29,6 @@ export function startEditing(
 
 export const stopEditing = (): void => editor?.stopEditing();
 export const focusEditor = (): void => editor?.focusEditor();
+export const quietKeyboard = (): void => editor?.quietKeyboard();
 export const caretOnly = (): boolean => editor?.caretOnly() ?? false;
 export const wrapSelection = (open: string, close = open): boolean => editor?.wrapSelection(open, close) ?? false;

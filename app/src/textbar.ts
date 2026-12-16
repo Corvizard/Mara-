@@ -4,7 +4,7 @@
 // applies to every selected box as one undo step.
 import { invoke } from "@tauri-apps/api/core";
 import { onSelectionChange, selectedTexts, styleSelection } from "./canvas";
-import { focusEditor, wrapSelection } from "./textbox";
+import { focusEditor, quietKeyboard, wrapSelection } from "./textbox";
 import { $, dismissable } from "./dom";
 import { BUNDLED, DEFAULT_SIZE, MAX_SIZE, MIN_SIZE, styleOf, type TextStyle } from "./textstyle";
 
@@ -178,6 +178,9 @@ export function initTextBar(): void {
   onSelectionChange(refresh);
   // Buttons don't take focus, so typing in a box carries on after a click.
   bar.addEventListener("pointerdown", (e) => {
+    // On a touch screen a toolbar tap puts the keyboard away until the box is tapped again
+    // (user, 2026-12-15): the caret coming back after each change brought it up every time.
+    if (e.pointerType !== "mouse") quietKeyboard();
     if ((e.target as Element).closest("#text-tools button, .swatch")) e.preventDefault();
   });
   bar.addEventListener("click", (e) => {
