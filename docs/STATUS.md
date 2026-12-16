@@ -37,6 +37,8 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Plan 0030 drafted, waiting for the user's answers** (`docs/plans/0030-inline-text-colour.md`, both builds): colour for highlighted words (today colour is whole-box by design, plan 0018). Three questions at the end of the plan.
+- **Keyboard fix `4c844ea`, not in a release yet** (`app/src/textbar.ts` `initTextBar` pointerdown → `editor.ts` `quietKeyboard`): a touch tap in the toolbar keeps the keyboard down until the box is tapped again.
 - **Android title typing fix rolled into the v0.3.13 draft** (2026-12-15, user's choice, not a v0.3.14): fix `603642f` (`app/src/editor.ts`, `domEventHandlers` → `blur`). Next: the user checks it on their Samsung Keyboard (type in a box, then tap the title straight away).
 - **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
 - **v0.3.13 draft release** (tag `v0.3.13` moved on 2026-12-15 from `7b1c7d8` to `a5fbcf3` to carry the title fix; the earlier build was never published): 13 files on the one draft (release id 482577650). CI desktop + server builds; both APKs built here from the tag (debug key); SHA256SUMS now uses the names GitHub serves (`Mara.Sync_…`), so `sha256sum -c` passes (verified on a fresh download); notes list the fix. Mara Sync update plus the title fix for both apps. **Not published**: the user checks and publishes it.
@@ -60,6 +62,14 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-15 (c): toolbar keyboard fix, plan 0030 (claude-opus-5-5)
+- **Done:** user report: each toolbar tap on the phone brought the keyboard back. Toolbar touch taps now set `inputmode="none"` on the editor; a tap in the box removes it. Emulator: old v0.3.13 build keyboard false → true after a swatch tap; fixed build stays down after swatch, B, alignment and a font pick, and comes back on a tap in the box. `just check` passes. Second report (highlight + colour colours the whole box) is a missing feature, not a bug: plan 0030 drafted.
+- **Unfinished:** plan 0030 waits for answers; the keyboard fix is unreleased (v0.3.13 draft was rebuilt before it).
+- **Next:** on the user's word, either roll `4c844ea` into the v0.3.13 draft (same steps as entry (b)'s Next) or hold it for the next release; build plan 0030 once approved.
+- **Pointers:** `app/src/editor.ts` (`quietKeyboard`, `pointerdown` handler); `docs/plans/0030-inline-text-colour.md`.
+- **KB:** added a second entry to `knowledge/android-webview-keyboard-ime.md` (inputmode=none after toolbar taps).
+- **Gotchas:** on the phone layout the keyboard covers the bottom toolbar (the page isn't resized), so users must put the keyboard away to use it. Possible follow-up, not discussed with the user yet.
 
 ### 2026-12-15 (b): Android title typing bug fixed (claude-opus-5-5)
 - **Done:** the cause was that the text box editor was removed inside its own `blur` event. Android's keyboard stayed attached to that removed editor: the title showed a caret, the keyboard (Gboard on the emulator) believed it typed ("boxhi"), and the page got only `keydown` with no `input`. v0.3.12 does the same, so it is older than v0.3.13 and needs a box edited first. Fix: `editor.ts` `blur` calls `onLeave` from a `setTimeout`, and only if that same session is still open and hasn't got focus back. Verified on the emulator (x86_64 debug Mara Sync): the title takes typing after a box edit; tapping the canvas still ends the box, and an empty box is still dropped. `just check` passes.
@@ -190,12 +200,3 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 - Pointers: plan 0021 "Security" + Log; `crates/mara-server/src/limits.rs`, `store.rs`, `lib.rs` (`app`, `session`), `admin.rs` + `admin/`, `internet.rs`, `email.rs`.
 - KB: used `home-server-reachability.md`, `local-web-app-security.md:12-36`; added `home-server-reachability.md` (AI_BASE 51c58e6), `rust-axum-servers.md` (babefc8), setup-token note in `local-web-app-security.md` (da2fe1f).
 - Gotchas: background tasks from this session may still run (`just server-lan` on :8787, `just run-sync`). Behind a reverse proxy, per-address limits become global.
-
-### 2026-12-06 (nearby sync steps 5–7, done): Claude Code / claude-opus-5-5
-
-- Did: tray option (`app/src-tauri/src/tray.rs`; user OK'd `tray-icon`), Android background service (`plugins/nearby/.../SyncService.kt`, `src/background.rs`), timer rule for one-way reachability (`nearby.rs` `Runtime::run`), ADR 0022, `docs/SYNC-TEST.md` section 5. Emulator: a PC note reached the backgrounded phone; with the switch off it didn't.
-- Not done: user's combined test; not pushed (branch `feat/nearby-sync`, `main` 2 ahead of origin).
-- Next step: the user runs `docs/SYNC-TEST.md` §1–5; fix findings; ask to push/merge.
-- Pointers: `docs/plans/0020-nearby-sync.md` Log; `docs/decisions/0022-nearby-sync.md`.
-- KB: added `android-apps.md` "connectedDevice foreground service" (AI_BASE 4e5cf1e).
-- Gotchas: the tray's close-button hide and menu are untested (no input tool). Emulator ↔ PC pairing needs the typed address `10.0.2.2:8790` (NAT hides mDNS). Drive the Android webview with `adb forward` + CDP (`docs/dev/ANDROID.md`).

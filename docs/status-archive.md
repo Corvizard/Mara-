@@ -4,6 +4,15 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-12-06 (nearby sync steps 5–7, done): Claude Code / claude-opus-5-5
+
+- Did: tray option (`app/src-tauri/src/tray.rs`; user OK'd `tray-icon`), Android background service (`plugins/nearby/.../SyncService.kt`, `src/background.rs`), timer rule for one-way reachability (`nearby.rs` `Runtime::run`), ADR 0022, `docs/SYNC-TEST.md` section 5. Emulator: a PC note reached the backgrounded phone; with the switch off it didn't.
+- Not done: user's combined test; not pushed (branch `feat/nearby-sync`, `main` 2 ahead of origin).
+- Next step: the user runs `docs/SYNC-TEST.md` §1–5; fix findings; ask to push/merge.
+- Pointers: `docs/plans/0020-nearby-sync.md` Log; `docs/decisions/0022-nearby-sync.md`.
+- KB: added `android-apps.md` "connectedDevice foreground service" (AI_BASE 4e5cf1e).
+- Gotchas: the tray's close-button hide and menu are untested (no input tool). Emulator ↔ PC pairing needs the typed address `10.0.2.2:8790` (NAT hides mDNS). Drive the Android webview with `adb forward` + CDP (`docs/dev/ANDROID.md`).
+
 ### 2026-12-06 (nearby sync steps 3–5): Claude Code / claude-opus-5-5
 
 - Did: step 3 (`crates/mara-sync/src/peer/` `group.rs`, `link.rs`, `nearby.rs`; rustls+ring, user OK'd; 4-char code + HMAC over both keys instead of a PAKE, user's choice), step 4 (`app/src-tauri/src/nearby.rs`, mdns-sd), step 5 UI (`app/src/sync/panel.ts`). Two-instance check over the inspector: pairing via mDNS, notes both ways, rename, removal.
