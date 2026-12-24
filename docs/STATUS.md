@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
+_Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 
 ## Current state
 
@@ -37,6 +37,7 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 ## Start here
 
+- **Plan 0031 drafted, waiting for the user's approval** (`docs/plans/0031-paste-folders-touch-selection.md`; mara + mara-sync): the user's requests of 2026-12-24. Step 0 (dropped files no longer replace the app) is done; next is step 1, image paste on Linux. Questions Q1–Q3 are in the plan.
 - **v0.3.13 draft rebuilt again** (2026-12-15, tag `v0.3.13` → `a2ff25a`): now also carries plan 0030 (colour, font and size on highlighted words; ADR 0028) and the toolbar keyboard fix `4c844ea`. 13 files on draft 482577650 (CI builds + both APKs built here from the tag), checksums verified on a fresh download, notes updated. Server code is unchanged since v0.3.12 (no `crates/` diff), so servers need no update. **Not published**: the user checks it on their phone and publishes.
 - **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
 - **Plan 0026** (`docs/plans/0026-text-tool-and-hotkeys.md`): Text tool, S/D/E/T keys, Esc → Select, two-row text toolbar done (`6f59e97`). Open: step 5 drag trails (waits for the user's answers, see Log).
@@ -54,6 +55,14 @@ _Last updated: 2026-12-15 by Claude Code / claude-opus-5-5_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-24: change requests, dropped-file fix, plan 0031 (claude-opus-5-6)
+- **Done:** a dropped file no longer replaces the app (`main.ts` window listeners, `lib.rs` navigation block, UI test). Found why images don't paste: the AppImage bundles WebKitGTK 2.50.4, which gives pages an empty clipboard for images; 2.54.5 works. All `just check` parts pass.
+- **Not verified:** the fix in the real app (`file:` navigation block, a real drag).
+- **Unfinished:** plan 0031 steps 1–5; paste is still broken in the AppImage.
+- **Next:** on approval, plan 0031 step 1.
+- **Pointers:** `docs/plans/0031-paste-folders-touch-selection.md` ("Context and constraints").
+- **KB:** added "Pasted images and dropped files arrive empty on Linux" to `tauri-2-apps.md`.
 
 ### 2026-12-15 (d): colour, font and size on highlighted words (claude-opus-5-5)
 - **Done:** plan 0030 / ADR 0028 (user chose all three, the standard span, whole-run restyling). `just check` passes with 7 new UI checks. Android emulator: long-press a word, swatch + size menu + font menu style just that word, keyboard stays down. Desktop WebKitGTK: spans render, markup hidden.

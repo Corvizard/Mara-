@@ -130,6 +130,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         // Export (plan 0019): writes where the save dialog points, also Android content:// URIs.
         .plugin(tauri_plugin_fs::init())
+        // A dropped file must never replace the app: no page of ours lives at file://.
+        .plugin(
+            tauri::plugin::Builder::<tauri::Wry>::new("no-file-navigation")
+                .on_navigation(|_, url| url.scheme() != "file")
+                .build(),
+        )
         // Audio notes (plan 0017): the page asks for the microphone only when you press
         // Start recording. WebKitGTK denies every request unless the app answers; nothing
         // else is granted. Note frames (YouTube, Vimeo) aren't delegated the microphone.

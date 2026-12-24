@@ -1821,6 +1821,10 @@ surface.addEventListener("drop", (e) => {
     // A link dragged from a browser (plan 0016).
     const url = e.dataTransfer?.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
     if (url && addLink(url, toCanvas(e.clientX, e.clientY))) e.preventDefault();
+    // WebKitGTK announces a file from the file manager but withholds it (WebKit bug 323277).
+    else if (e.dataTransfer?.types.some((t) => t === "Files" || t === "text/uri-list")) {
+      toast("That file couldn't be read here; add it with the Media button");
+    }
     return;
   }
   e.preventDefault();

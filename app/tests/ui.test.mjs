@@ -703,6 +703,20 @@ await settle();
   await page.waitForFunction(() => document.querySelectorAll("#notes li").length === 1);
 }
 
+// ---- A dropped file never replaces the app, wherever it lands. ----
+{
+  const dropped = await page.evaluate(() =>
+    ["#sidebar", "#main header", "#tools", "#surface"].filter((sel) => {
+      const dt = new DataTransfer();
+      dt.setData("text/uri-list", "file:///home/u/cat.png"); // what WebKitGTK gives: no files
+      const ev = () => new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true });
+      return document.querySelector(sel).dispatchEvent(ev()); // true: the webview would open it
+    }),
+  );
+  check("a dropped file is refused everywhere", dropped.length === 0, dropped.join(", "));
+  check("…and a file the webview withholds is explained", (await page.textContent("#toast")).includes("Media button"));
+}
+
 // ---- Canvas editing: selection, group moves, clipboard, zoom, shortcuts (plan 0011). ----
 {
   const testId = [...notes.keys()][0];
