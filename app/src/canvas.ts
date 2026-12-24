@@ -28,6 +28,7 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { showAudio } from "./audio";
 import { defaultSize, parseLink, showLink, showVideo, togglePlay } from "./links";
 import { setTool, tools } from "./tools";
+import { nativeMedia, type MediaFile } from "./nativemedia";
 import { GRID, gridOn, nextLine, snap } from "./grid";
 
 type Point = { x: number; y: number };
@@ -687,7 +688,47 @@ function showSelection(): void {
   surface.classList.toggle("multi", group);
   $<HTMLButtonElement>("delete-item").disabled = selection.size === 0;
   drawSelBox(group ? selectionBounds() : null);
+  if (!selection.size) selecting = false;
+  selectingListener(selecting ? selection.size : 0);
   selectionListener();
+}
+
+/* Selecting by touch (plan 0031): a finger on empty canvas pans, so there is no box select.
+   Holding an element starts selecting instead; taps then add or remove elements, until
+   nothing is selected or the canvas is tapped. */
+let selecting = false;
+let selectingListener: (count: number) => void = () => {};
+
+/** Called with how many elements are selected by touch; 0 when not selecting. */
+export function onSelecting(cb: (count: number) => void): void {
+  selectingListener = cb;
+}
+
+export function stopSelecting(): void {
+  setSelection([]);
+}
+
+const HOLD_MS = 450;
+/** Finger travel, in screen pixels, that makes a press a drag. */
+const HOLD_SLOP = 8;
+let hold: { timer: number; x: number; y: number } | null = null;
+
+function cancelHold(): void {
+  if (hold) clearTimeout(hold.timer);
+  hold = null;
+}
+
+function startHold(e: PointerEvent, key: string): void {
+  cancelHold();
+  const timer = window.setTimeout(() => {
+    hold = null;
+    if (pointers.size !== 1) return;
+    endGesture(true); // the press was not a move or a tap
+    leaveFocus();
+    selecting = true;
+    setSelection([key]);
+  }, HOLD_MS);
+  hold = { timer, x: e.clientX, y: e.clientY };
 }
 
 function union(boxes: (Box | null)[]): Box | null {
@@ -996,7 +1037,7 @@ const AUDIO_H = 56;
 
 /** Place images and videos (from paste, drop or the Media button) at `p`, cascading if
  *  several. Both are stored in the note as blobs. */
-export async function addMedia(files: Iterable<File>, at?: Point, seconds?: number): Promise<void> {
+export async function addMedia(files: Iterable<MediaFile>, at?: Point, seconds?: number): Promise<void> {
   if (!note) return;
   const n = note;
   let p = at ?? viewCenter();
@@ -1130,6 +1171,7 @@ export function attachCanvas(n: NoteDoc): void {
   els.clear();
   note?.strokes.unobserve(onStrokes);
   selection.clear();
+  cancelHold();
   note = n;
   n.items.observeDeep(render);
   n.strokes.observe(onStrokes);
@@ -1151,7 +1193,8 @@ export function attachCanvas(n: NoteDoc): void {
 type Pinch = { d0: number; k: number; active: boolean; lo: number; hi: number };
 
 type Gesture =
-  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number }
+  /** `tap`: what a press that never becomes a drag does (selecting by touch). */
+  | { kind: "pan"; sx: number; sy: number; vx: number; vy: number; tap?: () => void }
   | { kind: "move"; id: string; el: HTMLDivElement; start: Point; ox: number; oy: number; moved: boolean }
   | { kind: "resize"; id: string; el: HTMLDivElement; start: Point; ow: number; oh: number; image: boolean; rad: number }
   | { kind: "ink" }
@@ -1187,6 +1230,8 @@ type Gesture =
       dx: number;
       dy: number;
       moved: boolean;
+      /** Selecting by touch: a tap takes this element out of the selection. */
+      tapOut?: string;
     }
   /** Mouse drag on empty canvas: a selection box. `base` stays selected (Shift). */
   | { kind: "marquee"; start: Point; base: Set<string> }
@@ -1197,8 +1242,8 @@ const pointers = new Map<number, { x: number; y: number }>();
 let gesture: Gesture | null = null;
 let spaceHeld = false;
 
-function startPan(e: PointerEvent): void {
-  gesture = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y };
+function startPan(e: PointerEvent, tap?: () => void): void {
+  gesture = { kind: "pan", sx: e.clientX, sy: e.clientY, vx: view.x, vy: view.y, tap };
 }
 
 function pinchState(): { mid: Point; dist: number; angle: number } {
@@ -1328,6 +1373,7 @@ function endGesture(cancelled: boolean): void {
   if (!g || !note) return;
   const n = note;
   if (g.kind === "ink") inkUp(cancelled);
+  if (g.kind === "pan" && !cancelled) g.tap?.();
   if (g.kind === "marquee" || g.kind === "place") marqueeEl.hidden = true;
   if (g.kind === "place" && !cancelled) {
     const w = Math.abs(g.end.x - g.start.x);
@@ -1361,6 +1407,7 @@ function endGesture(cancelled: boolean): void {
         const m = n.items.get(p.id);
         if (m) position(p.el, m);
       }
+      if (g.tapOut && !g.moved && !cancelled) selection.delete(g.tapOut);
     }
     showSelection();
   }
@@ -1475,6 +1522,7 @@ function endGesture(cancelled: boolean): void {
 surface.addEventListener("pointerdown", (e) => {
   if (!note) return;
   pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  cancelHold();
   if (pointers.size === 2) {
     const first = gesture;
     if (first?.kind === "move") {
@@ -1566,8 +1614,10 @@ surface.addEventListener("pointerdown", (e) => {
       gesture = { kind: "marquee", start: at, base };
       return;
     }
+    // Touch and pen: one finger pans. While selecting, only a tap ends the selection.
+    if (selecting) return startPan(e, stopSelecting);
     setSelection([]);
-    return startPan(e); // touch and pen: one finger pans
+    return startPan(e);
   }
   e.preventDefault(); // no focus or text selection while dragging
   if (e.shiftKey) {
@@ -1577,8 +1627,11 @@ surface.addEventListener("pointerdown", (e) => {
     showSelection();
     return;
   }
+  const touch = e.pointerType !== "mouse";
+  if (selecting && touch && !selection.has(key)) return startPan(e, () => setSelection([key], true));
+  if (touch && !selecting) startHold(e, key);
   // A stroke, or an item that is part of a group selection: move the whole selection.
-  if (!itemEl || (selection.has(key) && selection.size > 1)) {
+  if (!itemEl || selecting || (selection.has(key) && selection.size > 1)) {
     leaveFocus();
     if (!selection.has(key)) setSelection([key]);
     const { items, strokes } = selectedParts();
@@ -1588,6 +1641,7 @@ surface.addEventListener("pointerdown", (e) => {
     });
     for (const p of parts) dragging.add(p.id);
     gesture = { kind: "group", start: at, parts, strokes, bounds: selectionBounds(), dx: 0, dy: 0, moved: false };
+    if (selecting && touch) gesture.tapOut = key;
     return;
   }
   const id = itemEl.dataset.id!;
@@ -1631,6 +1685,7 @@ surface.addEventListener("pointerdown", (e) => {
 
 surface.addEventListener("pointermove", (e) => {
   if (pointers.has(e.pointerId)) pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > HOLD_SLOP) cancelHold();
   const g = gesture;
   if (!g) return;
   if (g.kind === "pinch") {
@@ -1664,6 +1719,10 @@ surface.addEventListener("pointermove", (e) => {
     return;
   }
   if (g.kind === "pan") {
+    if (g.tap) {
+      if (Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < HOLD_SLOP) return; // still a tap
+      g.tap = undefined;
+    }
     view.x = g.vx + e.clientX - g.sx;
     view.y = g.vy + e.clientY - g.sy;
     return applyView();
@@ -1769,6 +1828,7 @@ surface.addEventListener("pointermove", (e) => {
 let lastUp: Point | undefined;
 
 function pointerEnd(e: PointerEvent): void {
+  cancelHold();
   if (!pointers.delete(e.pointerId)) return;
   lastUp = { x: e.clientX, y: e.clientY };
   if (gesture?.kind === "pinch") {
@@ -1784,6 +1844,10 @@ function pointerEnd(e: PointerEvent): void {
 }
 surface.addEventListener("pointerup", pointerEnd);
 surface.addEventListener("pointercancel", pointerEnd);
+// Holding a finger down selects; Android's own long-press menu would cancel the touch.
+surface.addEventListener("contextmenu", (e) => {
+  if ((hold || selecting) && !isTyping()) e.preventDefault();
+});
 
 surface.addEventListener("dblclick", (e) => {
   if (tools.tool !== "select") return;
@@ -1807,28 +1871,34 @@ function playSelected(): boolean {
   return !!body && togglePlay(body) !== null;
 }
 
-// Files dropped on the canvas (Tauri's own drop handler is off: dragDropEnabled=false).
-surface.addEventListener("dragover", (e) => {
-  const dt = e.dataTransfer;
-  if (dt && (dt.types.includes("Files") || dt.types.includes("text/uri-list"))) {
+// Files and links dropped anywhere in the window (Tauri's own drop handler is off:
+// dragDropEnabled=false) land on the canvas: under the pointer, or in the middle of the view
+// when dropped beside it. Every such drop is taken: an unhandled one makes the webview open
+// the file in place of the app.
+const carriesFile = (e: DragEvent): boolean => !!e.dataTransfer?.types.some((t) => t === "Files" || t === "text/uri-list");
+// dragenter too: when a drag crosses into another element, WebKit asks only that. Letting go
+// before the next movement would otherwise count as refused.
+for (const type of ["dragenter", "dragover"] as const) {
+  window.addEventListener(type, (e) => {
+    if (!carriesFile(e)) return;
     e.preventDefault();
-    dt.dropEffect = "copy";
-  }
-});
-surface.addEventListener("drop", (e) => {
-  const files = [...(e.dataTransfer?.files ?? [])];
-  if (!files.length) {
-    // A link dragged from a browser (plan 0016).
-    const url = e.dataTransfer?.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
-    if (url && addLink(url, toCanvas(e.clientX, e.clientY))) e.preventDefault();
-    // WebKitGTK announces a file from the file manager but withholds it (WebKit bug 323277).
-    else if (e.dataTransfer?.types.some((t) => t === "Files" || t === "text/uri-list")) {
-      toast("That file couldn't be read here; add it with the Media button");
-    }
-    return;
-  }
+    e.dataTransfer!.dropEffect = "copy";
+  });
+}
+window.addEventListener("drop", (e) => {
+  if (!carriesFile(e)) return;
   e.preventDefault();
-  void addMedia(files, toCanvas(e.clientX, e.clientY));
+  const at = surface.contains(e.target as Node) ? toCanvas(e.clientX, e.clientY) : undefined;
+  const files = [...e.dataTransfer!.files];
+  if (files.length) return void addMedia(files, at);
+  // A link dragged from a browser (plan 0016).
+  const url = e.dataTransfer!.getData("text/uri-list").split(/\r?\n/).find((l) => l && !l.startsWith("#"));
+  if (url && addLink(url, at)) return;
+  // WebKitGTK announces a file from the file manager but withholds it.
+  void nativeMedia("drop").then((found) => {
+    if (found.length) return addMedia(found, at);
+    toast("That couldn't be read here; add it with the Media button");
+  });
 });
 
 // Trackpad/mouse: scroll pans, Ctrl+scroll (and trackpad pinch) zooms.

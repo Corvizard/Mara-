@@ -33,3 +33,8 @@ mdns-sd = { version = "0.22.1", optional = true, default-features = false }
 tauri-plugin-dialog = "2.8.4"
 tauri-plugin-fs = "2.7.1"
 tauri-plugin-opener = "2.7.3"
+
+# Pasted and dropped media, which WebKitGTK withholds from the page (plan 0031). Tauri
+# already builds this crate; approved by the user 2026-12-24.
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"

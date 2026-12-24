@@ -52,3 +52,9 @@ names. Separately, the note list loaded every note file on every refresh to read
   (`store.rs` `bench_list`).
 - Two app instances (mara and mara-sync on one desktop) may overwrite each other's cache
   writes. That's harmless, because entries are validated against the files.
+
+## Amendment 2026-12-24 (plan 0031)
+
+Folder order (last edited, name, or the user's own order) and folder colours are kept per
+device in the webview's localStorage (`app/src/folders.ts`), as the user chose: syncing them
+would need the index note this ADR avoids. The default order is last edited (it was A–Z).

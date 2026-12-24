@@ -2620,6 +2620,7 @@ name = "mara-app"
 version = "0.3.13"
 dependencies = [
  "fontdb",
+ "gtk",
  "mara-core",
  "mara-sync",
  "mdns-sd",

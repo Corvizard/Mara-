@@ -10,6 +10,7 @@ import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
 import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
+import { initSelectBar } from "./selectbar";
 import { applyTheme, initAppearance, loadPictures } from "./theme";
 import { caretOnly } from "./textbox";
 import { initTools, setTool } from "./tools";
@@ -131,18 +132,6 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("keyup", (e) => canvasKey(e));
 
-// A file or link dropped where nothing takes it (note list, header, toolbar) would make the
-// webview open it in place of the app, with no way back. Refuse it; lib.rs also blocks
-// navigation to files.
-for (const type of ["dragover", "drop"] as const) {
-  window.addEventListener(type, (e) => {
-    const dt = e.dataTransfer;
-    if (e.defaultPrevented || !dt?.types.some((t) => t === "Files" || t === "text/uri-list")) return;
-    e.preventDefault();
-    dt.dropEffect = "none";
-  });
-}
-
 /** Ctrl/Cmd shortcuts (plan 0011). Returns true when the key was handled. */
 function appShortcut(e: KeyboardEvent): boolean {
   const key = e.key.toLowerCase();
@@ -243,6 +232,7 @@ async function start(): Promise<void> {
   initImages();
   initEditButtons();
   initClipboard();
+  initSelectBar();
   initZoomControls();
   initPage(() => current);
   initNoteMenu();

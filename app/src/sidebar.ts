@@ -1,7 +1,18 @@
 // The note list: search, folders (ADR 0014), open, create, move, delete.
 import { invoke } from "@tauri-apps/api/core";
 import type { NoteDoc } from "./doc";
+import { openColorPanel } from "./colorpanel";
 import { $, toast } from "./dom";
+import {
+  folderColor,
+  folderSort,
+  placeFolder,
+  renameFolderLook,
+  setFolderColor,
+  setFolderSort,
+  sortFolders,
+  type FolderSort,
+} from "./folders";
 
 export interface NoteSummary {
   id: string;
@@ -24,6 +35,7 @@ const COLLAPSED = "mara.collapsedFolders";
 let hooks: Hooks = { open: () => {}, afterDelete: () => {}, current: () => null };
 let activeId: string | null = null;
 let notes: NoteSummary[] = [];
+/** In the order shown. */
 let folders: string[] = [];
 let collapsed = new Set<string>(loadCollapsed());
 
@@ -54,8 +66,15 @@ export async function createNote(folder = ""): Promise<string> {
 /** Reload notes and folders from Rust and redraw. Returns the notes, last edited first. */
 export async function refreshSidebar(): Promise<NoteSummary[]> {
   [notes, folders] = await Promise.all([listNotes(), invoke<string[]>("list_folders")]);
-  render();
+  arrange();
   return notes;
+}
+
+/** Sort the folders as chosen and redraw. */
+function arrange(): void {
+  // An empty folder has no edit to sort by: it goes last.
+  folders = sortFolders(folders, (f) => notes.reduce((t, n) => (n.folder === f ? Math.max(t, n.edited) : t), 0));
+  render();
 }
 
 const label = (n: NoteSummary): string => n.title || "Untitled";
@@ -71,27 +90,37 @@ function noteRow(n: NoteSummary): HTMLLIElement {
     "li",
     { className: "note", draggable: true },
     el("span", { className: "name", textContent: label(n) }),
-    el("button", { type: "button", className: "move", title: "Move to…", textContent: "⇄" }),
+    el("button", { type: "button", className: "menu", title: "Duplicate, move…", ariaLabel: "Note menu", textContent: "⋯" }),
     el("button", { type: "button", className: "delete", title: "Delete note", textContent: "×" }),
   );
   li.dataset.id = n.id;
   li.dataset.parent = n.folder;
   li.classList.toggle("in-folder", n.folder !== "");
   li.classList.toggle("active", n.id === activeId);
+  tint(li, n.folder);
   return li;
+}
+
+/** Colour-coded folders: the folder's row and its notes carry its colour (styles.css). */
+function tint(li: HTMLLIElement, folder: string): void {
+  const color = folderColor(folder);
+  li.classList.toggle("tinted", !!color);
+  if (color) li.style.setProperty("--folder", color);
 }
 
 function folderRow(name: string, count: number, open: boolean): HTMLLIElement {
   const li = el(
     "li",
-    { className: "folder" },
+    { className: "folder", draggable: true },
     el("span", { className: "twisty", textContent: open ? "▾" : "▸" }),
     el("span", { className: "name", textContent: name, title: "Double-click to rename" }),
     el("span", { className: "count", textContent: String(count) }),
     el("button", { type: "button", className: "add", title: `New note in ${name}`, textContent: "+" }),
+    el("button", { type: "button", className: "menu", title: "Colour, order…", ariaLabel: "Folder menu", textContent: "⋯" }),
     el("button", { type: "button", className: "delete", title: "Delete folder (its notes move out)", textContent: "×" }),
   );
   li.dataset.folder = name;
+  tint(li, name);
   return li;
 }
 
@@ -223,6 +252,7 @@ async function renameFolder(row: HTMLLIElement, from: string): Promise<void> {
         cur.folder = name;
         await cur.flushed();
       }
+      renameFolderLook(from, name);
       if (collapsed.delete(from)) collapsed.add(name);
       saveCollapsed();
     } catch (e) {
@@ -235,6 +265,7 @@ async function renameFolder(row: HTMLLIElement, from: string): Promise<void> {
 async function deleteFolder(name: string): Promise<void> {
   try {
     await invoke("delete_folder", { name });
+    renameFolderLook(name, null);
     const cur = hooks.current();
     if (cur?.folder === name) {
       cur.folder = "";
@@ -246,29 +277,110 @@ async function deleteFolder(name: string): Promise<void> {
   await refreshSidebar();
 }
 
-/** "Move to…": a small menu under the note's row (works on touch screens too). */
-function showMoveMenu(row: HTMLLIElement, id: string): void {
-  closeMoveMenu();
-  const note = notes.find((n) => n.id === id);
-  const choice = (text: string, folder: string) => {
-    const b = el("button", { type: "button", textContent: text, disabled: note?.folder === folder });
-    b.addEventListener("click", () => {
-      closeMoveMenu();
-      void moveNote(id, folder);
-    });
-    return b;
-  };
-  const menu = el(
-    "li",
-    { className: "move-menu" },
-    choice("Top level", ""),
-    ...folders.map((f) => choice(f, f)),
-  );
-  row.after(menu);
+/** A small menu under a row of the list (works on touch screens too). `owner` names the
+ *  row, so its button closes the menu it opened. */
+function openMenu(row: HTMLLIElement | null, owner: string, ...content: Node[]): void {
+  closeMenu();
+  const menu = el("li", { className: "row-menu" }, ...content);
+  menu.dataset.owner = owner;
+  if (row) row.after(menu);
+  else list.prepend(menu);
 }
 
-function closeMoveMenu(): void {
-  list.querySelector(".move-menu")?.remove();
+function closeMenu(): void {
+  list.querySelector(".row-menu")?.remove();
+}
+
+const isMenuOpen = (owner: string): boolean => list.querySelector<HTMLElement>(".row-menu")?.dataset.owner === owner;
+
+function choice(text: string, run: () => void, disabled = false): HTMLButtonElement {
+  const b = el("button", { type: "button", textContent: text, disabled });
+  b.addEventListener("click", () => {
+    closeMenu();
+    run();
+  });
+  return b;
+}
+
+const heading = (text: string): HTMLElement => el("span", { className: "menu-label", textContent: text });
+
+async function duplicateNote(note: NoteSummary): Promise<void> {
+  try {
+    const cur = hooks.current();
+    if (cur?.id === note.id) await cur.flushed(); // Rust copies what it has saved
+    const id = await invoke<string>("duplicate_note", { id: note.id, title: `${label(note)} copy` });
+    await refreshSidebar();
+    hooks.open(id);
+  } catch (e) {
+    toast(`Couldn't duplicate the note: ${e}`);
+  }
+}
+
+function showNoteMenu(row: HTMLLIElement, id: string): void {
+  const note = notes.find((n) => n.id === id);
+  if (!note) return;
+  const to = (text: string, folder: string) => choice(text, () => void moveNote(id, folder), note.folder === folder);
+  openMenu(
+    row,
+    id,
+    choice("Duplicate", () => void duplicateNote(note)),
+    heading("Move to"),
+    to("Top level", ""),
+    ...folders.map((f) => to(f, f)),
+  );
+}
+
+const FOLDER_COLORS = ["#e5484d", "#f76b15", "#e2a336", "#30a46c", "#12a594", "#3e63dd", "#8e4ec6", "#d6409f"];
+
+function showFolderMenu(row: HTMLLIElement, name: string): void {
+  const paint = (color: string | null): void => {
+    setFolderColor(name, color);
+    render();
+  };
+  const swatch = (color: string): HTMLButtonElement => {
+    const b = choice("", () => paint(color));
+    b.className = "swatch";
+    b.title = color;
+    b.style.background = color;
+    b.classList.toggle("active", folderColor(name) === color);
+    return b;
+  };
+  const custom = el("button", { type: "button", className: "swatch custom", title: "Custom colour" });
+  custom.addEventListener("click", () =>
+    openColorPanel(custom, folderColor(name) ?? FOLDER_COLORS[5], (c) => {
+      closeMenu();
+      paint(c);
+    }),
+  );
+  const at = folders.indexOf(name);
+  const move = (before: string | null): void => {
+    placeFolder(name, before, folders);
+    arrange();
+  };
+  openMenu(
+    row,
+    `folder:${name}`,
+    heading("Colour"),
+    ...FOLDER_COLORS.map(swatch),
+    custom,
+    choice("None", () => paint(null), !folderColor(name)),
+    heading("Folder"),
+    choice("Move up", () => move(folders[at - 1]), at <= 0),
+    choice("Move down", () => move(folders[at + 2] ?? null), at === folders.length - 1),
+    choice("Rename", () => void renameFolder(row, name)),
+  );
+}
+
+function showSortMenu(): void {
+  const by = (text: string, sort: FolderSort): HTMLButtonElement => {
+    const b = choice(text, () => {
+      setFolderSort(sort, folders);
+      void refreshSidebar();
+    });
+    b.classList.toggle("active", folderSort() === sort);
+    return b;
+  };
+  openMenu(null, "sort", heading("Folder order"), by("Last edited", "edited"), by("Name", "name"), by("My order", "manual"));
 }
 
 export function initSidebar(h: Hooks): void {
@@ -285,7 +397,7 @@ export function initSidebar(h: Hooks): void {
   list.addEventListener("click", async (e) => {
     const target = e.target as HTMLElement;
     const li = target.closest("li");
-    if (!li || li.classList.contains("editing") || li.classList.contains("move-menu")) return;
+    if (!li || li.classList.contains("editing") || li.classList.contains("row-menu")) return;
     const folder = li.dataset.folder;
     if (folder !== undefined) {
       if (target.classList.contains("delete")) {
@@ -300,6 +412,11 @@ export function initSidebar(h: Hooks): void {
         hooks.open(id);
         return;
       }
+      if (target.classList.contains("menu")) {
+        if (isMenuOpen(`folder:${folder}`)) closeMenu();
+        else showFolderMenu(li as HTMLLIElement, folder);
+        return;
+      }
       toggleFolder(li as HTMLLIElement, folder);
       return;
     }
@@ -311,13 +428,22 @@ export function initSidebar(h: Hooks): void {
       hooks.afterDelete(id);
       return;
     }
-    if (target.classList.contains("move")) {
-      if (li.nextElementSibling?.classList.contains("move-menu")) closeMoveMenu();
-      else showMoveMenu(li as HTMLLIElement, id);
+    if (target.classList.contains("menu")) {
+      if (isMenuOpen(id)) closeMenu();
+      else showNoteMenu(li as HTMLLIElement, id);
       return;
     }
-    closeMoveMenu();
+    closeMenu();
     hooks.open(id);
+  });
+
+  // Right-click, or a long press on touch screens, opens the row's menu.
+  list.addEventListener("contextmenu", (e) => {
+    const li = (e.target as HTMLElement).closest<HTMLLIElement>("li.note, li.folder:not(.editing)");
+    if (!li) return;
+    e.preventDefault();
+    if (li.dataset.folder !== undefined) showFolderMenu(li, li.dataset.folder);
+    else if (li.dataset.id) showNoteMenu(li, li.dataset.id);
   });
 
   list.addEventListener("dblclick", (e) => {
@@ -326,10 +452,44 @@ export function initSidebar(h: Hooks): void {
     if (row?.dataset.folder !== undefined) void renameFolder(row, row.dataset.folder);
   });
 
+  // Drag a folder to reorder: it lands before the folder under the pointer, or after it
+  // from its lower half. Over a folder's notes it lands after that folder.
+  let draggedFolder: string | null = null;
+  const dropPlace = (e: DragEvent): { mark: HTMLLIElement; before: string | null; after: boolean } | null => {
+    if (draggedFolder === null) return null;
+    let li = (e.target as HTMLElement).closest<HTMLLIElement>("li");
+    let after = true;
+    if (li?.dataset.folder !== undefined) {
+      const r = li.getBoundingClientRect();
+      after = e.clientY > r.top + r.height / 2;
+    } else {
+      const name = li?.dataset.parent || folders[folders.length - 1];
+      li = list.querySelector<HTMLLIElement>(`li.folder[data-folder="${CSS.escape(name)}"]`);
+    }
+    if (!li) return null;
+    const name = li.dataset.folder!;
+    return { mark: li, before: after ? (folders[folders.indexOf(name) + 1] ?? null) : name, after };
+  };
+  const clearMarks = (): void => {
+    for (const f of list.querySelectorAll(".drop-target, .drop-before, .drop-after"))
+      f.classList.remove("drop-target", "drop-before", "drop-after");
+    list.classList.remove("drop-target");
+  };
+  list.addEventListener("dragend", () => {
+    draggedFolder = null;
+    clearMarks();
+  });
+
   // Drag a note onto a folder row to move it there, or onto any top-level spot (a top-level
   // note or the empty list area) to move it out.
   list.addEventListener("dragstart", (e) => {
-    const id = (e.target as HTMLElement).closest<HTMLLIElement>("li.note")?.dataset.id;
+    const li = (e.target as HTMLElement).closest<HTMLLIElement>("li");
+    const id = li?.dataset.id;
+    draggedFolder = li?.dataset.folder ?? null;
+    if (draggedFolder !== null && e.dataTransfer) {
+      e.dataTransfer.setData("application/x-mara-folder", draggedFolder);
+      e.dataTransfer.effectAllowed = "move";
+    }
     if (id && e.dataTransfer) {
       e.dataTransfer.setData("application/x-mara-note", id);
       e.dataTransfer.effectAllowed = "move";
@@ -344,22 +504,33 @@ export function initSidebar(h: Hooks): void {
     return "";
   };
   list.addEventListener("dragover", (e) => {
+    const place = dropPlace(e);
+    if (place) {
+      e.preventDefault();
+      clearMarks();
+      place.mark.classList.add(place.after ? "drop-after" : "drop-before");
+      return;
+    }
     const folder = dropFolder(e);
     if (folder === null) return;
     e.preventDefault();
-    for (const f of list.querySelectorAll(".drop-target")) f.classList.remove("drop-target");
+    clearMarks();
     const row = folder ? list.querySelector(`li.folder[data-folder="${CSS.escape(folder)}"]`) : list;
     row?.classList.add("drop-target");
   });
-  list.addEventListener("dragleave", () => {
-    for (const f of list.querySelectorAll(".drop-target")) f.classList.remove("drop-target");
-    list.classList.remove("drop-target");
-  });
+  list.addEventListener("dragleave", clearMarks);
   list.addEventListener("drop", (e) => {
+    const place = dropPlace(e);
+    if (place && draggedFolder !== null) {
+      e.preventDefault();
+      placeFolder(draggedFolder, place.before, folders);
+      draggedFolder = null;
+      arrange();
+      return;
+    }
     const folder = dropFolder(e);
     const id = e.dataTransfer?.getData("application/x-mara-note");
-    for (const f of list.querySelectorAll(".drop-target")) f.classList.remove("drop-target");
-    list.classList.remove("drop-target");
+    clearMarks();
     if (folder === null || !id) return;
     e.preventDefault();
     if (notes.find((n) => n.id === id)?.folder !== folder) void moveNote(id, folder);
@@ -371,5 +542,6 @@ export function initSidebar(h: Hooks): void {
     hooks.open(id);
   });
   $("new-folder").addEventListener("click", () => void newFolder());
+  $("sort-folders").addEventListener("click", () => (isMenuOpen("sort") ? closeMenu() : showSortMenu()));
   $("toggle-sidebar").addEventListener("click", () => document.body.classList.toggle("no-sidebar"));
 }

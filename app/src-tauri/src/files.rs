@@ -133,24 +133,19 @@ fn under(media: &Path, rel: &str) -> Option<PathBuf> {
     Some(p)
 }
 
-fn kind_of(path: &Path) -> &'static str {
+/// The media type of a file from its first bytes, if it's one the canvas shows.
+pub fn mime_of(path: &Path) -> Option<&'static str> {
     let mut head = [0u8; 64];
     let n = fs::File::open(path)
         .and_then(|mut f| f.read(&mut head))
         .unwrap_or(0);
-    let head = &head[..n];
-    if crate::notes::image_mime(head).is_some() {
-        "image"
-    } else if let Some(m) = crate::notes::video_mime(head) {
-        if m.starts_with("audio/") {
-            "audio"
-        } else {
-            "video"
-        }
-    } else if crate::notes::audio_mime(head).is_some() {
-        "audio"
-    } else {
-        "other"
+    crate::notes::media_mime(&head[..n])
+}
+
+fn kind_of(path: &Path) -> &'static str {
+    match mime_of(path).and_then(|m| m.split_once('/')) {
+        Some((kind @ ("image" | "video" | "audio"), _)) => kind,
+        _ => "other",
     }
 }
 

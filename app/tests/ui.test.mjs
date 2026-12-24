@@ -28,6 +28,7 @@ const opened = []; // URLs the app asked the system to open (opener plugin)
 const exported = []; // files "saved" by Export (plan 0019)
 const localFiles = { media: "/home/u/Mara media", here: new Set(), pick: [] };
 const emptyFolders = new Set();
+const native = []; // what Rust finds on the clipboard or in a drop
 const folderName = (name) => {
   const n = name.trim();
   if (!n || n.includes("/")) throw new Error("bad folder name");
@@ -48,6 +49,21 @@ function rust(cmd, args, headers) {
       markEdited(id);
       return id;
     }
+    case "duplicate_note": {
+      const id = `n${++counter}`;
+      const d = new Y.Doc();
+      Y.applyUpdate(d, Y.encodeStateAsUpdate(notes.get(args.id)));
+      d.getMap("meta").set("title", args.title);
+      notes.set(id, d);
+      markEdited(id);
+      return id;
+    }
+    // Pasted and dropped files the webview withholds on Linux (plan 0031).
+    case "native_media":
+      return native.splice(0);
+    case "native_media_read":
+      if (args.index !== 0) throw new Error("nothing to read");
+      return { bytes: [...png] };
     case "list_folders":
       return [...new Set([...emptyFolders, ...[...notes.keys()].map(folderOf).filter(Boolean)])].sort((a, b) =>
         a.toLowerCase().localeCompare(b.toLowerCase()),
@@ -638,14 +654,14 @@ await settle();
   // "Move to…" moves a closed note (Rust) and the open note (its document).
   const testRow = page.locator("#notes li.note:has-text('Test note')");
   await testRow.hover();
-  await testRow.locator(".move").click();
-  await page.click("#notes .move-menu button:has-text('Work')");
+  await testRow.locator(".menu").click();
+  await page.click("#notes .row-menu button:has-text('Work')");
   await settle();
   check("the menu moves a closed note", folderOf(testId) === "Work");
   const planRow = page.locator("#notes li.note:has-text('Plan')");
   await planRow.hover();
-  await planRow.locator(".move").click();
-  await page.click("#notes .move-menu button:has-text('Top level')");
+  await planRow.locator(".menu").click();
+  await page.click("#notes .row-menu button:has-text('Top level')");
   await settle();
   check("the menu moves the open note through its document", folderOf(planId) === "");
 
@@ -695,6 +711,71 @@ await settle();
     notes.size === 2 && folderOf(planId) === "" && folderOf(testId) === "" && !(await page.$("#notes li.folder")),
   );
 
+  // Folder order and colours (plan 0031), per device.
+  {
+    const folderRows = async () => (await rows()).filter((r) => r.startsWith("F:")).map((r) => r.slice(2)).join();
+    const menu = async (name, item) => {
+      const row = page.locator(`#notes li.folder[data-folder='${name}']`);
+      await row.hover();
+      await row.locator(".menu").click();
+      if (item) await page.click(`#notes .row-menu button:has-text('${item}')`);
+      await settle();
+    };
+    const sortBy = async (how) => {
+      await page.click("#sort-folders");
+      await page.click(`#notes .row-menu button:has-text('${how}')`);
+      await settle();
+    };
+    for (const f of ["Alpha", "Beta", "Gamma"]) rust("create_folder", { name: f });
+    setFolder(testId, "Alpha");
+    const inBeta = rust("create_note", { title: "In beta", folder: "Beta" });
+    await sortBy("Last edited");
+    check("folders: last edited first, empty ones last", (await folderRows()) === "Beta,Alpha,Gamma", await folderRows());
+    await sortBy("Name");
+    check("folders: by name", (await folderRows()) === "Alpha,Beta,Gamma", await folderRows());
+    await menu("Gamma", "Move up");
+    check("folders: Move up keeps an own order", (await folderRows()) === "Alpha,Gamma,Beta", await folderRows());
+    const beta = page.locator("#notes li.folder[data-folder='Beta']");
+    await beta.dragTo(page.locator("#notes li.folder[data-folder='Alpha']"), { targetPosition: { x: 60, y: 3 } });
+    await settle();
+    check("folders: dragging reorders", (await folderRows()) === "Beta,Alpha,Gamma", await folderRows());
+    await menu("Beta");
+    await page.click("#notes .row-menu .swatch[title='#30a46c']");
+    const tinted = () => page.$$eval("#notes li.tinted", (ls) => ls.map((l) => l.querySelector(".name").textContent).join());
+    check("folders: a colour marks the folder and its notes", (await tinted()) === "Beta,In beta", await tinted());
+    await page.dblclick("#notes li.folder[data-folder='Beta'] .name");
+    await page.fill("#notes .folder-name", "Zeta");
+    await page.press("#notes .folder-name", "Enter");
+    await settle();
+    check("folders: renaming keeps place and colour", (await folderRows()) === "Zeta,Alpha,Gamma" && (await tinted()) === "Zeta,In beta", await folderRows());
+    await page.reload();
+    await page.waitForSelector("#notes li.folder");
+    check("folders: order and colour are remembered", (await folderRows()) === "Zeta,Alpha,Gamma" && (await tinted()) === "Zeta,In beta", await folderRows());
+
+    // Duplicate a note from its menu; the copy opens.
+    const before = notes.size;
+    const row = page.locator("#notes li.note:has-text('In beta')");
+    await row.click({ button: "right" });
+    await page.click("#notes .row-menu button:has-text('Duplicate')");
+    await page.waitForFunction(() => document.querySelector("#title").value === "In beta copy");
+    const copyId = [...notes.keys()].at(-1);
+    check("a note can be duplicated, in its folder", notes.size === before + 1 && folderOf(copyId) === "Zeta");
+
+    // Back to how the next sections expect it.
+    await page.click("#notes li.note:has-text('Test note')");
+    await page.waitForFunction(() => document.querySelector("#title").value === "Test note");
+    for (const id of [inBeta, copyId]) notes.delete(id);
+    for (const name of ["Alpha", "Gamma", "Zeta"]) {
+      const f = page.locator(`#notes li.folder[data-folder='${name}']`);
+      if (!(await f.count())) continue;
+      await f.hover();
+      await f.locator(".delete").click();
+      await f.locator(".delete").click();
+      await settle();
+    }
+    check("folders: cleaned up", (await folderRows()) === "" && folderOf(testId) === "", await folderRows());
+  }
+
   // Leave one note for the phone section.
   const plan = page.locator("#notes li.note:has-text('Plan')");
   await plan.hover();
@@ -714,7 +795,31 @@ await settle();
     }),
   );
   check("a dropped file is refused everywhere", dropped.length === 0, dropped.join(", "));
-  check("…and a file the webview withholds is explained", (await page.textContent("#toast")).includes("Media button"));
+  await settle();
+  check("…and a file nobody can read is explained", (await page.textContent("#toast")).includes("Media button"));
+
+  // A file the webview withholds (Linux) comes from Rust: dropped beside the canvas, pasted.
+  const images = () => itemsOf(firstNote()).filter((m) => m.get("kind") === "image").length;
+  const n0 = images();
+  native.push({ name: "cat.png", mime: "image/png", size: png.length });
+  await page.evaluate(() => {
+    const dt = new DataTransfer();
+    dt.setData("text/uri-list", "file:///home/u/cat.png");
+    document.querySelector("#sidebar").dispatchEvent(new DragEvent("drop", { dataTransfer: dt, bubbles: true, cancelable: true }));
+  });
+  await settle();
+  check("a withheld file dropped on the note list lands on the canvas", images() === n0 + 1, `${n0} → ${images()}`);
+  native.push({ name: "", mime: "image/png", size: png.length });
+  await page.evaluate(() => {
+    document.activeElement?.blur();
+    window.dispatchEvent(new ClipboardEvent("paste", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }));
+  });
+  await settle();
+  check("a withheld image can be pasted", images() === n0 + 2, `${n0} → ${images()}`);
+  await page.click("#undo");
+  await page.click("#undo");
+  await settle();
+  check("…each one undo step", images() === n0, String(images()));
 }
 
 // ---- Canvas editing: selection, group moves, clipboard, zoom, shortcuts (plan 0011). ----
@@ -2104,6 +2209,51 @@ const pinchOn = async (selector, k) => {
   await phone.click("#undo");
   await settle();
   check("phone: …and undo restores it", JSON.stringify(strokes.get(0)?.points) === p0 && strokes.get(0).width === w0);
+}
+
+// Selecting by touch (plan 0031): hold, tap more, copy, paste into another note.
+{
+  const press = async (sel, ms) => {
+    const b = await (await phone.$(sel)).boundingBox();
+    const p = [b.x + b.width / 2, b.y + b.height / 2];
+    await touch("touchStart", [p]);
+    await phone.waitForTimeout(ms);
+    await touch("touchEnd", []);
+    await settle();
+  };
+  const count = () => phone.textContent("#select-count");
+  const total = itemsOf(firstNote()).length;
+  check("phone: no selection bar at first", await phone.isHidden("#select-bar"));
+  await press(".item.image", 600);
+  check("phone: holding an item starts selecting", (await count()) === "1 selected" && (await phone.isVisible("#select-copy")));
+  await press(".item:not(.image)", 40);
+  check("phone: a tap adds another", (await count()) === "2 selected", await count());
+  check("phone: …without opening its text", !(await phone.$(".item.editing")));
+  await press(".item:not(.image)", 40);
+  check("phone: a tap takes it out again", (await count()) === "1 selected", await count());
+  await press(".item:not(.image)", 40);
+  await phone.tap("#select-copy");
+  check("phone: after Copy the bar offers Paste", (await phone.isVisible("#select-paste")) && (await phone.isHidden("#select-copy")));
+  const from = [...notes.keys()][0];
+  await phone.tap("#toggle-sidebar");
+  await phone.tap("#new-note");
+  await phone.waitForFunction(() => document.querySelectorAll(".item").length === 0);
+  await phone.evaluate(() => document.body.classList.add("no-sidebar"));
+  await phone.tap("#select-paste");
+  await phone.waitForFunction(() => document.querySelectorAll(".item").length === 2);
+  const newId = [...notes.keys()].at(-1);
+  await settle();
+  check("phone: …and pastes into another note", newId !== from && itemsOf(notes.get(newId)).length === 2 && (await phone.isHidden("#select-bar")));
+  await phone.evaluate((id) => document.querySelector(`#notes li[data-id="${id}"]`).click(), from);
+  await phone.waitForFunction((n) => document.querySelectorAll(".item").length === n, total);
+  notes.delete(newId);
+  await press(".item.image", 600);
+  await phone.tap("#select-duplicate");
+  await settle();
+  check("phone: Duplicate copies the selection", itemsOf(firstNote()).length === total + 1);
+  await phone.tap("#undo");
+  await settle();
+  check("phone: …as one undo step", itemsOf(firstNote()).length === total);
 }
 
 // Two fingers on empty canvas pan (no zoom when their distance stays the same).

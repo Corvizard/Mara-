@@ -8,6 +8,8 @@ mod appearance;
 mod export;
 mod files;
 mod fonts;
+#[cfg(target_os = "linux")]
+mod native_media;
 #[cfg(feature = "sync")]
 mod nearby;
 mod notes;
@@ -41,6 +43,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
     tauri::generate_handler![
         notes::list_notes,
         notes::create_note,
+        notes::duplicate_note,
         notes::open_note,
         notes::apply_update,
         notes::add_blob,
@@ -59,6 +62,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         files::media_folder,
         files::choose_media_folder,
         export::export_save,
+        #[cfg(target_os = "linux")]
+        native_media::native_media,
+        #[cfg(target_os = "linux")]
+        native_media::native_media_read,
     ]
 }
 
@@ -67,6 +74,7 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
     tauri::generate_handler![
         notes::list_notes,
         notes::create_note,
+        notes::duplicate_note,
         notes::open_note,
         notes::apply_update,
         notes::add_blob,
@@ -85,6 +93,10 @@ fn handlers() -> impl Fn(tauri::ipc::Invoke) -> bool {
         files::media_folder,
         files::choose_media_folder,
         export::export_save,
+        #[cfg(target_os = "linux")]
+        native_media::native_media,
+        #[cfg(target_os = "linux")]
+        native_media::native_media_read,
         sync::sync_status,
         sync::sync_connect,
         sync::sync_signup_mode,
@@ -161,6 +173,8 @@ pub fn run() {
             // Local files (plan 0016): desktop only for 1.0; no home folder (Android) is fine.
             let home = app.path().home_dir().unwrap_or_else(|_| base.clone());
             app.manage(files::Files::open(&base, &home));
+            #[cfg(target_os = "linux")]
+            native_media::watch_drags(app)?;
             notes::spawn_autosave(state.clone());
             app.manage(state);
             #[cfg(feature = "sync")]

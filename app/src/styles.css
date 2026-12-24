@@ -212,8 +212,10 @@ header[data-backdrop] {
 }
 
 #new-note,
+#sort-folders,
 #new-folder {
-  padding: 8px;
+  padding: 8px 6px;
+  white-space: nowrap;
   border-radius: 6px;
   text-align: left;
   color: var(--muted);
@@ -224,6 +226,7 @@ header[data-backdrop] {
 }
 
 #new-note:hover,
+#sort-folders:hover,
 #new-folder:hover {
   color: var(--fg);
   background: var(--bg);
@@ -287,7 +290,7 @@ header[data-backdrop] {
 }
 
 #notes .delete,
-#notes .move,
+#notes .menu,
 #notes .add {
   visibility: hidden;
   color: var(--muted);
@@ -295,13 +298,13 @@ header[data-backdrop] {
 }
 
 #notes li:hover .delete,
-#notes li:hover .move,
+#notes li:hover .menu,
 #notes li:hover .add,
 #notes .delete.armed {
   visibility: visible;
 }
 
-#notes .move:hover,
+#notes .menu:hover,
 #notes .add:hover {
   color: var(--fg);
 }
@@ -309,7 +312,8 @@ header[data-backdrop] {
 /* Touch screens have no hover: show the buttons on the open note and on folders. */
 @media (hover: none) {
   #notes li.active .delete,
-  #notes li.active .move,
+  #notes li.active .menu,
+  #notes li.folder .menu,
   #notes li.folder .add {
     visibility: visible;
   }
@@ -357,7 +361,7 @@ header[data-backdrop] {
   outline: none;
 }
 
-#notes li.move-menu {
+#notes li.row-menu {
   flex-wrap: wrap;
   gap: 4px;
   margin: 0 0 4px 18px;
@@ -367,15 +371,49 @@ header[data-backdrop] {
   border: 1px solid var(--line);
 }
 
-#notes li.move-menu button {
+#notes li.row-menu button {
   padding: 3px 8px;
   border-radius: 4px;
   font-size: 12px;
   border: 1px solid var(--line);
 }
 
-#notes li.move-menu button:disabled {
+#notes li.row-menu button:disabled {
   opacity: 0.45;
+}
+
+#notes li.row-menu .menu-label {
+  width: 100%;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+#notes li.row-menu button.active {
+  border-color: var(--accent);
+}
+
+#notes li.row-menu .swatch {
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+/* Colour-coded folders: a bar down the folder's row and its notes. */
+#notes li.tinted {
+  box-shadow: inset 3px 0 0 var(--folder);
+}
+
+#notes li.folder.tinted .twisty {
+  color: var(--folder);
+}
+
+#notes li.folder.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+#notes li.folder.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
 }
 
 #notes li.empty {
@@ -1563,6 +1601,7 @@ header {
 }
 
 /* Custom colour: a colour wheel over the native colour input (plan 0015). */
+#notes .swatch.custom,
 #tools .swatch.custom {
   position: relative;
   display: inline-block;
@@ -1707,6 +1746,42 @@ header {
 
 .snap-line[hidden] {
   display: none;
+}
+
+/* ------------------------------------------ selecting by touch (plan 0031) */
+
+/* Holding a box selects the box: keep Android from also selecting a word in it. */
+.item:not(.editing) {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+#select-bar {
+  position: absolute;
+  top: 52px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px;
+  white-space: nowrap;
+}
+
+#select-bar button {
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+
+#select-bar:not(.selecting) .while-selecting,
+#select-bar.selecting #select-paste {
+  display: none;
+}
+
+#select-count {
+  padding: 0 6px;
+  color: var(--muted);
+  font-size: 13px;
 }
 
 /* ------------------------------------------------ "⋯" note menu (plan 0019) */

@@ -12,6 +12,7 @@
       <div id="side-actions">
         <button id="new-note" type="button">+ New note</button>
         <button id="new-folder" type="button" title="New folder">+ Folder</button>
+        <button id="sort-folders" type="button" title="Folder order" aria-label="Folder order">⇅</button>
       </div>
       <input id="search" type="search" placeholder="Search notes" spellcheck="false" />
       <ul id="notes"></ul>
@@ -34,6 +35,14 @@
         <div id="snap-x" class="snap-line" hidden></div>
         <div id="snap-y" class="snap-line" hidden></div>
         <div id="hint" hidden></div>
+      </div>
+      <div id="select-bar" class="panel" hidden role="toolbar" aria-label="Selection">
+        <span id="select-count" class="while-selecting"></span>
+        <button id="select-copy" type="button" class="while-selecting">Copy</button>
+        <button id="select-duplicate" type="button" class="while-selecting">Duplicate</button>
+        <button id="select-delete" type="button" class="while-selecting">Delete</button>
+        <button id="select-paste" type="button">Paste</button>
+        <button id="select-done" type="button" title="Close" aria-label="Close">×</button>
       </div>
       <div id="tools">
         <button data-tool="select" type="button" title="Select and type (S or V). Drag on empty canvas to select several; scroll, Space+drag or middle-drag to pan">Select</button>

@@ -175,6 +175,20 @@ pub fn create_note(
     Ok(id.as_str().to_owned())
 }
 
+/// Copy a note under a new title, in the same folder; returns the copy's ID.
+#[tauri::command]
+pub fn duplicate_note(
+    state: tauri::State<'_, State>,
+    id: String,
+    title: String,
+) -> Result<String, String> {
+    let id = NoteId::parse(&id).map_err(err)?;
+    let mut inner = state.lock();
+    inner.flush()?; // it may be the open note, with unsaved edits
+    let copy = inner.store.duplicate(&id, &title).map_err(err)?;
+    Ok(copy.as_str().to_owned())
+}
+
 /// Every folder name (with notes or empty), sorted.
 #[tauri::command]
 pub fn list_folders(state: tauri::State<'_, State>) -> Result<Vec<String>, String> {

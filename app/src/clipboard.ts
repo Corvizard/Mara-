@@ -6,6 +6,7 @@
 // on plain text avoids custom clipboard types, which webviews handle unevenly.
 import {
   addLink,
+  addMedia,
   boundsOf,
   currentNote,
   deleteSelected,
@@ -16,6 +17,7 @@ import {
 } from "./canvas";
 import type { Stroke } from "./doc";
 import { isTyping, toast } from "./dom";
+import { nativeMedia } from "./nativemedia";
 
 interface Copied {
   /** The note it was copied from (pasting there offsets each copy a little more). */
@@ -28,6 +30,11 @@ interface Copied {
 }
 
 let clip: Copied | null = null;
+
+/** Paste Mara's own last copy (the touch bar's Paste; keyboards use the paste event). */
+export function pasteCopy(): void {
+  if (clip) void paste(clip);
+}
 
 function snapshot(): Copied | null {
   const sel = selectedForCopy();
@@ -56,7 +63,10 @@ function snapshot(): Copied | null {
  *  clipboard permission. */
 function writeText(text: string): void {
   const onCopy = (e: ClipboardEvent) => {
-    e.clipboardData?.setData("text/plain", text);
+    if (text) e.clipboardData?.setData("text/plain", text);
+    // Nothing to offer other apps, but the clipboard must still become Mara's: an image
+    // left on it from before would otherwise be what Ctrl+V pastes.
+    else e.clipboardData?.setData("text/html", "<i>Mara</i>");
     e.preventDefault();
   };
   document.addEventListener("copy", onCopy);
@@ -141,15 +151,26 @@ function pasteText(text: string): void {
 
 export function initClipboard(): void {
   window.addEventListener("paste", (e) => {
-    if (isTyping() || !currentNote()) return; // into the text field, as usual
     const data = e.clipboardData;
-    if (!data) return;
-    if ([...data.files].some((f) => f.type.startsWith("image/"))) return; // images.ts
+    if (!data || !currentNote()) return;
+    if (data.files.length) return; // images.ts
     const text = data.getData("text/plain");
+    const typing = isTyping();
+    if (!text.trim()) {
+      // No text: an image or file the webview may be withholding (Linux), else Mara's own
+      // copy of something without text.
+      e.preventDefault();
+      void nativeMedia("clipboard").then((found) => {
+        if (found.length) return addMedia(found);
+        if (!typing && clip && text === clip.text) return paste(clip);
+      });
+      return;
+    }
+    if (typing) return; // into the text field, as usual
     if (clip && text === clip.text) {
       e.preventDefault();
       void paste(clip);
-    } else if (text.trim()) {
+    } else {
       e.preventDefault();
       if (!addLink(text)) pasteText(text); // a lone URL becomes a link (plan 0016)
     }

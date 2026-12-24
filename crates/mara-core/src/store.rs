@@ -434,6 +434,22 @@ impl NoteStore {
         Ok((id, note))
     }
 
+    /// Copy a note, media included, under a new ID and `title`, in the same folder. The
+    /// source must be saved: this copies its file.
+    pub fn duplicate(&self, id: &NoteId, title: &str) -> Result<NoteId, Error> {
+        let copy = NoteId::generate();
+        write_atomic(&self.path(&copy), &fs::read(self.path(id))?)?;
+        let (note, mut file) = self.open_file(&copy)?;
+        let doc = note.doc();
+        let meta = doc.get_or_insert_map("meta");
+        let before = doc.transact().state_vector();
+        meta.insert(&mut doc.transact_mut(), "title", title);
+        file.push_update(doc.transact().encode_diff_v1(&before));
+        file.flush()?;
+        self.mark_edited(&copy, &note)?;
+        Ok(copy)
+    }
+
     /// Open a note for editing: its document plus its file handle (ADR 0009).
     pub fn open_file(&self, id: &NoteId) -> Result<(Note, NoteFile), Error> {
         NoteFile::open(self.path(id))
@@ -457,6 +473,35 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mara-store-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         NoteStore::open(dir).unwrap()
+    }
+
+    #[test]
+    fn duplicate_is_independent_and_keeps_folder_and_media() {
+        let store = temp_store("duplicate");
+        let (a, _) = store.create_in("Trip", "Work").unwrap();
+        let blob = {
+            let (note, mut file) = store.open_file(&a).unwrap();
+            let blob = file.put_blob(b"picture").unwrap();
+            let items = note.doc().get_or_insert_map("items");
+            let before = note.doc().transact().state_vector();
+            let item = yrs::MapPrelim::from([("blob", blob.to_hex())]);
+            items.insert(&mut note.doc().transact_mut(), "x", item);
+            file.push_update(note.doc().transact().encode_diff_v1(&before));
+            file.flush().unwrap();
+            blob
+        };
+        let b = store.duplicate(&a, "Trip copy").unwrap();
+        assert_ne!(a, b);
+        let list = store.list().unwrap();
+        assert_eq!(list[0].id, b, "the copy is the latest edit");
+        assert_eq!(
+            (list[0].title.as_str(), list[0].folder.as_str()),
+            ("Trip copy", "Work")
+        );
+        assert_eq!(list[1].title, "Trip", "the original is untouched");
+        store.delete(&a).unwrap();
+        let (_, file) = store.open_file(&b).unwrap();
+        assert_eq!(file.blob(&blob).unwrap(), b"picture");
     }
 
     #[test]
