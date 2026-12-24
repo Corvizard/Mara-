@@ -1751,9 +1751,16 @@ header {
 /* ------------------------------------------ selecting by touch (plan 0031) */
 
 /* Holding a box selects the box: keep Android from also selecting a word in it. */
-.item:not(.editing) {
+.item:not(.editing) .text-body {
   -webkit-user-select: none;
   user-select: none;
+}
+
+@media (pointer: coarse) {
+  .link-card span {
+    -webkit-user-select: none;
+    user-select: none;
+  }
 }
 
 #select-bar {
