@@ -4,6 +4,16 @@ Older session-log entries moved out of `docs/STATUS.md` when it reaches
 `handoff.session_log_max` (see `AGENT_SETTINGS.md`). Newest first, same entry format as
 `STATUS.md`. Move entries here verbatim; do not rewrite history.
 
+### 2026-12-07 (release fixes, account codes, ports; plan 0021): Claude Code / claude-opus-5-5
+
+- Done: v0.3.7 (CI-built Mara Sync had no sync UI: flag in git-ignored `.env.sync`, now in `app/vite.config.ts` + positive boundary check; AppImage GStreamer plugins). Account codes per ADR 0023 (admin page / `invite NAME` → Mara Sync "I have an account code"; page password form removed). Console prints device addresses; `config.json` `ports` with a first-start prompt and admin "Ports". v0.3.8 tagged, pushed, APKs attached (user asked).
+- Verified: `just check`; codes in the real Mara Sync webview (wk-eval) against a scratch server; admin page in headless Chromium; port prompt in a pty. Not run: downloaded AppImage on Arch.
+- Unfinished: plan 0021 step 6 remainder (code-less sign-up UI), steps 7–8.
+- Next: user's v0.3.8 report; then `app/src/sync/panel.ts` sign-up for open/request modes (client already has `client::sign_up`, `verify_email`).
+- Pointers: `docs/decisions/0023-account-codes.md`; `crates/mara-server/src/lib.rs` signup handler (`coded`); `crates/mara-server/src/main.rs` `ask_ports`; `scripts/check-boundary.sh` end.
+- KB: added `~/AI_BASE/knowledge/tauri-2-release-builds.md` (AI_BASE 0ba6aa7: .env mode flag, AppImage GStreamer, appindicator); used none.
+- Gotchas: in wk-eval, scope `form` queries to the sync panel (other forms exist); `cargo clippy` doesn't rebuild `target/debug/mara-server`; don't read `app/.env.sync` (permission denied; now unused).
+
 ### 2026-12-06 (server hardening, security review, sign-up, admin page; plan 0021 steps 1–5): Claude Code / claude-opus-5-5
 
 - Did: HTTPS + Let's Encrypt + UPnP (f96cf9d); plan 0021 rewritten (sign-up modes, email verification with `lettre`, admin page; approved); abuse limits (4959d8a); storage quotas, bounded cache, unknown-note delete (ebf11e4). `just check` passes.
