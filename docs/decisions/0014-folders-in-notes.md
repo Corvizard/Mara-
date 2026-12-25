@@ -58,3 +58,9 @@ names. Separately, the note list loaded every note file on every refresh to read
 Folder order (last edited, name, or the user's own order) and folder colours are kept per
 device in the webview's localStorage (`app/src/folders.ts`), as the user chose: syncing them
 would need the index note this ADR avoids. The default order is last edited (it was A–Z).
+
+## Amendment 2026-12-25 (plan 0031, step 6)
+
+The order of the notes in each folder has the same three choices, separate from the folders'
+and also per device: `noteOrder` in `folders.ts` lists note IDs. Notes not in it (new, or
+arrived by sync) come first. The default stays last edited.

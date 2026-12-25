@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use mara_core::{BlobId, Note, NoteFile, NoteId, NoteStore};
 use serde::{Deserialize, Serialize};
@@ -148,7 +148,15 @@ pub fn list_notes(state: tauri::State<'_, State>) -> Result<Vec<NoteSummary>, St
         for n in list.iter_mut().filter(|n| n.id == open.id) {
             n.title = open.note.title();
             n.folder = open.note.folder();
+            // An edit waiting to be saved has no time in the index yet.
+            if open.dirty_since.is_some() {
+                let ago = open.last_edit.elapsed();
+                n.edited = (SystemTime::now() - ago)
+                    .duration_since(UNIX_EPOCH)
+                    .map_or(n.edited, |d| d.as_millis() as u64);
+            }
         }
+        list.sort_by_key(|n| std::cmp::Reverse(n.edited)); // stable
     }
     Ok(list
         .into_iter()

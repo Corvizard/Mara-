@@ -6,12 +6,16 @@ import { $, toast } from "./dom";
 import {
   folderColor,
   folderSort,
+  noteSort,
   placeFolder,
+  placeNote,
   renameFolderLook,
   setFolderColor,
   setFolderSort,
+  setNoteSort,
   sortFolders,
-  type FolderSort,
+  sortNotes,
+  type Sort,
 } from "./folders";
 
 export interface NoteSummary {
@@ -34,8 +38,8 @@ const search = $<HTMLInputElement>("search");
 const COLLAPSED = "mara.collapsedFolders";
 let hooks: Hooks = { open: () => {}, afterDelete: () => {}, current: () => null };
 let activeId: string | null = null;
+/** Both in the order shown (notes: within each folder). */
 let notes: NoteSummary[] = [];
-/** In the order shown. */
 let folders: string[] = [];
 let collapsed = new Set<string>(loadCollapsed());
 
@@ -65,16 +69,33 @@ export async function createNote(folder = ""): Promise<string> {
 
 /** Reload notes and folders from Rust and redraw. Returns the notes, last edited first. */
 export async function refreshSidebar(): Promise<NoteSummary[]> {
-  [notes, folders] = await Promise.all([listNotes(), invoke<string[]>("list_folders")]);
+  const [loaded, names] = await Promise.all([listNotes(), invoke<string[]>("list_folders")]);
+  notes = loaded;
+  folders = names;
   arrange();
-  return notes;
+  return loaded;
 }
 
-/** Sort the folders as chosen and redraw. */
+/** Sort notes and folders as chosen and redraw. */
 function arrange(): void {
+  notes = sortNotes(notes);
   // An empty folder has no edit to sort by: it goes last.
   folders = sortFolders(folders, (f) => notes.reduce((t, n) => (n.folder === f ? Math.max(t, n.edited) : t), 0));
   render();
+}
+
+const noteIds = (): string[] => notes.map((n) => n.id);
+
+/** The open note was just edited: move it (and its folder) to where the order now puts it.
+ *  Never under an open menu, a name being typed or a drag; the next edit catches up. */
+export function noteEdited(id: string): void {
+  const n = notes.find((x) => x.id === id);
+  if (!n) return;
+  n.edited = Date.now();
+  if (list.querySelector(".row-menu, .editing, .armed, .dragging")) return;
+  const at = (all: NoteSummary[]): string => all.map((x) => x.id).join();
+  const foldersMove = n.folder !== "" && folderSort() === "edited" && folders[0] !== n.folder;
+  if (foldersMove || at(sortNotes(notes)) !== at(notes)) arrange();
 }
 
 const label = (n: NoteSummary): string => n.title || "Untitled";
@@ -90,7 +111,7 @@ function noteRow(n: NoteSummary): HTMLLIElement {
     "li",
     { className: "note", draggable: true },
     el("span", { className: "name", textContent: label(n) }),
-    el("button", { type: "button", className: "menu", title: "Duplicate, move…", ariaLabel: "Note menu", textContent: "⋯" }),
+    el("button", { type: "button", className: "menu", title: "Duplicate, order, move…", ariaLabel: "Note menu", textContent: "⋯" }),
     el("button", { type: "button", className: "delete", title: "Delete note", textContent: "×" }),
   );
   li.dataset.id = n.id;
@@ -320,10 +341,23 @@ function showNoteMenu(row: HTMLLIElement, id: string): void {
   const note = notes.find((n) => n.id === id);
   if (!note) return;
   const to = (text: string, folder: string) => choice(text, () => void moveNote(id, folder), note.folder === folder);
+  const group = notes.filter((n) => n.folder === note.folder);
+  const at = group.indexOf(note);
+  // The menu stays open, so a note can be moved several places without reopening it.
+  const move = (before: string | null): void => {
+    placeNote(id, before, noteIds());
+    arrange();
+    const moved = list.querySelector<HTMLLIElement>(`li.note[data-id="${id}"]`);
+    if (!moved) return;
+    showNoteMenu(moved, id);
+    moved.scrollIntoView({ block: "nearest" });
+  };
   openMenu(
     row,
     id,
     choice("Duplicate", () => void duplicateNote(note)),
+    choice("Move up", () => move(group[at - 1].id), at <= 0),
+    choice("Move down", () => move(group[at + 2]?.id ?? null), at === group.length - 1),
     heading("Move to"),
     to("Top level", ""),
     ...folders.map((f) => to(f, f)),
@@ -372,15 +406,30 @@ function showFolderMenu(row: HTMLLIElement, name: string): void {
 }
 
 function showSortMenu(): void {
-  const by = (text: string, sort: FolderSort): HTMLButtonElement => {
-    const b = choice(text, () => {
-      setFolderSort(sort, folders);
-      void refreshSidebar();
+  const by = (now: Sort, set: (sort: Sort) => void): HTMLButtonElement[] =>
+    (
+      [
+        ["Last edited", "edited"],
+        ["Name", "name"],
+        ["My order", "manual"],
+      ] as const
+    ).map(([text, sort]) => {
+      const b = choice(text, () => {
+        set(sort);
+        void refreshSidebar();
+      });
+      b.classList.toggle("active", now === sort);
+      return b;
     });
-    b.classList.toggle("active", folderSort() === sort);
-    return b;
-  };
-  openMenu(null, "sort", heading("Folder order"), by("Last edited", "edited"), by("Name", "name"), by("My order", "manual"));
+  openMenu(
+    null,
+    "sort",
+    heading("Notes"),
+    ...by(noteSort(), (sort) => setNoteSort(sort, noteIds())),
+    heading("Folders"),
+    ...by(folderSort(), (sort) => setFolderSort(sort, folders)),
+    heading("My order: drag them, or use Move up and Move down in their ⋯ menu."),
+  );
 }
 
 export function initSidebar(h: Hooks): void {
@@ -470,13 +519,28 @@ export function initSidebar(h: Hooks): void {
     const name = li.dataset.folder!;
     return { mark: li, before: after ? (folders[folders.indexOf(name) + 1] ?? null) : name, after };
   };
+  // Drag a note within its folder to reorder it. Over a note in another folder it moves
+  // there, and with "My order" also to that place; other orders decide the place themselves.
+  let draggedNote: string | null = null;
+  const notePlace = (e: DragEvent): { mark: HTMLLIElement; before: string | null; after: boolean } | null => {
+    const mark = (e.target as HTMLElement).closest<HTMLLIElement>("li.note");
+    const over = notes.find((n) => n.id === mark?.dataset.id);
+    const dragged = notes.find((n) => n.id === draggedNote);
+    if (!mark || !over || !dragged || over === dragged) return null;
+    if (over.folder !== dragged.folder && noteSort() !== "manual") return null;
+    const r = mark.getBoundingClientRect();
+    const after = e.clientY > r.top + r.height / 2;
+    const group = notes.filter((n) => n.folder === over.folder && n !== dragged);
+    return { mark, before: after ? (group[group.indexOf(over) + 1]?.id ?? null) : over.id, after };
+  };
   const clearMarks = (): void => {
     for (const f of list.querySelectorAll(".drop-target, .drop-before, .drop-after"))
       f.classList.remove("drop-target", "drop-before", "drop-after");
     list.classList.remove("drop-target");
   };
   list.addEventListener("dragend", () => {
-    draggedFolder = null;
+    draggedFolder = draggedNote = null;
+    list.querySelector(".dragging")?.classList.remove("dragging");
     clearMarks();
   });
 
@@ -486,6 +550,8 @@ export function initSidebar(h: Hooks): void {
     const li = (e.target as HTMLElement).closest<HTMLLIElement>("li");
     const id = li?.dataset.id;
     draggedFolder = li?.dataset.folder ?? null;
+    draggedNote = id ?? null;
+    li?.classList.add("dragging");
     if (draggedFolder !== null && e.dataTransfer) {
       e.dataTransfer.setData("application/x-mara-folder", draggedFolder);
       e.dataTransfer.effectAllowed = "move";
@@ -504,7 +570,7 @@ export function initSidebar(h: Hooks): void {
     return "";
   };
   list.addEventListener("dragover", (e) => {
-    const place = dropPlace(e);
+    const place = dropPlace(e) ?? notePlace(e);
     if (place) {
       e.preventDefault();
       clearMarks();
@@ -528,12 +594,16 @@ export function initSidebar(h: Hooks): void {
       arrange();
       return;
     }
+    const spot = notePlace(e);
     const folder = dropFolder(e);
     const id = e.dataTransfer?.getData("application/x-mara-note");
+    draggedNote = null; // redrawing removes the dragged row, so its dragend never gets here
     clearMarks();
     if (folder === null || !id) return;
     e.preventDefault();
+    if (spot) placeNote(id, spot.before, noteIds());
     if (notes.find((n) => n.id === id)?.folder !== folder) void moveNote(id, folder);
+    else if (spot) arrange();
   });
 
   $("new-note").addEventListener("click", async () => {

@@ -74,6 +74,9 @@ dragging notes onto folders breaks on Windows).
       `index.html`, `styles.css`).
 - [x] 4. Duplicate a note; ⋯ row menu (`store.rs`, `notes.rs`, `sidebar.ts`). Rust test.
 - [x] 5. Folder order (`sidebar.ts`; ADR 0014 amended). Folder colours; no nesting (user, Q2).
+- [x] 6. Note order (user, 2026-12-25: "note ordering still doesn't work"; step 5 covered
+      folders only). The same three choices for notes, drag, Move up/down; the list re-sorts
+      on every edit (`folders.ts`, `sidebar.ts`, `main.ts`, `notes.rs`). UI tests.
 
 ## Verification
 

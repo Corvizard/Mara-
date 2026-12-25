@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
+_Last updated: 2026-12-25 by Claude Code / claude-opus-5-6_
 
 ## Current state
 
@@ -23,7 +23,7 @@ _Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 - Works (mara-sync, plan 0020, ADR 0022; branch `feat/nearby-sync`, not merged): **nearby sync**: devices pair with a 4-character code and sync directly on the same network, no server, next to server sync (Sync panel: "Nearby devices" + "Server"). mDNS discovery, TLS with device keys, one group spread by every meeting. **Keep syncing** in the tray (desktop) or in the background (Android foreground service), both off by default. Verified: 11 Rust tests, two desktop instances, Android 17 emulator ↔ desktop (background sync works; without it the app freezes). Android 17 local-network permission asked on first LAN use (server sync too). Not yet tried by the user.
 - Release (plan 0013, ADR 0016 *proposed*): `v*` tag → CI draft release (Linux deb/rpm/AppImage, Windows NSIS unsigned, server tarball, Android APKs once the release-key secrets exist). Draft releases `v0.2.0`, `v0.3.0`, `v0.3.1`, `v0.3.2` (release candidates; APKs for `v0.3.2` built locally with the debug key and attached by hand). CI also type-checks Android on every push (job `android`).
 - In progress (mara-server, plan 0021, branch `feat/nearby-sync`): built-in HTTPS with Let's Encrypt (domain or IP) and UPnP; hardening for an open internet server (throttling, sessions, body/connection/memory limits, quotas, image collection); sign-up modes (open / request / invite) with optional email verification; **admin page** at 127.0.0.1:8788 (accounts, invites, mail, limits, internet access on/off). Mara Sync sign-up without a code built (step 6: Create an account → request/open/invite, email code, waiting for approval, recovery code); checked on desktop and the Android emulator; emailed-code screen unchecked. Not yet tried on the internet.
-- Works (plan 0031, both builds): media paste and drop on Linux through GTK; touch selection; duplicate notes; folder order and colours (per device).
+- Works (plan 0031, both builds): media paste and drop on Linux through GTK; touch selection; duplicate notes; folder order and colours, and note order (last edited, name, own order by dragging), per device.
 - Broken / known issues: notes don't move between mara and mara-sync on a phone except through sync (separate sandboxes; no export/import). Windows: user-tested 2026-11-29 (v0.2.0 installer).
 - Next up (priority order):
   Desktop roadmap (user, 2026-11-28; finish desktop before the phone test). Each item gets a plan:
@@ -38,6 +38,7 @@ _Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 
 ## Start here
 
+- **Note order is committed but in no release** (2026-12-25, plan 0031 step 6): the v0.3.14 draft below lacks it. Next: the user tries it (`just run`), then either rebuild the v0.3.14 draft or make v0.3.15.
 - **v0.3.14 draft is ready** (2026-12-24, tag `v0.3.14` → `e167bf6`; mara + mara-sync, server unchanged): plan 0031 (`docs/plans/0031-paste-folders-touch-selection.md`, "Log"): paste and drop on Linux, touch selection, duplicate notes, folder order and colours; includes all of v0.3.13. 13 files, checksums verified on a fresh download; both APKs built here from the tag, debug key. **Not published**: the user tests and publishes.
 - **v0.3.13 draft** (tag → `a2ff25a`) is superseded by v0.3.14 and was never published; the user decides whether to delete it.
 - **Plan 0029 drafted, waiting for the user's approval** (`docs/plans/0029-server-request-limit.md`; mara-server + mara-sync): per-account token bucket on the sync endpoints, 429 + Retry-After, client waits and says so. Step 1 measures first-sync request counts before fixing the numbers. Open questions at the end of the plan.
@@ -46,6 +47,7 @@ _Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 
 ## Blocked / waiting on the user
 
+- (2026-12-25) Release note order: rebuild the v0.3.14 draft, or v0.3.15?
 - (2026-12-24) Test and publish the v0.3.14 draft? Delete the older v0.3.13 draft? Approve plan 0029?
 - Answers for plans 0024/0025 (end of each plan): which backdrop limit the user hit; whether appearance sync carries pictures or colours only; approval to build 0024 then 0025; whether to add a plain-words message for the TLS "InvalidContentType" error (plan 0024).
 - APK "There was a problem parsing the package" on a tester's phone (downloaded via Discord): the release APK is valid and installs on the emulator over v0.3.8 and fresh; likely an incomplete download. Asked the user whether to publish v0.3.9 as a public pre-release so testers download from GitHub.
@@ -56,6 +58,14 @@ _Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 
 <!-- Newest first, 3–8 lines each. Keep at most handoff.session_log_max; move older entries
      to docs/status-archive.md. Name exact files in "Pointers". -->
+
+### 2026-12-25: note order (claude-opus-5-6)
+- **Done:** user report: notes couldn't be ordered. Plan 0031 step 5 had covered folders only, and the list wasn't re-sorted after an edit until something reloaded it (the old UI test hid that by forcing a reload). Now ⇅ has Notes and Folders sections; notes drag into place or use ⋯ → Move up/down; an edit re-sorts at once. All of `just check` passes, 10 new UI checks.
+- **Not verified:** dragging notes in the real app (WebKitGTK, Windows) and the menu on a phone; Playwright (Chromium) only.
+- **Next:** see "Start here", first item.
+- **Pointers:** `app/src/folders.ts` (`sortNotes`, `placeNote`); `app/src/sidebar.ts` (`noteEdited`, `notePlace`, `showSortMenu`); ADR 0014, amendment 2026-12-25.
+- **KB:** nothing transferable.
+- **Gotchas:** the parts of `just check` can run side by side (lint, both `cargo test` sets, `test-ui`, `boundary`): about 1 minute.
 
 ### 2026-12-24: paste/drop on Linux, touch selection, folders (claude-opus-5-6)
 - **Done:** all of plan 0031. Images paste and media drops anywhere in the window on Linux (Rust reads them through GTK); a dropped file never replaces the app; hold to select on touch, with Copy/Duplicate/Delete/Paste; duplicate notes; ⋯ row menus; folder order (last edited is the new default) and colours, per device. `just check` passes; real app checked headless on WebKitGTK 2.54.5 and 2.50.4, and on the Android emulator.
@@ -181,12 +191,4 @@ _Last updated: 2026-12-24 by Claude Code / claude-opus-5-6_
 - Then: storage per account on the admin page (Storage…; `config.json` `account_storage`).
 - Then: plan 0023, move the data folder from the admin page (at the next start; `src/datadir.rs`, pointer `moved-to.txt`).
 - Next: user's call on those two; v0.3.9 when they want testers to get the new sign-up and Appearance.
-- KB: nothing transferable.
-
-### 2026-12-07 (Mara Sync sign-up without a code; plan 0021 step 6): Claude Code / claude-opus-5-5
-
-- Done: "Create an account" in the Sync panel (asks the server's mode; request → waiting screen with Check again; open → connected; invite/old server → code form). Email-code screen, Connect routes waiting/unverified accounts to their screen, recovery code offered after any sign-up. Commands `sync_signup_mode`, `sync_verify_email`, `sync_new_email_code`; `sync_sign_up` code optional.
-- Verified: `just check`; real Mara Sync webview (wk-eval) against a scratch server in request, open and invite modes. Android emulator: request flow end to end. Not checked: emailed-code screen (no mail account here).
-- Also: emulator check; user paused email work and dropped the Manage server link; step 7 docs (SYNC-TEST rewrite, ADR 0024, ARCHITECTURE).
-- Next: plan 0021 step 8 with the user (`docs/SYNC-TEST.md` section 7).
 - KB: nothing transferable.

@@ -8,7 +8,7 @@ import { initExportPanel } from "./export";
 import { initImages } from "./images";
 import { initNoteMenu, toggleGrid } from "./notemenu";
 import { initPage } from "./page";
-import { createNote, initSidebar, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
+import { createNote, initSidebar, noteEdited, refreshSidebar, setActive, setSidebarTitle } from "./sidebar";
 import { initTextBar, toggleStyle } from "./textbar";
 import { initSelectBar } from "./selectbar";
 import { applyTheme, initAppearance, loadPictures } from "./theme";
@@ -76,6 +76,7 @@ function openNote(id: string): Promise<void> {
       showTitle(note.title);
       if (e.keysChanged.has("folder")) void note.flushed().then(refreshSidebar);
     });
+    note.doc.on("update", () => noteEdited(note.id));
     setActive(id);
     remember(id);
     if (narrow()) document.body.classList.add("no-sidebar"); // overlay closes after picking

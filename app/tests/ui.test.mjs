@@ -692,11 +692,7 @@ await settle();
   await page.waitForSelector(".item");
   await page.fill("#title", "Test note!");
   await settle();
-  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
-  await page.click("#new-folder"); // any refresh of the list: cancel the new folder at once
-  await page.press("#notes .folder-name", "Escape");
-  await settle();
-  check("the last edited note comes first", await same(["F:Home", "Test note!", "Plan"]), JSON.stringify(await rows()));
+  check("the last edited note comes first, at once", await same(["F:Home", "Test note!", "Plan"]), JSON.stringify(await rows()));
   await page.fill("#title", "Test note");
   await settle();
 
@@ -723,7 +719,7 @@ await settle();
     };
     const sortBy = async (how) => {
       await page.click("#sort-folders");
-      await page.click(`#notes .row-menu button:has-text('${how}')`);
+      await page.locator(`#notes .row-menu button:text-is('${how}')`).last().click(); // folders come second
       await settle();
     };
     for (const f of ["Alpha", "Beta", "Gamma"]) rust("create_folder", { name: f });
@@ -760,6 +756,57 @@ await settle();
     await page.waitForFunction(() => document.querySelector("#title").value === "In beta copy");
     const copyId = [...notes.keys()].at(-1);
     check("a note can be duplicated, in its folder", notes.size === before + 1 && folderOf(copyId) === "Zeta");
+
+    // Order of the notes in a folder: last edited, name, or the user's own.
+    {
+      const ids = ["Note 2", "apple", "Note 10"].map((title) => rust("create_note", { title, folder: "Gamma" }));
+      const inGamma = () => page.$$eval("#notes li.note[data-parent='Gamma']", (ls) => ls.map((l) => l.querySelector(".name").textContent).join());
+      const row = (title) => page.locator(`#notes li.note:has(.name:text-is('${title}'))`);
+      const expect = async (what, want) => check(`notes: ${what}`, (await inGamma()) === want, await inGamma());
+      const sortNotesBy = async (how) => {
+        await page.click("#sort-folders");
+        await page.click(`#notes .row-menu button:text-is('${how}')`); // the notes' choices come first
+        await settle();
+      };
+      await sortNotesBy("Last edited");
+      await expect("last edited first", "Note 10,apple,Note 2");
+      await sortNotesBy("Name");
+      await expect("by name, numbers in order", "apple,Note 2,Note 10");
+      await row("Note 10").dragTo(row("apple"), { targetPosition: { x: 60, y: 3 } });
+      await settle();
+      await expect("dragging to the upper half lands before", "Note 10,apple,Note 2");
+      const h = (await row("Note 2").boundingBox()).height;
+      await row("Note 10").dragTo(row("Note 2"), { targetPosition: { x: 60, y: h - 3 } });
+      await settle();
+      await expect("dragging to the lower half lands after", "apple,Note 2,Note 10");
+      await row("Note 10").click({ button: "right" });
+      await page.click("#notes .row-menu button:has-text('Move up')");
+      await page.click("#notes .row-menu button:has-text('Move up')");
+      await expect("Move up twice, without reopening the menu", "Note 10,apple,Note 2");
+      await page.click("#notes .row-menu button:has-text('Move down')");
+      await expect("Move down", "apple,Note 10,Note 2");
+      await row("Note 2").click();
+      await page.waitForFunction(() => document.querySelector("#title").value === "Note 2");
+      await page.fill("#title", "Note 3");
+      await settle();
+      await expect("an edit leaves the own order alone", "apple,Note 10,Note 3");
+      await row("In beta").dragTo(row("Note 10"), { targetPosition: { x: 60, y: 3 } });
+      await settle();
+      await expect("a note from another folder lands where it is dropped", "apple,In beta,Note 10,Note 3");
+      await page.reload();
+      await page.waitForSelector("#notes li.folder");
+      await expect("the own order is remembered", "apple,In beta,Note 10,Note 3");
+      await sortNotesBy("Last edited");
+      await page.waitForFunction(() => document.querySelector("#title").value !== "");
+      await row("apple").click();
+      await page.waitForFunction(() => document.querySelector("#title").value === "apple");
+      await page.fill("#title", "pear");
+      await settle();
+      check("notes: with last edited, an edit moves a note up at once", (await inGamma()).startsWith("pear,"), await inGamma());
+      await page.click("#notes li.note:has-text('Test note')");
+      await page.waitForFunction(() => document.querySelector("#title").value === "Test note");
+      for (const id of ids) notes.delete(id);
+    }
 
     // Back to how the next sections expect it.
     await page.click("#notes li.note:has-text('Test note')");
